@@ -13,7 +13,7 @@ out/runs/<run-id>/MANIFEST.json, valid against schemas/manifest.schema.json:
   tools/manifest.py end $ID                       # exit code, last line, wall time, cost; status done|failed
 
   tools/manifest.py validate FILE...              # exit 1 if any is invalid
-  tools/manifest.py cost [DIR...]                 # GPU and CPU hours by step and machine (RFC 0016 §8)
+  tools/manifest.py cost [DIR...]                 # GPU and CPU hours by milestone, machine and step (RFC 0016 §8)
 
 `begin` refuses while another heavy run on this machine is `running` ("two don't fit in
 memory", upstream AGENTS.md), refuses a command that names a provider's private folder,
@@ -235,6 +235,7 @@ def begin(a) -> int:
         "schema_version": 1, "run_id": a.run_id, "step": a.step, "status": "resumed" if a.resumes else "running",
         "heavy": a.heavy, "resumes": a.resumes, "fork_commit": a.fork_commit, "fork_dirty": a.fork_dirty,
         "upstream_pin": json.loads(LIMITS.read_text())["upstream_commit"], "model": model, "key": a.key,
+        **({"milestone": a.milestone} if a.milestone else {}),
         "hardware": hardware(machine), "command": a.command, "cwd": str(Path.cwd()),
         "env": {k: os.environ[k] for k in ENV_ALLOWED if k in os.environ},
         "started_at": now(), "ended_at": None, "wall_seconds": None, "exit_code": None, "last_line": None,
@@ -344,14 +345,17 @@ def cost(a) -> int:
         m = json.loads(p.read_text())
         if m.get("schema_version") != 1:
             continue
-        r = rows.setdefault((m["hardware"]["machine"], m["step"]), [0, 0.0, 0.0])
+        r = rows.setdefault((m.get("milestone", "-"), m["hardware"]["machine"], m["step"]), [0, 0.0, 0.0])
         r[0] += 1
         r[1] += m.get("gpu_hours") or 0
         r[2] += m.get("cpu_core_hours") or 0
-    lines = ["| Machine | Step | Runs | GPU-hours | CPU core-hours |", "|---|---|---|---|---|"]
-    lines += [f"| {k[0]} | {k[1]} | {r[0]} | {r[1]:.1f} | {r[2]:.1f} |" for k, r in sorted(rows.items())]
+    lines = ["| Milestone | Machine | Step | Runs | GPU-hours | CPU core-hours |", "|---|---|---|---|---|---|"]
+    lines += [f"| {k[0]} | {k[1]} | {k[2]} | {r[0]} | {r[1]:.1f} | {r[2]:.1f} |" for k, r in sorted(rows.items())]
+    for ms in sorted({k[0] for k in rows}):
+        sub = [r for k, r in rows.items() if k[0] == ms]
+        lines.append(f"| {ms} | all | all | {sum(r[0] for r in sub)} | {sum(r[1] for r in sub):.1f} | {sum(r[2] for r in sub):.1f} |")
     total = [sum(r[i] for r in rows.values()) for i in range(3)]
-    lines.append(f"| all | all | {total[0]} | {total[1]:.1f} | {total[2]:.1f} |")
+    lines.append(f"| all | all | all | {total[0]} | {total[1]:.1f} | {total[2]:.1f} |")
     print("\n".join(lines))
     return 0
 
@@ -399,6 +403,7 @@ def main(argv: list[str]) -> int:
     b.add_argument("--model", help="REPO@REVISION; default the pinned Ultra checkpoint")
     b.add_argument("--weights", default="released", choices=["released", "drawn", "toy", "converted"])
     b.add_argument("--key")
+    b.add_argument("--milestone", choices=[f"M{i}" for i in range(7)], help="SPEC §9; cost sums by it")
     b.add_argument("--resumes", help="the run ID this run continues in the same folder")
     b.add_argument("--secret-log", action="store_true", help="the log may hold secret-weight or SITE/private data")
     b.add_argument("--notes")

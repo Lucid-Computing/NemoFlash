@@ -112,6 +112,7 @@ The fields required by AGENTS.md are: the fork commit and upstream pin, the mode
       }
     },
     "key": {"type": ["string", "null"], "description": "e.g. ultra-bf16, ultra-bf16-8K/to2K, mu-7"},
+    "milestone": {"enum": ["M0", "M1", "M2", "M3", "M4", "M5", "M6"], "description": "SPEC §9; cost sums by it (section 8)"},
     "hardware": {
       "type": "object", "additionalProperties": false, "required": ["machine", "gpus", "host_ram_bytes", "cpu"],
       "properties": {

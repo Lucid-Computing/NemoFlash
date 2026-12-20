@@ -123,7 +123,7 @@ The caps are those the widening RFCs choose. `./fp check` must refuse each "abov
 
 ### Rung 4: the mini-Ultra toy family
 
-**Definition.** Each member is a hybrid bf16 source under `tests/unseen/mini-ultra*.model` in the fork. It is written in the language of upstream's `tests/unseen/mixed.model` [up: `tests/unseen/mixed.model:1-30`], with Ultra's kinds only:
+**Definition.** Each member is a source (`numerics = real`) in this repository, `texts/mini-ultra/mu-*.model`, in the form of upstream's `examples/nemotron.model`. The fork lowers it to bf16 with `./fp lower`, as SPEC §6.5 does for Ultra, so that its numerics words are the lowering's, not retyped. It has Ultra's kinds only:
 - `Mamba2(heads = 256, head_dim = 64, state = 128, conv = 4, groups = 8, …)` with Ultra's numerics words (RFC 0004);
 - latent MoE with `latent = 2048`, relu² experts, `sigmoid_lut` router with selection bias, shared expert hidden **10240**;
 - attention with 2 KV heads and head_dim 128, no position;
@@ -133,13 +133,20 @@ Only the free sizes shrink:
 
 | Member | d_model | Layers | Experts / top-k | Expert hidden | Purpose | Machine |
 |---|---|---|---|---|---|---|
-| `mu-2` | 256 | 2 | 16 / 4 | 640 | Each kind once, smallest | laptop / P2 |
+| `mu-2` | 256 | 2 | 32 / 4 | 640 | Each kind once, smallest | laptop / P2 |
 | `mu-3` | 512 | 3 (M-E, M-E, A-E) | 32 / 6 | 1280 | One full Ultra period | P2 |
 | `mu-7` | 1024 | 7 | 64 / 22 | 1280 | Top-22 routing; group of 32 heads under load | P2 + P3 |
-| `mu-60` | 256 | 60 | 16 / 4 | 640 | Depth past 48; planner, audit and indices at 60 | P2 + P3 |
-| `mu-wide` | 8192 | 2 | 16 / 4 | 5120 | Full-width lines (d_model, d_inner, latent) | P3 (one H200) |
+| `mu-60` | 256 | 60 | 32 / 4 | 640 | Depth past 48; planner, audit and indices at 60 | P2 + P3 |
+| `mu-wide` | 8192 | 2 | 32 / 4 | 5120 | Full-width lines (d_model, d_inner, latent) | P3 (one H200) |
 
 The Mamba widths (256 heads × 64, so d_inner 16384) and the shared hidden of 10240 stay at Ultra's values in **every** member. These are the bounds under test (B2–B4), and they do not depend on d_model.
+
+Corrections from writing the members (2026-12-20):
+- **Experts.** An earlier draft gave `mu-2`, `mu-60` and `mu-wide` 16 experts. Upstream refuses fewer than 32 beside latent experts: `pool=("MoE.experts", 32, 32, 1024)`, i.e. a step of 32 from 32 [up: `functions/hybrid/takes.py:10`, `functions/exact/takes.py:23-25`]. They have 32.
+- **B5 is not covered.** No member reaches the expert-table bound, which needs Ultra's 512 experts of hidden 5120. Only rung 5's full-width spec meets it. `test_toys.py` pins this gap.
+- **Layers.** `mu-2` is `[m, e, a, e]` (layers M-E and A-E). `mu-7` is Ultra's first seven layers (M-E ×3, M, A-E, M-E ×2), which have all three of Ultra's layer kinds. `mu-60` is Ultra's layer line.
+
+`tests/test_toys.py` [ours] checks that each member parses with `tools/nemotron_source.py`, and that its sizes are the table's. It checks that Ultra's widths are in every member, and that upstream's bounds (`configs/flashprove-limits.json`) refuse each member on exactly B2, B3 and B4, plus B1 for `mu-60`, and on nothing else. Under the proposed UltraWide bounds (`fork/ultrawide-limits.json`) each member passes.
 
 **Weights.** `./fp draw MODEL CONSTRAINTS PAR WEIGHTS` makes up a member that commit takes with `--drawn` [up: `run/README.md:82`]. For the hybrid shape, `functions/hybrid/drawn.py`'s `further()` builds the scan with `made_up_scan(d, c["scan_heads"], c["groups"])` and the experts with `made_up_experts` [up: `functions/hybrid/drawn.py:12-20`]. We add no weight generator of our own.
 

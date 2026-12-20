@@ -1,0 +1,16 @@
+# Nemotron 3 Ultra (NVIDIA, 550B-A55B), as a source. A layer is one block. NVIDIA releases it under OpenMDW-1.1.
+# Left out: the least step of 0.001, which isn't proved, the layers that predict further tokens, and the 1e-20 in the router's divisor.
+model Ultra {
+  vocab = 131072
+  d_model = 8192
+  context = 262144
+  start_token = 10
+  norm = RMSNorm(eps = 1e-5)
+
+  m = Mamba2(heads = 256, head_dim = 64, state = 128, conv = 4, groups = 8)
+  a = Attention(heads = 64, kv_heads = 2, head_dim = 128, pos = none)
+  e = MoE(experts = 512, top_k = 22, router = sigmoid, selection_bias, normalize = chosen, gain = 5, latent = 2048,
+          expert = MLP(hidden = 5120, act = relu2), shared = MLP(hidden = 10240, act = relu2))
+
+  layers = 4 * [3 * [m, e], m, a, e, 2 * [m, e], m, a, e, 3 * [m, e], m, a, e] + 4 * [m, e]
+}

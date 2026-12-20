@@ -20,6 +20,7 @@ Usage:
   python3 tools/nemotron_params.py CONFIG.json            # human-readable report
   python3 tools/nemotron_params.py CONFIG.json --json     # machine-readable
   python3 tools/nemotron_params.py CONFIG.json --check EXPECTED.json
+  python3 tools/nemotron_params.py CONFIG.json --overlay fork/ultrawide-limits.json   # proposed bounds
 """
 from __future__ import annotations
 
@@ -202,7 +203,7 @@ def _layer_params(cfg: dict, layer: str) -> int:
 
 
 def check_limits(report: dict, limits: dict) -> list[dict]:
-    """Compare sizes against upstream bounds. Each limit: {key, max|min|multiple_of|max_exclusive, where, level}."""
+    """Compare sizes against upstream bounds. Each limit: {key, min|max|max_exclusive|equals|multiple_of, where, level}."""
     out = []
     values = dict(report["sizes"])
     values["flashprove_layers"] = report["flashprove_layers"]
@@ -211,9 +212,11 @@ def check_limits(report: dict, limits: dict) -> list[dict]:
     values["experts_over_8_x_expert_hidden"] = values["experts"] // 8 * values["expert_hidden"]
     for lim in limits["limits"]:
         val = values.get(lim["key"])
-        if val is None:
-            continue
+        if val is None or (lim["key"] == "latent" and val == 0):
+            continue  # unknown, or no latent experts, beside which the latent bounds don't apply
         ok = True
+        if "min" in lim and val < lim["min"]:
+            ok = False
         if "max" in lim and val > lim["max"]:
             ok = False
         if "max_exclusive" in lim and val >= lim["max_exclusive"]:
@@ -224,6 +227,26 @@ def check_limits(report: dict, limits: dict) -> list[dict]:
             ok = False
         out.append({**lim, "value": val, "ok": ok})
     return out
+
+
+BOUND_KINDS = ("min", "max", "max_exclusive", "equals", "multiple_of")
+
+
+def with_overlay(limits: dict, overlay: dict) -> dict:
+    """The limits table with an overlay's changes: each change names an entry by key and level, and gives
+    the bound kinds that replace the entry's own ("set") or that it drops ("drop"). A change that names no
+    entry is refused, so an overlay cannot go stale silently. fork/ultrawide-limits.json is one."""
+    out = [dict(lim) for lim in limits["limits"]]
+    for change in overlay["changes"]:
+        hits = [lim for lim in out if lim["key"] == change["key"] and lim["level"] == change["level"]]
+        if len(hits) != 1:
+            raise ValueError(f"overlay change {change['key']} [{change['level']}] names {len(hits)} entries, not one")
+        lim = hits[0]
+        for kind in change.get("drop", []):
+            lim.pop(kind)
+        lim.update(change.get("set", {}))
+        lim["where"] = f"{change['where']} (was: {lim['where']})"
+    return {**limits, "limits": out}
 
 
 def human(report: dict, verdicts: list[dict]) -> str:
@@ -255,7 +278,7 @@ def human(report: dict, verdicts: list[dict]) -> str:
         lines += ["", "against FlashProve bounds (configs/flashprove-limits.json):"]
         for v in verdicts:
             mark = "ok  " if v["ok"] else "OVER"
-            bound = {k: v[k] for k in ("max", "max_exclusive", "equals", "multiple_of") if k in v}
+            bound = {k: v[k] for k in BOUND_KINDS if k in v}
             lines.append(f"  {mark} {v['key']:<34} {v['value']:>14,}  {bound}  [{v['level']}] {v['where']}")
     return "\n".join(lines)
 
@@ -266,13 +289,17 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--limits", type=Path, default=LIMITS_FILE)
     ap.add_argument("--check", type=Path, help="expected JSON: every key given must match the report")
+    ap.add_argument("--overlay", type=Path, help="proposed changes to the limits, e.g. fork/ultrawide-limits.json")
     args = ap.parse_args(argv)
     cfg = json.loads(args.config.read_text())
     if cfg.get("model_type") != "nemotron_h":
         print(f"{args.config}: model_type {cfg.get('model_type')!r} is not nemotron_h", file=sys.stderr)
         return 2
     report = count(cfg)
-    verdicts = check_limits(report, json.loads(args.limits.read_text())) if args.limits.exists() else []
+    limits = json.loads(args.limits.read_text()) if args.limits.exists() else None
+    if limits and args.overlay:
+        limits = with_overlay(limits, json.loads(args.overlay.read_text()))
+    verdicts = check_limits(report, limits) if limits else []
     report["limits"] = verdicts
     if args.check:
         expected = json.loads(args.check.read_text())

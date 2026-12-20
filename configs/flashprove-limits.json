@@ -72,7 +72,9 @@
       "key": "mamba_heads_per_group",
       "max": 16,
       "level": "python",
-      "where": "functions/hybrid/takes.py:31 ('2 to 16 heads a group')"
+      "where": "functions/hybrid/takes.py:31 ('2 to 16 heads a group, step 2')",
+      "min": 2,
+      "multiple_of": 2
     },
     {
       "key": "mamba_heads_per_group",
@@ -91,6 +93,13 @@
       "max": 32,
       "level": "lean",
       "where": "lean/KL/DslWalkFloats.lean:109; functions/hybrid/takes.py:16"
+    },
+    {
+      "key": "mamba_groups",
+      "min": 1,
+      "max": 32,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:16 (groups: Mamba2.groups, 1 to 32)"
     },
     {
       "key": "mamba_head_dim",
@@ -129,10 +138,25 @@
       "where": "lean/KL/MixExperts.lean:14 (Experts.ok)"
     },
     {
+      "key": "experts",
+      "min": 32,
+      "multiple_of": 32,
+      "max": 1024,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:10 (pool: MoE.experts, step 32, 32 to 1024); :34 also asks 32, 64 or a multiple of 128 (not encoded here)"
+    },
+    {
       "key": "top_k",
       "max": 32,
       "level": "lean",
       "where": "lean/KL/MixExperts.lean:14"
+    },
+    {
+      "key": "top_k",
+      "min": 1,
+      "max": 32,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:11 (chosen: MoE.top_k, 1 to 32)"
     },
     {
       "key": "latent",
@@ -142,6 +166,14 @@
       "where": "lean/KL/MixExperts.lean:14 (latent <= 2^11); functions/hybrid/takes.py:12"
     },
     {
+      "key": "latent",
+      "min": 128,
+      "multiple_of": 128,
+      "max": 2048,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:12 (latent: MoE.latent, step 128, 128 to 2048)"
+    },
+    {
       "key": "expert_hidden",
       "max": 8192,
       "multiple_of": 128,
@@ -149,11 +181,27 @@
       "where": "lean/KL/MixExperts.lean:14 (picked <= 2^13)"
     },
     {
+      "key": "expert_hidden",
+      "min": 128,
+      "multiple_of": 128,
+      "max": 8192,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:13 (picked: MoE.expert.hidden, step 128, 128 to 8192)"
+    },
+    {
       "key": "shared_hidden",
       "max": 8192,
       "multiple_of": 128,
       "level": "lean",
       "where": "lean/KL/MixExperts.lean:14 (shared <= 2^13, shared % 32 = 0); functions/hybrid/takes.py:14"
+    },
+    {
+      "key": "shared_hidden",
+      "min": 128,
+      "multiple_of": 128,
+      "max": 8192,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:14 (shared: MoE.shared.hidden, step 128, 128 to 8192)"
     },
     {
       "key": "shared_experts",

@@ -55,12 +55,13 @@ If a change breaks one of these, the change is suspect.
 Each entry is:
 
 ```
-{"key": "<a key the tool computes>", "max" | "max_exclusive" | "equals" | "multiple_of": N,
- "level": "python" | "lean" | "memory", "where": "upstream path:line (what it says)"}
+{"key": "<a key the tool computes>", "min" | "max" | "max_exclusive" | "equals" | "multiple_of": N,
+ "level": "python" | "lean" | "lean-check" | "kernel" | "memory", "where": "upstream path:line (what it says)"}
 ```
 
 - **Locate it first.** Open the upstream line (`upstream-flashprove` skill), and give both the Python and the Lean side when both exist, as two entries.
 - **New key.** If the bound reads a quantity the tool doesn't compute yet, add it to `sizes()` or `check_limits()` in `tools/nemotron_params.py`, with a test.
+- **A bound the fork proposes to move** goes in `fork/ultrawide-limits.json` (an overlay, `--overlay`), not here.
 - **Moving a bound** because the fork changed it: record the fork's commit and the RFC in `where`, keep the upstream entry's history in git, and update `tests/test_tools.py::test_limits_super_fits_ultra_does_not`.
 - Non-size constraints (dtype, cards, context, proof size) go in `not_size_bounds`.
 

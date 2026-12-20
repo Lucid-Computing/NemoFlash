@@ -68,6 +68,7 @@ class ParamModel(unittest.TestCase):
             ("mamba_heads_per_group", "lean-check"),
             ("mamba_heads_per_group", "python"),
             ("shared_hidden", "lean"),                         # B4
+            ("shared_hidden", "python"),
         ])
 
     def test_both_config_forms(self):

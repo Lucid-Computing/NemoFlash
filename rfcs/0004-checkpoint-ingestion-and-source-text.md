@@ -179,7 +179,7 @@ The fork's CI confirms it by running `of()` on a folder that holds only the pinn
 
 ### 7. Source text
 
-`python3 -m statement.source <checkpoint>` (upstream's `__main__`, `source.py:285`), run in the fork on the pinned config and tokenizer, must print the text below, which [SPEC §6.2](../docs/SPEC.md#62-model-and-checkpoint-ingestion-rfc-0004) also gives. The fork commits it as `examples/nemotron-ultra.model`, with the comment lines that `examples/nemotron.model` has:
+`python3 -m statement.source <checkpoint>` (upstream's `__main__`, `source.py:285`), run in the fork on the pinned config and tokenizer, must print **the same model** as the text below, which [SPEC §6.2](../docs/SPEC.md#62-model-and-checkpoint-ingestion-rfc-0004) also gives. It does not print these bytes: upstream's writer names blocks `b1`, `b2`, `b3` by first use and writes one layer a block, `layers = 1 * [[b1], [b2], …]` [up: `statement/source.py:182-186`, read, not run]. Two texts are the same model when upstream's `apart(model(a), model(b))` is empty (`source.py:196-256`). Our port of the writer, `tools/nemotron_source.py`, gives that form on Ultra's config, and the same model as the text below block for block; on Super's config it gives upstream's hand-written `examples/nemotron.model` back, block for block [ours: `tests/test_source.py`]. The fork commits the text below, written by hand, as `examples/nemotron-ultra.model`, with the comment lines that `examples/nemotron.model` has:
 
 ```
 model Ultra {
@@ -232,7 +232,7 @@ All [est] unless tagged otherwise.
 These are fork unit tests. They need no weights and no GPU. Fixtures are the pinned config and tokenizer files, plus safetensors **headers** (no tensor bytes).
 
 1. `test_both_forms_super`. Build the list form from Super's `hybrid_override_pattern`, with `num_hidden_layers` removed. Assert that `normalized` yields exactly Super's config, and that `source.text`, `look.check_hybrid`'s verdict and `HYBRID`-mapped words are equal for both forms.
-2. `test_ultra_text`. `source.of(<pinned folder>)` equals `examples/nemotron-ultra.model`, including `start_token = 10`.
+2. `test_ultra_text`. `source.of(<pinned folder>)` gives the same model as `examples/nemotron-ultra.model` (`apart` is empty), with `start_token = 10`.
 3. `test_disagreement`. Configs with both forms and a different pattern, or a wrong `num_hidden_layers`, raise `Misfit`. An unknown block word (`"ssm"`) raises `Misfit`.
 4. `test_fixed_words`. `source.check` passes on normalised Ultra. Flipping any fixed word (e.g. `use_conv_bias: false`) raises the upstream message.
 5. `test_dtypes`. A stub checkpoint (headers of shards 1 and 5) passes `check_floats("hybrid", …)` up to sizes. With `gate.weight` as F32 it is refused: "bf16 doesn't read … in F32".
@@ -243,6 +243,11 @@ These are fork unit tests. They need no weights and no GPU. Fixtures are the pin
 Here, [tests/test_tools.py](../tests/test_tools.py) already checks our own reader (`tools/nemotron_params.py`) on both forms.
 
 **Done when** tests 1–7 pass in the fork's CI, the pin is committed, and test 8 has a log in the M1 run record.
+
+**Status (2026-12-20).** Written, not run.
+- Series 2 of the queue, `fork/patches/0002` to `0004` (RFC 0002), holds §2's normaliser in `functions/ints/known.py` and §2's `read_config` sites, plus §7's `examples/nemotron-ultra.model`. It also adds `tests/ultra_config.py`, which covers tests 1, 3 and 4 and, with `NEMOFLASH` set to this tree, test 2 by model. `tools/fork.py check` replays it on the pin and lints it, and every changed Python file compiles [ours]. No upstream code has run on it: this repository's rules keep upstream's scripts unrun unless a task is to run them, and upstream's own rules want an unprivileged account.
+- Tests 5–8 need the checkpoint's headers and tokenizer and are not written.
+- The same normaliser and the writer's port are tested here, without upstream, by `tests/test_source.py` [ours].
 
 ## Alternatives considered
 

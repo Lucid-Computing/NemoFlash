@@ -186,7 +186,7 @@ index 26feec1f..4cd114ac 100644
  | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
  | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
 diff --git a/tests/ultra_config.py b/tests/ultra_config.py
-index ccab9746..db71b576 100644
+index d0a68325..a7d45d03 100644
 --- a/tests/ultra_config.py
 +++ b/tests/ultra_config.py
 @@ -1,10 +1,12 @@

@@ -52,7 +52,7 @@ NemoFlash-RFC: 0008
  create mode 100644 tests/ultra_gains.py
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index 16edc184..55403fb7 100644
+index 3dfad699..946f66c0 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -18,6 +18,7 @@ Rules (NemoFlash RFC 0002 §3):

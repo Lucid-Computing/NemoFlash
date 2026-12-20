@@ -20,8 +20,12 @@ text itself is an open item in NEMOFLASH.md.
 tests/spec.py reads every examples/*.model as a spec but upstream's own
 sources (maverick, nemotron); nemotron-ultra.model is a source with real
 numerics, so it joins them (statement/spec.py:30-31 refuses real).
-Touches: examples/nemotron-ultra.model, tests/ultra_config.py,, tests/spec.py
-tests/quick.sh, tests/README.md, NOTICE, THIRD_PARTY.md, NEMOFLASH.md
+tests/members.py tries its own sources against every other example as
+a class; a source taken as a class has no lowering (no real_Mamba2),
+so nemotron-ultra joins its sources, as a member of no class until
+series 9 writes ultra-bf16.
+Touches: examples/nemotron-ultra.model, tests/ultra_config.py,
+tests/spec.py, tests/members.py, tests/quick.sh, tests/README.md, NOTICE, THIRD_PARTY.md, NEMOFLASH.md
 Tests: python3 tests/ultra_config.py | says ok (in quick.sh)
 NemoFlash-RFC: 0004
 ---
@@ -30,22 +34,23 @@ NemoFlash-RFC: 0004
  THIRD_PARTY.md                |  2 +-
  examples/nemotron-ultra.model | 17 +++++++++
  tests/README.md               |  1 +
+ tests/members.py              |  1 +
  tests/quick.sh                |  2 +-
  tests/spec.py                 |  2 +-
  tests/ultra_config.py         | 67 +++++++++++++++++++++++++++++++++++
- 8 files changed, 100 insertions(+), 3 deletions(-)
+ 9 files changed, 101 insertions(+), 3 deletions(-)
  create mode 100644 examples/nemotron-ultra.model
  create mode 100644 tests/ultra_config.py
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index 3931f717..9127dc6a 100644
+index 3931f717..5e2d2c18 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -13,3 +13,10 @@ Rules (NemoFlash RFC 0002 §3):
  | Series | RFC | Commits (by tag) | Upstream files touched | Tests added | Status |
  |---|---|---|---|---|---|
  | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
-+| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 3/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
++| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 3/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/members.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
 +
 +## Open items
 +
@@ -116,6 +121,18 @@ index 46d25f5f..26feec1f 100644
  | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
  | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
  | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/members.py b/tests/members.py
+index 431314a1..73358cbe 100644
+--- a/tests/members.py
++++ b/tests/members.py
+@@ -65,6 +65,7 @@ DENSE = """model Dense { vocab = 90000 d_model = 4608 context = 16384 norm = RMS
+   m = MLP(hidden = 16896, act = silu, gated)
+   layers = 40 * [[a, m]] }"""
+ TEXT["dense"], FAMILIES["dense"] = DENSE, {"hidden": 3, "hidden-8K": 3, "bf16-private": 1}
++FAMILIES["nemotron-ultra"] = {}  # Nemotron 3 Ultra's source (NEMOFLASH.md, series 2) is a member of no class here until series 9
+ OWN, pairs = {}, []
+ for own, other in ((a, b) for a in FAMILIES for b in TEXT if b not in FAMILIES):
+     found = [i for i, x in enumerate(members.tried(read(TEXT[own]), read(TEXT[other])), 1) if type(x[0]) is dict]
 diff --git a/tests/quick.sh b/tests/quick.sh
 index 703125de..4fbdae35 100755
 --- a/tests/quick.sh
@@ -144,7 +161,7 @@ index eb1ac624..f1f54ca2 100644
  def printed(text):
 diff --git a/tests/ultra_config.py b/tests/ultra_config.py
 new file mode 100644
-index 00000000..ccab9746
+index 00000000..d0a68325
 --- /dev/null
 +++ b/tests/ultra_config.py
 @@ -0,0 +1,67 @@
@@ -192,7 +209,7 @@ index 00000000..ccab9746
 +    other = listed(c)
 +    assert normalized(c) is c, name
 +    assert normalized(other) == c and c["num_hidden_layers"] == blocks, name
-+    assert source.text(other, 10) == source.text(c, 10) and same_model(source.text(other, 10), text), name
++    assert source.text(normalized(other), 10) == source.text(c, 10) and same_model(source.text(normalized(other), 10), text), name  # text() reads Super's form; readers reach it through words_of
 +    with tempfile.TemporaryDirectory() as folder:
 +        Path(folder, "config.json").write_text(json.dumps(other))
 +        assert read_config(folder) == c and words_of(folder) == c, name

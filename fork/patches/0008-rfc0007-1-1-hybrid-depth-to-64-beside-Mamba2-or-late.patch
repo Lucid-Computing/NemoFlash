@@ -30,13 +30,13 @@ NemoFlash-RFC: 0007
  4 files changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index 308d2065..30549ede 100644
+index 7abda82a..be062793 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -14,9 +14,11 @@ Rules (NemoFlash RFC 0002 §3):
  |---|---|---|---|---|---|
  | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
- | 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
+ | 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/members.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
 +| 3 | 0007 | `[rfc0007 1/1]` | `functions/hybrid/takes.py`, `spec/TAKEN.md`, `tests/takes.py` | a pair in `tests/takes.py` (64 taken, 65 refused) | written, not run |
  
  ## Open items

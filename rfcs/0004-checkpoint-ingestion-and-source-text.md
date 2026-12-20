@@ -268,7 +268,10 @@ Written, not run. Series 2 is `[rfc0004 1/5]` to `[rfc0004 5/5]` in `fork/patche
 - 1/5 to 3/5: `normalized()` and `read_config()`, the readers, `examples/nemotron-ultra.model` and its test, as designed.
 - 4/5: `run/setup.py --pinned FILE`, also taken by `run/long/setup.py`, refuses a checkpoint that differs from its SHA-256 list and names the missing and altered files. Its parser reads all 232 lines of `configs/ultra-checkpoint.sha256` [ours].
 - 5/5: tests 5 to 7 in `tests/ultra_config.py`, on safetensors headers built from `shapes.tensors()` with no tensor bytes.
-- No upstream code has run on these commits; the `--pinned` logic and its unit test ran in isolation [ours]. Test 8 (the pin on a real download) is manual and not done.
+- On CPU, upstream's `tests/spec.py` and `tests/members.py` and the queue's `tests/ultra_config.py` (tests 1 to 7 and `--pinned`) end ok [ours, 2026-12-20; the open item in the queue's `NEMOFLASH.md`]. That check found two faults, fixed in 3/5:
+  - `ultra_config.py` gave `source.text` the list form, which only `words_of` takes;
+  - `members.py` tried upstream's sources against Ultra's source as a class. It now counts Ultra's source among its own sources.
+- Test 8 (the pin on a real download) is manual and not done.
 - Found while implementing:
   - `run/long/setup.py` cannot stay unchanged (§2's table). Its raw config becomes `inner` and reaches `probed()` [up: `run/long/setup.py:550,656`; `run/setup.py:226-228`], which reads `hybrid_override_pattern` or `num_hidden_layers`, so an Ultra length key would raise `KeyError`. 2/5 reads it through `read_config`.
   - `tests/spec.py` reads every `examples/*.model` as a spec except upstream's own sources [up: `tests/spec.py:162`], and `spec.read` refuses real numerics [up: `statement/spec.py:30-31`]. 3/5 adds `nemotron-ultra` to that list.

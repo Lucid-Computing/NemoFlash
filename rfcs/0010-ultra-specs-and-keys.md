@@ -284,6 +284,9 @@ Planning runs on P2. The 8K set is four plans plus the shared commit programs, s
 Written, not run. Series 9 is `[rfc0010 1/2]` to `[rfc0010 2/2]` in `fork/patches/`, with copies in `texts/ultra-bf16/` that `tests/test_texts.py` holds equal to the queue and to the source's 108 blocks [ours].
 - The texts: eps `1511157236343242752` by upstream's rule [up: `statement/sources.py:279-280`]; `used_tokens` left at its default `all`; slots 112/56/24/8.
 - Rung 5 (`tests/unseen/ultra.*`): two layers at Ultra's widths with private sizes; it needs P1.
+- On CPU, upstream's `tests/members.py` lowers Ultra's source as a member of `ultra-bf16`'s class, and `tests/host.py` takes the four texts with `NEMOFLASH_CARD_BYTES=150.2e9` [ours, 2026-12-20].
+  - On an H100's card it offers up to 56 slots at 1K, so 112 is an H200's key.
+  - `quick.sh` and `slow.sh` set the variable for `host.py` alone, because set job-wide it moves the room edges that `tests/takes.py` pins.
 - No `./fp lower`, `./fp check`, planning or key has met them.
 - Found while implementing:
   - The series must land after series 4 and 5: upstream's quick `tests/host.py` reads every `examples/*.par` and would refuse these texts until the bounds widen.

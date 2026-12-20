@@ -33,7 +33,7 @@ NemoFlash-RFC: 0009
  4 files changed, 17 insertions(+), 4 deletions(-)
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index d1d7129b..16edc184 100644
+index 75ec630f..3dfad699 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -17,6 +17,7 @@ Rules (NemoFlash RFC 0002 §3):

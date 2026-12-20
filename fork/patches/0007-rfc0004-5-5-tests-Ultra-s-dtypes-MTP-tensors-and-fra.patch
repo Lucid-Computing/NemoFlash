@@ -34,15 +34,15 @@ NemoFlash-RFC: 0004
  3 files changed, 50 insertions(+), 3 deletions(-)
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index 9127dc6a..308d2065 100644
+index 5e2d2c18..7abda82a 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -13,10 +13,10 @@ Rules (NemoFlash RFC 0002 §3):
  | Series | RFC | Commits (by tag) | Upstream files touched | Tests added | Status |
  |---|---|---|---|---|---|
  | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
--| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 3/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
-+| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
+-| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 3/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/members.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
++| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/members.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
  
  ## Open items
  
@@ -64,7 +64,7 @@ index 4cd114ac..9f7dec7b 100644
  | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
  | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
 diff --git a/tests/ultra_config.py b/tests/ultra_config.py
-index db71b576..5cdaffc6 100644
+index a7d45d03..cc96e6ac 100644
 --- a/tests/ultra_config.py
 +++ b/tests/ultra_config.py
 @@ -2,6 +2,7 @@

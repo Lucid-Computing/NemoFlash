@@ -31,13 +31,22 @@ They need the bounds of series 4 and 5 (RFCs 0005 and 0006): Mamba2's
 table. Until those land, check, and tests that derive every plan in
 examples/ (tests/host.py in quick.sh, tests/walked.py in slow.sh)
 refuse these texts, so this series lands behind them.
+112 slots at 1K is an H200's room (RFC 0009): tests/host.py checks
+every examples/*.par against the site's card, and offers up to 56 on
+an H100's. tests/quick.sh and tests/slow.sh run host.py alone with
+NEMOFLASH_CARD_BYTES=150.2e9; set for the whole job it would move the
+room edges that tests/takes.py pins (288 slots taken, 304 refused).
+tests/members.py now expects Ultra's source (series 2) to lower as a
+member of ultra-bf16's class.
 Touches: examples/ultra-bf16.model, examples/ultra-bf16.constraints,
 examples/ultra-bf16.par, examples/ultra-bf16-8K.par (all new),
-THIRD_PARTY.md
-Tests: none run. Written, not run: no ./fp lower, ./fp check or
-python3 start.py test has met these texts. NemoFlash's
-tests/test_texts.py checks the layer line (60 layers, Ultra's kinds in
-order) and the slots.
+THIRD_PARTY.md, tests/members.py, tests/quick.sh, tests/slow.sh
+Tests: on CPU alone, as an unprivileged account with upstream's
+PYTHONPATH and torch 2.9.1+cpu: tests/members.py (Ultra's source a
+member of ultra-bf16 at family 1) and, with NEMOFLASH_CARD_BYTES=
+150.2e9, tests/host.py ended ok. No ./fp lower, ./fp check, planning or
+key has met these texts. NemoFlash's tests/test_texts.py checks the
+layer line (60 layers, Ultra's kinds in order) and the slots.
 NemoFlash-RFC: 0010
 ---
  THIRD_PARTY.md                  |  2 +-
@@ -45,7 +54,10 @@ NemoFlash-RFC: 0010
  examples/ultra-bf16.constraints | 17 +++++++++++++++++
  examples/ultra-bf16.model       | 23 +++++++++++++++++++++++
  examples/ultra-bf16.par         |  9 +++++++++
- 5 files changed, 62 insertions(+), 1 deletion(-)
+ tests/members.py                |  2 +-
+ tests/quick.sh                  |  2 +-
+ tests/slow.sh                   |  2 +-
+ 8 files changed, 65 insertions(+), 4 deletions(-)
  create mode 100644 examples/ultra-bf16-8K.par
  create mode 100644 examples/ultra-bf16.constraints
  create mode 100644 examples/ultra-bf16.model
@@ -149,3 +161,42 @@ index 00000000..15087208
 +  keys = [Key(length = 1024, slots = 112)]
 +  shown = [batch_count, places, lengths, renewals]
 +}
+diff --git a/tests/members.py b/tests/members.py
+index 73358cbe..5f862a24 100644
+--- a/tests/members.py
++++ b/tests/members.py
+@@ -65,7 +65,7 @@ DENSE = """model Dense { vocab = 90000 d_model = 4608 context = 16384 norm = RMS
+   m = MLP(hidden = 16896, act = silu, gated)
+   layers = 40 * [[a, m]] }"""
+ TEXT["dense"], FAMILIES["dense"] = DENSE, {"hidden": 3, "hidden-8K": 3, "bf16-private": 1}
+-FAMILIES["nemotron-ultra"] = {}  # Nemotron 3 Ultra's source (NEMOFLASH.md, series 2) is a member of no class here until series 9
++FAMILIES["nemotron-ultra"] = {"ultra-bf16": 1}  # Nemotron 3 Ultra's source (NEMOFLASH.md, series 2) lowers to ultra-bf16 (series 9)
+ OWN, pairs = {}, []
+ for own, other in ((a, b) for a in FAMILIES for b in TEXT if b not in FAMILIES):
+     found = [i for i, x in enumerate(members.tried(read(TEXT[own]), read(TEXT[other])), 1) if type(x[0]) is dict]
+diff --git a/tests/quick.sh b/tests/quick.sh
+index 4a90826a..79f46383 100755
+--- a/tests/quick.sh
++++ b/tests/quick.sh
+@@ -44,7 +44,7 @@ python3 tests/each_field.py | says ok
+ python3 tests/harm.py $D | says ok
+ python3 tests/served.py | says ok; python3 tests/labels.py | says ok
+ python3 tests/takes.py | says ok
+-python3 tests/host.py | says ok
++NEMOFLASH_CARD_BYTES=150.2e9 python3 tests/host.py | says ok  # examples/ultra-bf16.par is an H200's key (NEMOFLASH.md, series 9)
+ stored
+ python3 tests/lowered.py $D | says ok
+ ./fp key examples/stored/kit | grep "^# key $(head -c 64 client/kits.txt)"
+diff --git a/tests/slow.sh b/tests/slow.sh
+index 3e4fa934..a2274967 100755
+--- a/tests/slow.sh
++++ b/tests/slow.sh
+@@ -36,7 +36,7 @@ python3 tests/labelled.py $D | says ok
+ leaned --hidden --packed --linked
+ alone test -n "$KL" || unrun KL; printf '%s\n' '{"text": "a"}' '{"text": "d", "limit": 99999}' > $D/texts; python3 run/all.py toy $D/s --version fastest --rooms all --linked --texts $D/texts || test $? = 2; python3 run/tests/offered.py $D/s/toy/plan $D/s/site $D/s/trial.*/client{,/got/clients/*} $D/offered
+ tests/steps.sh $D | says ok
+-tests/nameless.sh $D | says ok; python3 tests/host.py frames | says ok
++tests/nameless.sh $D | says ok; NEMOFLASH_CARD_BYTES=150.2e9 python3 tests/host.py frames | says ok
+ test -n "$KL" || unrun KL; python3 tests/walked.py $KL | says ok
+ tests/listed_scores.sh $D | says ok
+ tests/block_steps.sh $D | says ok

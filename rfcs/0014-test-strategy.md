@@ -259,7 +259,7 @@ It is implemented when the M2 gate is met.
 
 ## Implementation status
 
-Rung 5 (`tests/unseen/ultra.*`) is written in series 9 and not run; it needs P1. The repo's own suite is `python3 -m unittest discover -s tests` [ours]. The fork's `quick`, `slow`, `lean` and `gpu` workflows are written (series 1) and have not run.
+Rung 5 (`tests/unseen/ultra.*`) is written in series 9 and not run; it needs P1. Of rung 2, only the CPU-only Python tests that the queue touches have run (`takes`, `spec`, `members`, `host`, the `ultra_*` tests), and they pass; `tests/keys.py` needs the built client [ours, 2026-12-20]. The repo's own suite is `python3 -m unittest discover -s tests` [ours]. The fork's `quick`, `slow`, `lean` and `gpu` workflows are written (series 1) and have not run.
 
 ## References
 

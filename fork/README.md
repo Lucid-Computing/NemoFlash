@@ -21,7 +21,7 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 | 0021 | 8 `[rfc0012 1/1]` | An 8 GiB KV cache a card for Ultra in the writer |
 | 0022–0023 | 9 `[rfc0010 1/2..2/2]` | Ultra's bf16 texts (1K, 8K) and RFC 0014's rung 5 |
 
-**None of it has run.** The patches are replayed on the pin and linted by `tools/fork.py check`, and every Python file they change compiles. No upstream test or script, no Lean build and no compile of the CUDA or C++ changes has run on them; the new test files of series 2 and 6 to 8 ran only in isolation, against stand-ins for upstream's imports. Running them needs the fork's machine and an unprivileged account (upstream's `AGENTS.md`).
+**Little of it has run.** The patches are replayed on the pin and linted by `tools/fork.py check`, and every Python file they change compiles. On CPU, upstream's `tests/takes.py`, `spec.py`, `members.py` and `host.py` (with an H200's card) and the queue's `ultra_*` tests end ok on CPU, run as an unprivileged account with upstream's `PYTHONPATH=.:tests` and torch 2.9.1+cpu, not the hash-pinned wheel [ours, 2026-12-20; the open item in `NEMOFLASH.md`]. `python3 start.py test` (all of `quick.sh`, which builds and proves toys), every Lean build, every compile of the CUDA and C++ changes, and every GPU run have not run. Running them needs the fork's machine and an unprivileged account (upstream's `AGENTS.md`).
 
 ```
 python3 tools/fork.py check                  # replay on the pin (clones from GitHub) and lint; CI runs it

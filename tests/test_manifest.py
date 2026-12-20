@@ -1,0 +1,190 @@
+"""tools/manifest.py and schemas/manifest.schema.json (RFC 0016 §3; RFC 0014 rung 1, test_manifest.py).
+
+Validates the fixture, rejects RFC 0016's five malformed manifests, runs a manifest's life
+(begin, watch, end) on a small command, and validates every archived manifest under runs/.
+
+Run: python3 -m unittest discover -s tests -v
+"""
+import contextlib
+import io
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import manifest  # noqa: E402
+
+FIXTURE = ROOT / "tests" / "fixtures" / "manifests" / "20270115T081500Z-P1-commit-ultra-bf16.json"
+
+
+def good():
+    return json.loads(FIXTURE.read_text())
+
+
+def quiet(f, *args):
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return f(*args)
+
+
+class Schema(unittest.TestCase):
+    def test_schema_is_the_rfcs(self):
+        # The schema file is RFC 0016 §3's block, byte for byte in meaning: the two cannot drift.
+        text = (ROOT / "rfcs" / "0016-operations-and-provenance.md").read_text()
+        block = re.search(r"```json\n(.*?)```", text[text.index("### 3. Manifest schema"):], re.S).group(1)
+        self.assertEqual(json.loads(block), json.loads(manifest.SCHEMA.read_text()))
+
+    def test_fixture_is_valid(self):
+        self.assertEqual(manifest.validate(good()), [])
+
+    def test_five_malformed(self):
+        cases = {
+            "missing field": lambda m: m.pop("exit_code"),
+            "bad hash": lambda m: m["inputs"][0].update(sha256="not-a-sha256"),
+            "swap is not 0": lambda m: m["hardware"].update(swap_bytes=2**30),
+            "secret path in the command": lambda m: m["command"].append("out/sites/ultra/SITE/private/keys"),
+            "unknown step": lambda m: m.update(step="deploy"),
+        }
+        for name, spoil in cases.items():
+            with self.subTest(name):
+                m = good()
+                spoil(m)
+                self.assertNotEqual(manifest.validate(m), [])
+
+    def test_more_refusals(self):
+        cases = {
+            "bad run id": lambda m: m.update(run_id="run-1"),
+            "short fork commit": lambda m: m.update(fork_commit="0123abc"),
+            "unknown field": lambda m: m.update(password="x"),
+            "bool is no integer": lambda m: m.update(exit_code=True),
+            "not a date": lambda m: m.update(started_at="yesterday"),
+            "env not allow-listed": lambda m: m["env"].update(HF_TOKEN="x"),
+            "private folder as input": lambda m: m["inputs"].append({"name": "site/private/prf", "kind": "other"}),
+            "finished without exit code": lambda m: m.update(exit_code=None),
+            "empty command": lambda m: m.update(command=[]),
+        }
+        for name, spoil in cases.items():
+            with self.subTest(name):
+                m = good()
+                spoil(m)
+                self.assertNotEqual(manifest.validate(m), [])
+
+    def test_validator_refuses_unknown_keywords(self):
+        self.assertTrue(manifest.check_schema(1, {"type": "integer", "maximum": 3}, {}))
+
+    def test_archived_manifests(self):
+        files = sorted((ROOT / "runs").glob("*.json")) if (ROOT / "runs").exists() else []
+        for f in files:
+            with self.subTest(f.name):
+                m = json.loads(f.read_text())
+                self.assertEqual(manifest.validate(m), [])
+                self.assertEqual(f.stem, m["run_id"])
+
+    def test_cli_validate(self):
+        self.assertEqual(quiet(manifest.main, ["validate", str(FIXTURE)]), 0)
+
+
+class Life(unittest.TestCase):
+    """begin, watch and end on a run that takes a moment, in a scratch out/."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = manifest.OUT
+        manifest.OUT = Path(self.tmp.name)
+        self.fork = "0123456789abcdef0123456789abcdef01234567"
+
+    def tearDown(self):
+        manifest.OUT = self.old
+        self.tmp.cleanup()
+
+    def begin(self, run_id, *extra):
+        return quiet(manifest.main, ["begin", run_id, "--step", "test", "--fork-commit", self.fork, *extra, "--", "true"])
+
+    def log(self, run_id, text):
+        (manifest.OUT / "logs").mkdir(exist_ok=True)
+        (manifest.OUT / "logs" / f"{run_id}.log").write_text(text)
+
+    def test_life(self):
+        run_id = "20261220T120000Z-P2-test-unit"
+        self.assertEqual(self.begin(run_id, "--heavy"), 0)
+        m = manifest.read(run_id)
+        self.assertEqual((m["status"], m["exit_code"], m["hardware"]["machine"]), ("running", None, "P2"))
+        self.assertEqual(m["upstream_pin"], "c0b901329435f3060a9b98720529ef1d5575ae69")
+        self.assertEqual(m["model"]["revision"], "77df655d5e9f8362164ed14dd8b48f8bce657498")
+        self.assertNotIn(__import__("socket").gethostname(), json.dumps(m))
+
+        p = subprocess.Popen([sys.executable, "-c", "import time; x = bytearray(2**24); time.sleep(0.5)"])
+        manifest.main(["watch", run_id, "--pid", str(p.pid), "--every", "0.05"])
+        p.wait()
+        self.assertGreater(manifest.read(run_id)["peak_rss_bytes"], 2**24)
+
+        self.log(run_id, "building\nstill going\n")
+        self.assertEqual(quiet(manifest.main, ["end", run_id]), 3)  # no exit code yet: not finished
+        self.log(run_id, "step one\n\nAS EXPECTED (toys allowed)\n\nexit code 0\n")
+        self.assertEqual(quiet(manifest.main, ["end", run_id]), 0)
+        m = manifest.read(run_id)
+        self.assertEqual((m["status"], m["exit_code"], m["last_line"]), ("done", 0, "AS EXPECTED (toys allowed)"))
+        self.assertEqual(manifest.validate(m), [])
+
+    def test_failed_run(self):
+        run_id = "20261220T120001Z-P3-test-unit"
+        self.begin(run_id)
+        self.log(run_id, "NO: the proof of batch 3 is refused\nexit code 1\n")
+        quiet(manifest.main, ["end", run_id])
+        m = manifest.read(run_id)
+        self.assertEqual((m["status"], m["exit_code"]), ("failed", 1))
+        self.assertEqual(m["last_line"], "NO: the proof of batch 3 is refused")
+
+    def test_one_heavy_run_a_machine(self):
+        self.assertEqual(self.begin("20261220T120002Z-P1-test-a", "--heavy"), 0)
+        self.assertEqual(self.begin("20261220T120003Z-P1-test-b", "--heavy"), 1)
+        self.assertEqual(self.begin("20261220T120004Z-P2-test-c", "--heavy"), 0)  # another machine
+        self.assertEqual(self.begin("20261220T120005Z-P1-test-d"), 0)  # a light run
+
+    def test_machine_must_match_the_id(self):
+        self.assertEqual(self.begin("20261220T120008Z-P1-test-a", "--machine", "P2"), 1)
+        self.assertEqual(self.begin("20261220T120009Z-P1-test-a", "--machine", "P1"), 0)
+
+    def test_no_overwrite(self):
+        self.assertEqual(self.begin("20261220T120006Z-P1-test-a"), 0)
+        self.assertEqual(self.begin("20261220T120006Z-P1-test-a"), 1)
+
+    def test_secret_command_refused(self):
+        code = quiet(manifest.main, ["begin", "20261220T120007Z-P1-test-a", "--step", "test", "--fork-commit", self.fork,
+                                     "--", "cat", "SITE/private/x"])
+        self.assertEqual(code, 1)
+        self.assertFalse(manifest.path_of("20261220T120007Z-P1-test-a").exists())
+
+    def test_tail(self):
+        log = manifest.OUT / "x.log"
+        log.write_text("a\nexit code 2\nb\nlast [with brackets]\n\nexit code 7\n")
+        self.assertEqual(manifest.tail(log), (7, "last [with brackets]"))
+
+    def test_cost(self):
+        d = manifest.OUT / "archive"
+        d.mkdir()
+        (d / "a.json").write_text(json.dumps(good()))
+        m = good() | {"run_id": "20270116T000000Z-P1-prove-x", "step": "prove", "gpu_hours": 8.0}
+        (d / "b.json").write_text(json.dumps(m))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            manifest.main(["cost", str(d)])
+        self.assertIn("| P1 | prove | 1 | 8.0 |", out.getvalue())
+        self.assertIn("| all | all | 2 | 8.8 |", out.getvalue())
+
+    def test_new_id(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            manifest.main(["id", "--machine", "P1", "--step", "commit", "--target", "ultra-bf16"])
+        run_id = out.getvalue().strip()
+        self.assertRegex(run_id, json.loads(manifest.SCHEMA.read_text())["properties"]["run_id"]["pattern"])
+        self.assertTrue(run_id.endswith("-P1-commit-ultra-bf16"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,348 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nemoflash.invalid/schemas/manifest.schema.json",
+  "title": "NemoFlash run manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "step",
+    "status",
+    "heavy",
+    "fork_commit",
+    "upstream_pin",
+    "model",
+    "hardware",
+    "command",
+    "cwd",
+    "started_at",
+    "exit_code",
+    "last_line",
+    "peak_rss_bytes",
+    "peak_hbm_bytes",
+    "secret_log"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-P[1-3]-[a-z0-9-]+$"
+    },
+    "step": {
+      "enum": [
+        "machine-check",
+        "convert",
+        "plan",
+        "lean-build",
+        "lean-keep",
+        "klq",
+        "klr",
+        "spec-check",
+        "emit",
+        "make",
+        "setup",
+        "serve",
+        "prove",
+        "verify",
+        "check",
+        "test",
+        "suite",
+        "unseen",
+        "perf",
+        "eval",
+        "other"
+      ]
+    },
+    "status": {
+      "enum": [
+        "running",
+        "done",
+        "failed",
+        "halted",
+        "resumed",
+        "abandoned"
+      ]
+    },
+    "heavy": {
+      "type": "boolean"
+    },
+    "resumes": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "run_id this run continues in the same folder"
+    },
+    "fork_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "fork_dirty": {
+      "type": "boolean"
+    },
+    "upstream_pin": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "revision"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$|^none$"
+        },
+        "weights": {
+          "enum": [
+            "released",
+            "drawn",
+            "toy",
+            "converted"
+          ]
+        }
+      }
+    },
+    "key": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "e.g. ultra-bf16, ultra-bf16-8K/to2K, mu-7"
+    },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "machine",
+        "gpus",
+        "host_ram_bytes",
+        "cpu"
+      ],
+      "properties": {
+        "machine": {
+          "enum": [
+            "P1",
+            "P2",
+            "P3"
+          ]
+        },
+        "hostname_hash": {
+          "type": "string"
+        },
+        "gpus": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "memory_bytes",
+              "ecc"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "memory_bytes": {
+                "type": "integer"
+              },
+              "ecc": {
+                "type": "boolean"
+              },
+              "driver": {
+                "type": "string"
+              },
+              "uuid_hash": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "cuda": {
+          "type": "string"
+        },
+        "cpu": {
+          "type": "string"
+        },
+        "cores": {
+          "type": "integer"
+        },
+        "host_ram_bytes": {
+          "type": "integer"
+        },
+        "swap_bytes": {
+          "type": "integer",
+          "const": 0
+        }
+      }
+    },
+    "command": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "allow-listed variables only (PICK, JOBS, GB, GPUS, PROVE_BESIDE, KL, AHEAD)"
+    },
+    "cwd": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ended_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "wall_seconds": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "exit_code": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "last_line": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "peak_rss_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "peak_hbm_bytes": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "integer"
+      }
+    },
+    "disk_bytes_written": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "gpu_hours": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cpu_core_hours": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/artifact"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/artifact"
+      }
+    },
+    "secret_log": {
+      "type": "boolean",
+      "description": "true if the log may hold secret-weight or SITE/private data"
+    },
+    "log_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "incident": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "incident id (section 6)"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "checkpoint",
+            "converted",
+            "pk",
+            "vk",
+            "commitment",
+            "text-digest",
+            "index-record",
+            "lean-kept",
+            "proof",
+            "replies",
+            "requests",
+            "report",
+            "other"
+          ]
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "fp_digest": {
+          "type": "string",
+          "description": "digest as FlashProve prints it (not a sha256)"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "public": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

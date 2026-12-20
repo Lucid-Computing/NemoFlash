@@ -64,15 +64,16 @@ This RFC turns that discipline into runbooks for each step on P1 and P2: machine
 
 ```
 mkdir -p out/logs out/runs/$ID
-tools/manifest.py begin $ID --step <step> --machine P1 -- <command>     # writes MANIFEST.json (status: running)
+tools/manifest.py begin $ID --step <step> --machine P1 --fork-commit <sha> [--heavy] -- <command>   # writes MANIFEST.json (status: running)
 nohup sh -c '<command>; echo "exit code $?"' > out/logs/$ID.log 2>&1 &
+tools/manifest.py watch $ID --pid $! &                                  # peaks, every 10 s, until the run ends
 tail -n 2 out/logs/$ID.log                                              # poll
 tools/manifest.py end $ID                                               # reads exit code and last line, peaks; status: done|failed
 ```
 
 - This is upstream's pattern [up: `AGENTS.md:18-23`] wrapped by `tools/manifest.py`, a new tool of this repository [ours].
 - `begin` records the static fields.
-- A sampler (`tools/manifest.py watch $ID`, started by `begin`) records peak RSS of the process tree and peak HBM per card every 10 s, from `/proc` and `nvidia-smi --query-gpu=memory.used`.
+- A sampler (`tools/manifest.py watch $ID --pid $!`, started after the `nohup` line, since `begin` runs before the command has a process) records peak RSS of the process tree and peak HBM per card every 10 s, from `/proc` and `nvidia-smi --query-gpu=memory.used`. A process that has ended but is not yet reaped counts as ended.
 - `end` parses `exit code N` and the last non-empty line before it.
 - **One heavy run per machine**, because "two don't fit in memory" [up: `AGENTS.md:18`]. `begin` refuses to start if another manifest on the machine has `status: running` and `heavy: true`.
 
@@ -302,6 +303,11 @@ A reader verifies any artifact by digest against the signed `RELEASE.json`, then
   - R0 and R1 are run on P1 with manifests.
   - Upstream's route 5 on Super (M0's gate) is run under R5 to R8, and every [measured] number from it cites a manifest.
 - **Each later milestone.** All of its runs have manifests, and `ops/COSTS.md` is updated.
+
+**Status (2026-12-20).** `schemas/manifest.schema.json` (§3's block, which `tests/test_manifest.py` checks is the same) and `tools/manifest.py` (`id`, `begin`, `watch`, `end`, `validate`, `cost`) exist. The validator is dependency-free and refuses schema keywords it doesn't read. `test_manifest.py` validates a fixture, rejects the five malformed manifests above and nine more, and runs a manifest's life on a short command [ours]. Notes from writing it:
+- A run ID's middle part is a free label: §1's example `…-P1-commit-ultra-bf16` names no step value (a commit is the step `setup`).
+- `cost` sums by machine and step. The schema has no milestone field, so a sum by milestone needs one, or a table of run IDs.
+- R0 and R1 are not run.
 
 ## Alternatives considered
 

@@ -13,19 +13,30 @@ What separates it from FlashProve is size, not kind.
 
 ## Status
 
-**Phase 1, design, with M1's CPU-only code written.** The specification and RFCs are drafts for review. No run has been made on Ultra, and none of the fork's code has run.
+**Phase 1: the MVP is written on paper.** The specification and RFCs are drafts for review. No run has been made on Ultra. None of the fork's code has run: no Lean build, no CUDA or C++ compile, no upstream test and no GPU.
+
+The plan is tracked as GitHub issues, epic #3, with one epic per milestone; [docs/ROADMAP.md](docs/ROADMAP.md) mirrors it, with what each task waits on.
 
 Written and tested here, without GPUs, Lean or weights:
-- the NemotronH config normaliser and a port of upstream's source-text writer (RFC 0004), with Ultra's text in `texts/`;
-- the mini-Ultra toy family (RFC 0014), checked against upstream's bounds and the proposed UltraWide bounds;
-- run manifests (RFC 0016);
-- the fork's patch queue (RFC 0002): series for RFC 0004 and RFC 0007 (depth to 64), replayed on the pin and linted in CI, in `fork/`.
+- **The fork's patch queue** (RFC 0002), 9 series in 23 commits in `fork/`, replayed on the pin and linted in CI:
+  - the config normaliser and `--pinned` (RFC 0004);
+  - depth to 64 (RFC 0007);
+  - Mamba2 to 256 heads, with Lean's `Scan.ok` and ten proofs edited and a two-pass kernel (RFC 0005);
+  - shared hidden to 2^14 and 2^19 expert rows a card (RFC 0006);
+  - card-aware rooms (RFC 0009), `--gains` (RFC 0008) and the writer's cache (RFC 0012);
+  - Ultra's bf16 texts and rung 5 (RFC 0010);
+  - the fork's own CI.
+- **Tools** (`tools/`):
+  - the NemotronH config normaliser and a port of upstream's source-text writer, with Ultra's text in `texts/`;
+  - the mini-Ultra toy family (RFC 0014);
+  - calibration statistics, decisions and a torch driver that has not run (RFC 0008);
+  - the additive room rule (RFC 0009);
+  - the writer's V1 check (RFC 0012);
+  - release lines (RFC 0011);
+  - perf records (RFC 0015).
+- **Operations:** run manifests and `tools/pipeline.py`, which orders every heavy step with its command, budget and expectation, and generates `ops/RUNBOOKS.md` (RFC 0016).
 
-Still to come:
-- the Lean re-proofs of RFCs 0005 and 0006;
-- the Mamba kernel (RFC 0005);
-- the expert-table capacity;
-- every GPU run. Every number in these documents is tagged as one of:
+Still to come, and each needs a machine: the Lean builds that would show the re-proofs close; the kernel's compile and GPU tests; the calibration run; conversion, planning, commit and keep of `ultra-bf16`; and first light. Every number in these documents is tagged as one of:
 - documented upstream;
 - read from Hugging Face;
 - computed by our tools;
@@ -64,6 +75,8 @@ python3 tools/pin_checkpoint.py --help                            # SHA-256 pin 
 python3 tools/nemotron_source.py text configs/nemotron-3-ultra.json --start-token 10   # FlashProve source text
 python3 tools/manifest.py --help                                  # run manifests (RFC 0016)
 python3 tools/fork.py check                                       # the fork's patch queue, replayed on the pin (network)
+python3 tools/pipeline.py plan --target m3                        # every step to first light, in order, with its command
+python3 tools/release.py --help; python3 tools/perf.py --help     # RFC 0011 release lines; RFC 0015 perf records
 python3 -m unittest discover -s tests -v
 ```
 

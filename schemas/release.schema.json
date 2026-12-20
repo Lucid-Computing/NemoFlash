@@ -1,0 +1,406 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nemoflash.invalid/schemas/release.schema.json",
+  "title": "NemoFlash RELEASE.json (RFC 0011 \u00a74)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tag",
+    "fork_commit",
+    "upstream_pin",
+    "model",
+    "keys",
+    "sites",
+    "voucher",
+    "readable_check"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "tag": {
+      "type": "string",
+      "pattern": "^nemoflash-v[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "the signed tag on the fork"
+    },
+    "fork_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "the fork commit the tag names"
+    },
+    "upstream_pin": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}$",
+      "description": "Hugging Face id@revision"
+    },
+    "keys": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/key"
+      }
+    },
+    "sites": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/site"
+      }
+    },
+    "voucher": {
+      "$ref": "#/$defs/voucher"
+    },
+    "readable_check": {
+      "$ref": "#/$defs/readable_check"
+    },
+    "upstream_lists": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/prefix"
+      },
+      "description": "each list file at the pin: its byte count and sha256 (tools/release.py check-lists)"
+    },
+    "lean_build": {
+      "$ref": "#/$defs/lean_build"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kits",
+        "pins",
+        "plans_sums",
+        "lean_sums",
+        "compiled",
+        "written",
+        "labelled",
+        "edges",
+        "gate"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "description": "the parameters' name in examples/ (plan/pinned.py's key), e.g. ultra-bf16"
+        },
+        "kits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/kit"
+          }
+        },
+        "pins": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "description": "plan/pinned.py: each batch program's pin once klv keep passed it"
+        },
+        "twin_pin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "plan/pinned.py APART: the twin's pin once klo keep passed it"
+        },
+        "plans_sums": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          },
+          "description": "run/plans.sums lines, as run/published.py prints them",
+          "minItems": 1
+        },
+        "lean_sums": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          },
+          "description": "run/lean.sums lines, as run/lean.py keep --text and offer write them",
+          "minItems": 1
+        },
+        "compiled": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          },
+          "description": "plan/compiled.txt lines"
+        },
+        "written": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          },
+          "description": "plan/written.txt lines"
+        },
+        "labelled": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          },
+          "description": "client/src/road/labelled.txt lines, as python3 -m plan.written PK prints them"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          },
+          "description": "client/src/road/edges.txt lines; none until RFC 0013 sets bars"
+        },
+        "programs_sums": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          },
+          "description": "proved/programs.sums lines (not among RFC 0011 \u00a73's eight)"
+        },
+        "gate": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "$ref": "#/$defs/gate_run"
+          },
+          "description": "RFC 0011 \u00a72's gate: the manifests of steps 2, 3, 5 and 6, last lines verbatim"
+        }
+      }
+    },
+    "kit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "vk_digest",
+        "label"
+      ],
+      "properties": {
+        "vk_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "the VK's folder sum, as client/kits.txt lists it (run/kit.py:181; record.py:269-270): BLAKE2b-based, not a sha256 of a file"
+        },
+        "label": {
+          "type": "string",
+          "pattern": "^\\S[^\\n]*$",
+          "description": "client/kits.txt's description, e.g. 'ultra-bf16 for Nemotron 3 Ultra'"
+        }
+      }
+    },
+    "gate_run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "run_id",
+        "step",
+        "status",
+        "exit_code",
+        "last_line",
+        "fork_commit",
+        "manifest_sha256"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "keep",
+            "klq",
+            "keep_records",
+            "make"
+          ]
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9]{8}T[0-9]{6}Z-P[1-3]-[a-z0-9-]+$"
+        },
+        "step": {
+          "enum": [
+            "lean-keep",
+            "klq",
+            "klr",
+            "make"
+          ]
+        },
+        "status": {
+          "const": "done"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "last_line": {
+          "type": "string"
+        },
+        "fork_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "manifest_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key",
+        "weights_commitment",
+        "safeguard_commitment",
+        "text_digest",
+        "index_seals"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "weights_commitment": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "run/call.py's WEIGHTS (run/call.py:500-501)"
+        },
+        "safeguard_commitment": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}(\\+[A-Za-z0-9_.]{1,60}:[0-9a-f]{64})*$",
+          "description": "run/call.py's SAFEGUARD, of the form run/ask.py:54 GUARDS"
+        },
+        "text_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "run/call.py's TEXT"
+        },
+        "index_seals": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "description": "index record name -> seal digest"
+        }
+      }
+    },
+    "voucher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "who",
+        "statement"
+      ],
+      "properties": {
+        "who": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]+$",
+          "description": "the name clients pass to --vouched: plain letters and digits (run/README.md:11)"
+        },
+        "statement": {
+          "type": "string",
+          "pattern": "^\\S",
+          "description": "names each site's weights commitment and TEXT, and the model revision (RFC 0011 \u00a74)"
+        },
+        "signature": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the voucher's own signature of the statement, if detached"
+        }
+      }
+    },
+    "readable_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "statement"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "passed",
+            "failed",
+            "did not finish",
+            "not run"
+          ]
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{8}T[0-9]{6}Z-P[1-3]-[a-z0-9-]+$"
+        },
+        "last_line": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "statement": {
+          "type": "string",
+          "pattern": "^\\S",
+          "description": "what clients rely on instead if it was not run or did not finish (RFC 0011 \u00a73)"
+        }
+      }
+    },
+    "prefix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "lean_build": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "klv_build": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "what 'klv note' prints as build (run/lean.py:122)"
+        },
+        "lean_sources_sum": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "readable_sum": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

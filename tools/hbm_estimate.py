@@ -12,17 +12,27 @@ EXTRAPOLATION outside the fitted range. Label every number taken from here
 "estimated (hbm_estimate.py)" in documents.
 
 The "room" of a card is upstream's ROOM = 88e9 bytes for an 80 GB H100
-(functions/exact/takes.py:20). For other cards we scale it by HBM capacity
-(an assumption, stated in RFC 0009): room = 88e9 * HBM_GB / 80.
+(functions/exact/takes.py:20). Two rules carry it to other cards (RFC 0009 §1):
+  proportional (default): room = 88e9 * HBM_GB / 80
+  additive:               room = 88e9 + (CARD - 84.9e9)
+where 84.9e9 is upstream's H100 card (run/long/fit.py:29-34) and CARD the bytes a card
+offers, memory.total - memory.reserved. CARD defaults to 84.9e9 at 80 GB and to
+150.2e9 at 141 GB (an estimate, RFC 0009 §1, until RFC 0003's A1 measures it);
+other sizes need --card-bytes. With CARD = 84.9e9 both rules give 88e9.
+
+check_par_slots() is RFC 0010's regression (test plan item 4): every Key's slots in a
+.par text is a multiple of 8, at most 8 x the proportional bound, and 8 x the additive plan.
 
 Usage:
   python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json [--hbm 80 141 192]
+  python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json --room-rule additive [--card-bytes 150.2e9]
   python3 tools/hbm_estimate.py --class-bounds      # upstream hidden-bf16 class: reproduces 13/6/2/1
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -31,7 +41,10 @@ from nemotron_params import sizes  # noqa: E402
 
 HEAD = 128
 ROOM_H100 = 88e9
+CARD_H100 = 84.9e9  # upstream's H100, run/long/fit.py:29-34
+CARD_BYTES = {80: CARD_H100, 141: 150.2e9}  # 141 GB: [est] 143,771 MiB less ~500 MiB reserved (RFC 0009 §1)
 LENGTHS = (1024, 2048, 4096, 8192)
+RULES = ("proportional", "additive")
 
 # Upstream's hidden-bf16 class bounds (functions/hybrid/rules.py:23-38, examples/hidden-bf16.model).
 CLASS_BOUNDS = dict(width=5120, heads=48, sources=8, neurons=8192, experts=128, lines=262144, alone=[16384, 0],
@@ -88,36 +101,103 @@ def most_slots(c: dict, n: int, room: float) -> int:
     return best
 
 
-def table(c: dict, hbm_gbs: list[float]) -> list[dict]:
+def card_bytes(hbm_gb: float, given: float | None = None) -> float:
+    """CARD for a card of hbm_gb: the given value, else the known one, else an error."""
+    if given is not None:
+        return given
+    if hbm_gb in CARD_BYTES:
+        return CARD_BYTES[hbm_gb]
+    raise ValueError(f"no CARD known for {hbm_gb:g} GB; give --card-bytes")
+
+
+def room_of(hbm_gb: float, rule: str = "proportional", card: float | None = None) -> float:
+    """Bytes the estimate is held to on one card, by rule (RFC 0009 §1)."""
+    if rule == "proportional":
+        return ROOM_H100 * hbm_gb / 80
+    if rule == "additive":
+        return ROOM_H100 + (card_bytes(hbm_gb, card) - CARD_H100)
+    raise ValueError(f"unknown room rule {rule!r}")
+
+
+def table(c: dict, hbm_gbs: list[float], rule: str = "proportional", card: float | None = None) -> list[dict]:
     rows = []
     for gb in hbm_gbs:
-        room = ROOM_H100 * gb / 80
+        room = room_of(gb, rule, card)
         per_card = {n: most_slots(c, n, room) for n in LENGTHS}
         rows.append({"hbm_gb": gb, "room_bytes": room,
+                     **({"room_rule": rule, "card_bytes": card_bytes(gb, card)} if rule == "additive" else {}),
                      "slots_per_card": per_card,
                      "requests_per_batch": {n: 8 * s for n, s in per_card.items()},
                      "need_at_one_slot_gb": {n: round(need(c, 1, n) / 1e9, 1) for n in LENGTHS}})
     return rows
 
 
+KEY = re.compile(r"Key\(([^)]*)\)")
+
+
+def par_keys(par_text: str) -> list[dict]:
+    """Every Key(...) of a .par text, as {name, length, slots}; a Key without length or slots is an error."""
+    keys = []
+    for m in KEY.finditer(par_text):
+        args = dict(re.findall(r"(\w+)\s*=\s*(\"[^\"]*\"|[^,\s]+)", m.group(1)))
+        if "length" not in args or "slots" not in args:
+            raise ValueError(f"{m.group(0)}: a Key needs length and slots")
+        keys.append({"name": args.get("name", "").strip('"'), "length": int(args["length"]),
+                     "slots": int(args["slots"])})
+    return keys
+
+
+def check_par_slots(par_text: str, hbm: float = 141, c: dict | None = None, card: float | None = None) -> list[dict]:
+    """RFC 0010's regression (test plan item 4). Raises AssertionError naming the first Key that is not
+    a multiple of 8, exceeds 8 x the proportional bound, or differs from 8 x the additive plan."""
+    if c is None:
+        c = frame_from_config(json.loads((Path(__file__).resolve().parent.parent / "configs"
+                                          / "nemotron-3-ultra.json").read_text()))
+    keys = par_keys(par_text)
+    assert keys, "no Key(...) in the .par text"
+    upper, plan = room_of(hbm, "proportional"), room_of(hbm, "additive", card)
+    for k in keys:
+        n, slots, label = k["length"], k["slots"], k["name"] or f"length {k['length']}"
+        bound, planned = most_slots(c, n, upper), most_slots(c, n, plan)
+        assert slots % 8 == 0, f"{label}: {slots} slots is not a multiple of 8"
+        assert slots <= 8 * bound, f"{label}: {slots} slots exceeds 8 x the proportional bound {bound}"
+        assert slots == 8 * planned, f"{label}: {slots} slots differs from 8 x the additive plan {planned}"
+        k |= {"proportional_bound": bound, "additive_plan": planned}
+    return keys
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("config", nargs="?", type=Path)
     ap.add_argument("--class-bounds", action="store_true", help="use upstream's hidden-bf16 class bounds")
-    ap.add_argument("--hbm", type=float, nargs="+", default=[80, 141, 192], help="HBM per card, GB")
+    ap.add_argument("--hbm", type=float, nargs="+", help="HBM per card, GB (default 80 141 192; additive: 80 141)")
+    ap.add_argument("--room-rule", choices=RULES, default="proportional",
+                    help="how ROOM = 88e9 carries past an H100 (RFC 0009 §1); default proportional")
+    ap.add_argument("--card-bytes", type=float, help="CARD, the bytes a card offers (additive rule); "
+                    "default 84.9e9 at 80 GB, 150.2e9 at 141 GB [est]")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    if args.hbm is None:
+        args.hbm = [80, 141, 192] if args.room_rule == "proportional" else [80, 141]
+    if args.room_rule == "additive":
+        if args.card_bytes is not None and len(args.hbm) > 1:
+            ap.error("--card-bytes names one card: give one --hbm with it")
+        if args.card_bytes is None and (odd := [gb for gb in args.hbm if gb not in CARD_BYTES]):
+            ap.error(f"no CARD known for {', '.join(f'{x:g}' for x in odd)} GB; give --card-bytes")
     if args.class_bounds:
         c, name = CLASS_BOUNDS, "upstream hidden-bf16 class bounds"
     elif args.config:
         c, name = frame_from_config(json.loads(args.config.read_text())), str(args.config)
     else:
         ap.error("give a config or --class-bounds")
-    rows = table(c, args.hbm)
+    rows = table(c, args.hbm, args.room_rule, args.card_bytes)
     if args.json:
         print(json.dumps({"frame": c, "rows": rows}, indent=2))
         return 0
     print(f"{name}  (ESTIMATE: upstream's fitted formula; outside its fitted range for models wider than the class)")
+    if args.room_rule != "proportional":
+        print(f"room rule: {args.room_rule}, room = 88e9 + (CARD - 84.9e9); "
+              + ", ".join(f"CARD {r['card_bytes'] / 1e9:.1f} GB at {r['hbm_gb']:g}" for r in rows))
     print(f"{'HBM GB':>7} {'room GB':>8}  " + "  ".join(f"{n:>5}" for n in LENGTHS) + "   slots per card (x8 = requests per batch)")
     for r in rows:
         print(f"{r['hbm_gb']:>7.0f} {r['room_bytes'] / 1e9:>8.1f}  "

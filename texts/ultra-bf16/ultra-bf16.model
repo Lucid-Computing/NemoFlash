@@ -1,0 +1,23 @@
+# Parts are from Alessandro Chiesa, Giacomo Fenzi and Guy Weissenberg (CREDITS.md). Written for NemoFlash (NEMOFLASH.md, RFC 0010).
+# Nemotron 3 Ultra (NVIDIA, 550B-A55B), as a public architecture in bf16. NVIDIA releases it under OpenMDW-1.1. It takes ultra-bf16.constraints, and ultra-bf16.par or ultra-bf16-8K.par.
+# Left out: the least step of 0.001, which isn't proved, the layers that predict further tokens, and the 1e-20 in the router's divisor.
+# Written as fp lower writes nemotron-ultra.model with --numerics bf16 --context 8192, after hidden-bf16's blocks, and with names; lower's own text, not yet run, must have the same digest.
+# used_tokens is all, the default: the vocab is a power of two, and the source names its start token.
+model UltraBf16 {
+  numerics = bf16
+  vocab = 131072
+  d_model = 8192
+  context = 8192
+  softmax = exact_scores
+  norm = RMSNorm(eps = 1511157236343242752)      # 8192 x 1e-5 in 2^-64, 24 bits
+  m = Mamba2(heads = 256, head_dim = 64, state = 128, conv = 4, groups = 8, bc_bits = 14, dt_clamp = [-40, 32768],
+      decay_cutoff = 24, gate_grid_bits = 29, norm = RMSNorm(eps = private))
+  a = Attention(heads = 64, kv_heads = 2, head_dim = 128, pos = none)
+  square = relu2(min_step_bits = 20, clamp_bits = 15)
+  e = MoE(experts = 512, top_k = 22, router = sigmoid_lut, selection_bias, normalize = chosen,
+      gain = private, shared_gain = private, input_gains = separate, weight = on_output, latent = 2048,
+      expert = MLP(hidden = 5120, act = square), shared = MLP(hidden = 10240, act = square))
+  # A layer is one or two blocks on the same input, so a Mamba2 ahead of attention is a layer alone: 108 blocks in 60 layers.
+  layers = 4 * [[m, e], [m, e], [m, e], [m], [a, e], [m, e], [m, e], [m], [a, e], [m, e], [m, e], [m, e], [m], [a, e]]
+           + 4 * [[m, e]]
+}

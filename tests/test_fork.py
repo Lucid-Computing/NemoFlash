@@ -1,10 +1,13 @@
-"""tools/fork.py's lint of the patch queue (RFC 0002 §3), on throwaway git repositories; and the queue's own files.
+"""tools/fork.py's lint of the patch queue (RFC 0002 §3) and its submodule check (§1), on throwaway git repositories;
+and the queue's own files.
 
 The replay onto upstream at the pin needs the network, so CI runs it as a job of its own
 (`python3 tools/fork.py check`); these tests need git alone.
 
 Run: python3 -m unittest discover -s tests -v
 """
+import contextlib
+import io
 import re
 import shutil
 import subprocess
@@ -26,8 +29,9 @@ def message(rfc, k, n, text="a change"):
 INDEX = "| Series | RFC |\n|---|---|\n| 1 | 0002 | x |\n| 2 | 0004 | x |\n"
 
 
-@unittest.skipUnless(shutil.which("git"), "git is missing")
-class Lint(unittest.TestCase):
+class Repo(unittest.TestCase):
+    """A throwaway repository whose first commit stands for upstream at the pin."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -59,6 +63,9 @@ class Lint(unittest.TestCase):
         self.commit(message("0004", 1, 2), {"a.py": "x = 2\n"})
         self.commit(message("0004", 2, 2), {"b.py": "y = 3\n"})
 
+
+@unittest.skipUnless(shutil.which("git"), "git is missing")
+class Lint(Repo):
     def test_good_queue(self):
         self.good()
         self.assertEqual(fork.lint(self.dir), [])
@@ -120,6 +127,75 @@ class Lint(unittest.TestCase):
         fork.PIN = "0" * 40
         with self.assertRaises(fork.Failed):
             fork.lint(self.dir)
+
+
+@unittest.skipUnless(shutil.which("git"), "git is missing")
+class Submodule(Repo):
+    """tools/fork.py submodule: the fork mounted at third_party/flashprove (RFC 0002 §1), here a throwaway clone."""
+
+    def run_check(self, folder):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = fork.main(["submodule", "--path", str(folder)])
+        return code, out.getvalue().splitlines()
+
+    def test_absent_is_missing_and_nothing_else(self):
+        code, lines = self.run_check(self.dir / "third_party" / "flashprove")
+        self.assertEqual(code, 3)
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith("MISSING: "), lines)
+
+    def test_default_path_is_third_party(self):
+        self.assertEqual(fork.SUBMODULE, ROOT / "third_party" / "flashprove")
+
+    def test_good_fork(self):
+        self.good()
+        self.assertEqual(fork.submodule(self.dir), [])
+        code, lines = self.run_check(self.dir)
+        self.assertEqual(code, 0, lines)
+        self.assertTrue(lines[-1].endswith("; ok"), lines)
+
+    def test_pin_not_in_history_is_missing(self):
+        self.good()
+        fork.PIN = "0" * 40
+        code, lines = self.run_check(self.dir)
+        self.assertEqual((code, len(lines)), (3, 1), lines)
+        self.assertIn("is not in", lines[0])
+
+    def test_other_history(self):
+        # The pin's commit is there, but HEAD doesn't descend from it: no merge base.
+        self.good()
+        self.git("checkout", "-q", "--orphan", "other")
+        self.commit(message("0002", 1, 1), {"NEMOFLASH.md": INDEX})
+        errors = fork.submodule(self.dir)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("merge base with the pin is none", errors[0])
+        self.assertEqual(self.run_check(self.dir)[0], 1)
+
+    def test_newer_upstream_merged_in(self):
+        # An upstream commit past the pin, in HEAD's history, stands untagged among the queue's commits.
+        self.good()
+        self.commit("Update to FlashProve")
+        self.assertTrue(any("not tagged" in e for e in fork.submodule(self.dir)))
+
+    def test_lint_runs(self):
+        self.commit(message("0002", 1, 1), {"NEMOFLASH.md": INDEX})
+        self.assertTrue(any("NEMOFLASH.md lists" in e for e in fork.submodule(self.dir)))
+
+    def test_head_against_recorded_commit(self):
+        self.good()
+        with tempfile.TemporaryDirectory() as top:
+            top = Path(top)
+            fork.git("init", "-q", cwd=top)
+            fork.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.dir), "third_party/flashprove", cwd=top)
+            fork.git("commit", "-q", "-m", "mount", cwd=top)
+            mounted = top / "third_party" / "flashprove"
+            self.assertEqual(fork.gitlink(mounted), self.git("rev-parse", "HEAD").strip())
+            self.assertEqual(fork.submodule(mounted), [])
+            fork.git("checkout", "-q", "HEAD~1", cwd=mounted)
+            errors = fork.submodule(mounted)
+            self.assertTrue(any("this repository records" in e for e in errors), errors)
+        self.assertIsNone(fork.gitlink(self.dir))
 
 
 class Queue(unittest.TestCase):

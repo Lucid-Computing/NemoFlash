@@ -19,6 +19,9 @@ Three parts, all dependency-free:
     one block per entry. Two texts are the same model when their blocks are
     equal: that is what upstream's `model()` and `apart()` (:196-256) compare for
     texts beside Mamba2 or latent experts, where each block is its own layer.
+  * layer_list(text): the layer line of a public bf16 spec, such as RFC 0010's ultra-bf16.model,
+    as FlashProve's layers of one or two blocks, with upstream's rule that a repeat among a list's
+    items gives its items (spec/LANGUAGES.md, "Lists").
 
 Usage:
   python3 tools/nemotron_source.py text CONFIG.json [--start-token N]
@@ -275,10 +278,10 @@ class _Parser:
         raise Misfit(f"source text: unexpected {value!r} (a source has no choices, bounds or private)")
 
 
-def parse(text: str) -> dict:
-    """The model as plain values: calls become dicts with their name under "is", and `layers`
-    becomes the flat list of its blocks."""
-    _, fields = _Parser(text).model()
+def _evaluator(fields: dict):
+    """Values with names put in and lists written out, as upstream's statement/values.py `value` has them:
+    n * list repeats the list's items, a sum joins its lists, and among a list's items a repeat gives its
+    items ([1, 2 * [0]] is [1, 0, 0]; spec/LANGUAGES.md, "Lists")."""
 
     def value(x, seen=()):
         if isinstance(x, tuple):
@@ -286,11 +289,15 @@ def parse(text: str) -> dict:
                 name = x[1]
                 if name in fields and name not in seen:
                     return value(fields[name], (*seen, name))
-                return name  # a word, such as none, sigmoid, chosen, relu2
+                return name  # a word, such as none, sigmoid, chosen, relu2, private
             if x[0] == "call":
                 return {"is": x[1]} | {k: value(v, seen) for k, v in x[2].items()}
             if x[0] == "list":
-                return [value(v, seen) for v in x[1]]
+                out = []
+                for v in x[1]:
+                    y = value(v, seen)
+                    out += y if isinstance(v, tuple) and v[0] == "*" else [y]
+                return out
             if x[0] == "*":
                 inner = value(x[2], seen)
                 if not isinstance(inner, list):
@@ -303,6 +310,14 @@ def parse(text: str) -> dict:
                 return [y for p in parts for y in p]
         return x
 
+    return value
+
+
+def parse(text: str) -> dict:
+    """The model as plain values: calls become dicts with their name under "is", and `layers`
+    becomes the flat list of its blocks."""
+    _, fields = _Parser(text).model()
+    value = _evaluator(fields)
     m = {k: value(v) for k, v in fields.items() if k == "layers" or not _is_block(v)}
     if "layers" not in m:
         raise Misfit("source text: no layers")
@@ -317,6 +332,29 @@ def parse(text: str) -> dict:
     if m["numerics"] != "real":
         raise Misfit("a source is one model in numerics = real")
     return m
+
+
+def layer_list(text: str) -> tuple[dict, list[list[dict]]]:
+    """A public spec's model (numerics = bf16, as in examples/maverick-bf16.model), and its layer line as
+    FlashProve's layers: each a list of one or two blocks, a block where a layer is due standing for
+    the list of it alone (spec/MODELS.md, "Layers"). Variables, bounds and choices are refused, as by parse."""
+    _, fields = _Parser(text).model()
+    value = _evaluator(fields)
+    m = {k: value(v) for k, v in fields.items() if not _is_block(v)}
+    if not isinstance(m.get("layers"), list) or not m["layers"]:
+        raise Misfit("model text: layers is a nonempty list of layers")
+    out = []
+    for x in m.pop("layers"):
+        layer = x if isinstance(x, list) else [x]
+        if not layer or not all(isinstance(b, dict) and b.get("is") in LETTER for b in layer):
+            raise Misfit(f"model text: a layer is a nonempty list of blocks, not {x!r}")
+        out.append(layer)
+    return m, out
+
+
+def layer_kinds(layers: list[list[dict]]) -> list[str]:
+    """Each layer as tools/nemotron_params.py's flashprove_layers writes it: M, *, ME, *E, ..."""
+    return ["".join(LETTER[b["is"]] for b in layer) for layer in layers]
 
 
 def _is_block(x) -> bool:

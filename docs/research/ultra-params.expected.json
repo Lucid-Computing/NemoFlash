@@ -1,0 +1,23 @@
+{
+  "pattern": "MEMEMEM*EMEMEM*EMEMEMEM*EMEMEMEM*EMEMEM*EMEMEMEM*EMEMEMEM*EMEMEM*EMEMEMEM*EMEMEMEM*EMEMEM*EMEMEMEM*EMEMEMEME",
+  "mtp_pattern": "*E",
+  "blocks": {
+    "M": 48,
+    "E": 48,
+    "*": 12,
+    "-": 0,
+    "total": 108
+  },
+  "flashprove_layers": 60,
+  "flashprove_layer_kinds": {
+    "*E": 12,
+    "M": 12,
+    "ME": 36
+  },
+  "backbone_params": 549308968960,
+  "mtp_params": 11215609856,
+  "stored_params_hf": 560524578816,
+  "router_bias_fp32": 25088,
+  "active_params": 54985076736,
+  "largest_layer_params": 11364592384
+}

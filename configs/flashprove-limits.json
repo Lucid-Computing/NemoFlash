@@ -1,0 +1,226 @@
+{
+  "upstream": "anthropics/FlashProve",
+  "upstream_commit": "c0b901329435f3060a9b98720529ef1d5575ae69",
+  "upstream_version": "0.20.0",
+  "route": "bf16 bounded shape functions/hybrid (spec numerics = bf16 with Mamba2 or latent MoE), as used by hidden-bf16",
+  "levels": {
+    "python": "a refusal in Python (statement/, functions/*/takes.py, functions/*/scan.py): changing it is engineering, but untested sizes follow",
+    "lean": "a predicate that Lean's theorems use (lean/KL ok predicates): changing it means editing definitions and re-proving the theorems that use them",
+    "lean-check": "a check in Lean's text walk that no theorem reads (lean/KL/Walk.lean:34, 'What planner and cards take beyond that. No theorem reads it.'): it records a planner or kernel capacity; changing it needs no re-proof, but the capacity behind it must be raised",
+    "kernel": "a GPU kernel's layout or capacity (functions/*/*.cu)",
+    "memory": "a sizing rule or estimate; exceeding it means a new memory plan, not a new proof"
+  },
+  "limits": [
+    {
+      "key": "flashprove_layers",
+      "max": 48,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:33; spec/TAKEN.md:42 ('depth to 48' beside Mamba2 or latent)"
+    },
+    {
+      "key": "flashprove_layers",
+      "max": 96,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:101 ('layers at most 96')"
+    },
+    {
+      "key": "d_model",
+      "max": 16128,
+      "multiple_of": 256,
+      "level": "python",
+      "where": "spec/TAKEN.md:33; functions/exact/takes.py"
+    },
+    {
+      "key": "d_model",
+      "max_exclusive": 16384,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:85 ('under 2^14')"
+    },
+    {
+      "key": "attn_heads",
+      "max": 248,
+      "multiple_of": 8,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:9"
+    },
+    {
+      "key": "attn_heads",
+      "max_exclusive": 256,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:85"
+    },
+    {
+      "key": "head_dim",
+      "equals": 128,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:42 (head_dim fixed at 128)"
+    },
+    {
+      "key": "mamba_heads",
+      "max": 248,
+      "multiple_of": 8,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:15"
+    },
+    {
+      "key": "mamba_heads",
+      "max_exclusive": 256,
+      "level": "lean",
+      "where": "lean/KL/MixScanRules.lean:22 (Scan.ok: heads < 256); lean/KL/MixScanTop.lean:45 (members < 256)"
+    },
+    {
+      "key": "mamba_heads_per_group",
+      "max": 16,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:31 ('2 to 16 heads a group')"
+    },
+    {
+      "key": "mamba_heads_per_group",
+      "max": 16,
+      "level": "kernel",
+      "where": "functions/hybrid/scan_folds.cu:12,56 (addStates tiling: OWN = 4, TEAMS = 4, static shared memory just under 48 KiB)"
+    },
+    {
+      "key": "mamba_heads_per_group",
+      "max": 16,
+      "level": "lean-check",
+      "where": "lean/KL/DslWalkFloats.lean:109 (in the cards list that lean/KL/Walk.lean:34 says no theorem reads); the scan theorems allow up to 255 a group"
+    },
+    {
+      "key": "mamba_groups",
+      "max": 32,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:109; functions/hybrid/takes.py:16"
+    },
+    {
+      "key": "mamba_head_dim",
+      "equals": 64,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:54; spec/TAKEN.md:60"
+    },
+    {
+      "key": "ssm_state",
+      "equals": 128,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:54"
+    },
+    {
+      "key": "conv_kernel",
+      "equals": 4,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:54"
+    },
+    {
+      "key": "mamba_d_inner",
+      "max_exclusive": 16384,
+      "level": "python",
+      "where": "functions/hybrid/scan.py:42 (scan_heads * CHANNELS < 2**14)"
+    },
+    {
+      "key": "mamba_d_inner",
+      "max_exclusive": 16384,
+      "level": "lean",
+      "where": "lean/KL/MixScanTop.lean:15 (theorem wide: groups * width < 2^14, from Scan.ok); same bound as mamba_heads < 256 with head_dim 64"
+    },
+    {
+      "key": "experts",
+      "max": 1024,
+      "level": "lean",
+      "where": "lean/KL/MixExperts.lean:14 (Experts.ok)"
+    },
+    {
+      "key": "top_k",
+      "max": 32,
+      "level": "lean",
+      "where": "lean/KL/MixExperts.lean:14"
+    },
+    {
+      "key": "latent",
+      "max": 2048,
+      "multiple_of": 128,
+      "level": "lean",
+      "where": "lean/KL/MixExperts.lean:14 (latent <= 2^11); functions/hybrid/takes.py:12"
+    },
+    {
+      "key": "expert_hidden",
+      "max": 8192,
+      "multiple_of": 128,
+      "level": "lean",
+      "where": "lean/KL/MixExperts.lean:14 (picked <= 2^13)"
+    },
+    {
+      "key": "shared_hidden",
+      "max": 8192,
+      "multiple_of": 128,
+      "level": "lean",
+      "where": "lean/KL/MixExperts.lean:14 (shared <= 2^13, shared % 32 = 0); functions/hybrid/takes.py:14"
+    },
+    {
+      "key": "shared_experts",
+      "equals": 1,
+      "level": "python",
+      "where": "statement/source.py:38 (n_shared_experts = 1); functions/hybrid/FUNCTION.md:24"
+    },
+    {
+      "key": "experts_x_max_hidden_latent",
+      "max": 2097152,
+      "level": "python",
+      "where": "functions/hybrid/takes.py:32 (pool * max(picked, latent) <= 2^21); spec/TAKEN.md:42"
+    },
+    {
+      "key": "experts_over_8_x_expert_hidden",
+      "max": 262144,
+      "level": "lean-check",
+      "where": "lean/KL/DslWalkFloats.lean:110 (pool / 8 * picked <= 2^18, in the cards list no theorem reads); spec/TAKEN.md:42"
+    },
+    {
+      "key": "vocab",
+      "max": 262144,
+      "level": "lean",
+      "where": "lean/KL/DslWalkFloats.lean:101 (power of two, 2^15..2^18)"
+    },
+    {
+      "key": "largest_layer_params",
+      "max": 26095796224,
+      "level": "python",
+      "where": "spec/TAKEN.md:48 (weights a layer in bf16)"
+    }
+  ],
+  "not_size_bounds": [
+    {
+      "what": "context",
+      "bound": "8192 positions a slot; no chunked (long) form beside Mamba2 or latent",
+      "where": "functions/hybrid/FUNCTION.md:52; lean/KL/DslWalkFloats.lean (no chunks beside Mamba2 or latent)"
+    },
+    {
+      "what": "checkpoint dtype",
+      "bound": "BF16/F32 tensors only; quantization_config must be absent",
+      "where": "statement/source.py:48; functions/super/released.py:106; functions/menu/look.py:102"
+    },
+    {
+      "what": "cards",
+      "bound": "exactly 8, one host, sm_90a",
+      "where": "prover/machine.h:30; spec/PARAMETERS.md:23; Makefile:38"
+    },
+    {
+      "what": "per-card key",
+      "bound": "70e9 bytes run; past it run/long/fit.py places buffers on the host, never run in bf16",
+      "where": "spec/TAKEN.md:46,50"
+    },
+    {
+      "what": "host weights",
+      "bound": "bf16 refuses more weights than the host holds",
+      "where": "spec/TAKEN.md:123"
+    },
+    {
+      "what": "proof size",
+      "bound": "batch proofs <= 64 MiB",
+      "where": "spec/TAKEN.md:44; spec/LIMITS.md:72"
+    },
+    {
+      "what": "matrices and files",
+      "bound": "stage matrices <= 2^26 cells; <= 56 files a spec; frame <= 2^26 words",
+      "where": "spec/TAKEN.md:44"
+    }
+  ]
+}

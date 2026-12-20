@@ -1,0 +1,24 @@
+name: docs
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests for tools
+        run: python3 -m unittest discover -s tests -v
+      - name: Lint RFCs, index and links
+        run: python3 tools/check_docs.py
+      - name: Parameter model reproduces the spec's numbers
+        run: python3 tools/nemotron_params.py configs/nemotron-3-ultra.json --check docs/research/ultra-params.expected.json

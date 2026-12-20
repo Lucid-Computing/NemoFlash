@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 08:27:29 +0000
+Subject: [PATCH 3/5] [rfc0004 2/3] readers: open config.json through
+ read_config
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: these sites read a checkpoint's config.json without words_of, and
+on Ultra's list form they raise KeyError or, worst, fall through
+silently: functions/hybrid/frame.py:69 reads the model's config for
+hybrid_override_pattern and otherwise takes Llama's tensor names
+(RFC 0004 §2). The sites:
+- functions/exact/frame.py off_menu and Filler (the model's config,
+  which functions/hybrid/frame.py blocks() reads);
+- statement/weights.py own_settings (family hybrid, by HYBRID's names)
+  and held;
+- run/setup.py, whose inner feeds probed().
+Unchanged, as RFC 0004 §2 decides: run/setup.py same_checkpoint and
+run/long/setup.py compare raw files; run/text.py reads token ids;
+run/write.py hands the native form to vLLM.
+A config in Super's form is read as before, so functions/versions.py
+stays.
+Touches: functions/exact/frame.py, statement/weights.py, run/setup.py
+Tests: tests/ultra_config.py (commit 3/3)
+NemoFlash-RFC: 0004
+---
+ functions/exact/frame.py | 6 +++---
+ run/setup.py             | 3 ++-
+ statement/weights.py     | 7 +++++--
+ 3 files changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/functions/exact/frame.py b/functions/exact/frame.py
+index 498265e..6568558 100644
+--- a/functions/exact/frame.py
++++ b/functions/exact/frame.py
+@@ -24,7 +24,7 @@ from torch.nn.functional import pad
+ import own
+ from functions.exact.format import HEAD, SCORE_UNIT, alone, turns_of
+ from functions.exact.families import Model, rotation
+-from functions.ints.known import files_of, renamed
++from functions.ints.known import files_of, read_config, renamed
+ from plan.extra import extra
+ from statement.fixed import in_four
+ from statement.turns import on_menu
+@@ -48,7 +48,7 @@ def scale_of(model):
+ 
+ def off_menu(checkpoint, fixes):
+     """Why keys with these fixes don't take the model, or nothing."""
+-    model = Model(None, json.loads(Path(checkpoint, "config.json").read_text()))
++    model = Model(None, read_config(checkpoint))
+     angles = np.outer(np.arange(1024), model.about["frequencies"]) * any(model.about["rotary"])
+     k = np.stack([np.cos(angles), np.sin(angles)], -1)
+     if "rotary" in fixes and on_menu({key: fixes[key] for key in fixes.keys() - {"pins"}}, k, k * scale_of(model), 2**-SCORE_UNIT)[1] is None:
+@@ -76,7 +76,7 @@ class Filler:
+                     tensors[renamed(name)] = (
+                         data[start:][slice(*x["data_offsets"])].view(kind).view(x["shape"])
+                     )
+-        self.model = self.model_kind(tensors.__getitem__, json.loads(Path(checkpoint, "config.json").read_text()))
++        self.model = self.model_kind(tensors.__getitem__, read_config(checkpoint))
+         self.about, self.read, self.alike, self.hollow = self.model.about, self.model.tensor, [], []
+         self.pins = frame.get("fixes", {}).get("pins", {})
+         if frame.get("cold") and self.model.family == "llama4_text" and self.model.config.get("attn_temperature_tuning", True):
+diff --git a/run/setup.py b/run/setup.py
+index c6d1615..9398df8 100644
+--- a/run/setup.py
++++ b/run/setup.py
+@@ -61,6 +61,7 @@ from functions.exact.takes import ROOMY, SIZES as BOUNDS
+ from functions.ends.rules import START
+ from functions.ints import shapes
+ from functions.ints.cells import in_cells, with_cells
++from functions.ints.known import read_config
+ from functions.menu.member import family_in
+ from kit import ONCE, batches, of_rooms
+ from own import STATE as MARK, marked, set_aside, begun, handed, private as closed, sheltered, taken as begun_here
+@@ -1288,7 +1289,7 @@ if __name__ == "__main__":
+     o.share, whole = fixed_share(o, linked()), o.plan
+     (o.open or o.seating) and sys.exit("--open and --seating are for length keys.")
+     public, private, room = o.site / "public", o.site / "private", rooms.Room("", o.site)
+-    config = json.loads((o.checkpoint / "config.json").read_text())
++    config = read_config(o.checkpoint)
+     inner = config.get("text_config", config)
+     toy = header(setup := o.plan / "0/setup.jsonl")["toy"]
+     if toy != ("toy" in config) or toy and o.converted and not o.beside:
+diff --git a/statement/weights.py b/statement/weights.py
+index 45645db..8c6b01b 100644
+--- a/statement/weights.py
++++ b/statement/weights.py
+@@ -89,11 +89,12 @@ def own_settings(family, folder):
+     """What the files say of themselves."""
+     from functions.ends.rules import VOCABULARY
+     from functions.exact.families import Model
++    from functions.ints.known import read_config
+     from functions.super.rules import own as told
+ 
+     if family == "super":
+         return told(folder)
+-    own = json.loads((folder / ("settings.json" if family in ("ints", "wide") else "config.json")).read_text())
++    own = json.loads((folder / "settings.json").read_text()) if family in ("ints", "wide") else read_config(folder)
+     if family == "hybrid":
+         return {key: own.get(name) for key, name in HYBRID.items()} | {"ends": {"vocabulary": own.get("vocab_size")}}
+     if family != "exact":
+@@ -135,9 +136,11 @@ def padded(family, x):
+ 
+ 
+ def held(numerics, own, folder):
++    from functions.ints.known import read_config
++
+     family = "hybrid" if numerics == "bf16" and any(x[1] == "Mamba2" or get(x, "latent") != "none" for x in nodes(own, "Mamba2", "MoE")) else KINDS[numerics]
+     try:
+-        if numerics == "bf16" and (c := json.loads(Path(folder, "config.json").read_text())).keys() & {"rope_by_layer", HYBRID["pattern"]} == {"rope_by_layer"}:
++        if numerics == "bf16" and (c := read_config(folder)).keys() & {"rope_by_layer", HYBRID["pattern"]} == {"rope_by_layer"}:
+             if found := differences(*by_layer(own, c)):
+                 raise Error(*found)
+             return

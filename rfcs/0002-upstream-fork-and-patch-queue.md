@@ -200,6 +200,12 @@ Accepted when:
 
 Implemented when the first RFC series (0004) lands through this process.
 
+**Interim: the queue in this repository (2026-12-20).** The fork repository does not exist yet; creating it, and choosing its name and owner (risk 4), is the maintainers' call. Until then the queue lives here, as `git format-patch` files in `fork/patches/`, with `fork/README.md` describing it. This is alternative 3 below, used as transport only. The fork stays the intended source of truth, and on creation `git am --keep-non-patch fork/patches/*.patch` on `ultra/0.20.0` moves the queue unchanged, after which `fork/patches/` is removed.
+- `tools/fork.py materialize DIR` replays the queue on the pin. `tools/fork.py check` replays it and lints it: tags, `NemoFlash-RFC:` lines, contiguous series, the `NEMOFLASH.md` index, listed-key files untouched, no weights or configs added, and every changed Python file compiles. CI runs the check on every push. It covers this RFC's `lint` job; `quick` needs the fork's machine.
+- `git am` drops every bracketed prefix of a subject unless given `--keep-non-patch`, which would strip the `[rfcNNNN k/n]` tags. The lint found it [ours].
+- Series written: 1 (this RFC: `NEMOFLASH.md`), 2 (RFC 0004) and 3 (RFC 0007). None has run; see each RFC.
+- Patches are authored as `NemoFlash maintainers <maintainers@nemoflash.invalid>`, a name that implies no one's endorsement.
+
 ## Alternatives considered
 
 1. **Vendoring a snapshot into this repository.** Simple, but it mixes 6,000 upstream files with our docs, loses upstream history, and makes rebases manual diffs. Rejected.

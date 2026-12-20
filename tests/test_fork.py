@@ -1,0 +1,157 @@
+"""tools/fork.py's lint of the patch queue (RFC 0002 §3), on throwaway git repositories; and the queue's own files.
+
+The replay onto upstream at the pin needs the network, so CI runs it as a job of its own
+(`python3 tools/fork.py check`); these tests need git alone.
+
+Run: python3 -m unittest discover -s tests -v
+"""
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import fork  # noqa: E402
+
+
+def message(rfc, k, n, text="a change"):
+    return f"[rfc{rfc} {k}/{n}] {text}\n\nWhy: a reason.\nTouches: a file\nTests: a test\nNemoFlash-RFC: {rfc}\n"
+
+
+INDEX = "| Series | RFC |\n|---|---|\n| 1 | 0002 | x |\n| 2 | 0004 | x |\n"
+
+
+@unittest.skipUnless(shutil.which("git"), "git is missing")
+class Lint(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.git("init", "-q")
+        (self.dir / "client").mkdir()
+        (self.dir / "client" / "kits.txt").write_text("listed\n")
+        (self.dir / "a.py").write_text("x = 1\n")
+        self.commit("Upstream")
+        self.old = fork.PIN
+        fork.PIN = self.git("rev-parse", "HEAD").strip()
+
+    def tearDown(self):
+        fork.PIN = self.old
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        return fork.git(*args, cwd=self.dir)
+
+    def commit(self, text, files=None):
+        for name, body in (files or {}).items():
+            path = self.dir / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", text)
+
+    def good(self):
+        self.commit(message("0002", 1, 1), {"NEMOFLASH.md": INDEX})
+        self.commit(message("0004", 1, 2), {"a.py": "x = 2\n"})
+        self.commit(message("0004", 2, 2), {"b.py": "y = 3\n"})
+
+    def test_good_queue(self):
+        self.good()
+        self.assertEqual(fork.lint(self.dir), [])
+
+    def assertFinds(self, word):
+        errors = fork.lint(self.dir)
+        self.assertTrue(any(word in e for e in errors), errors)
+
+    def test_untagged(self):
+        self.good()
+        self.commit("fix things")
+        self.assertFinds("not tagged")
+
+    def test_no_rfc_line(self):
+        self.commit(message("0002", 1, 1).replace("NemoFlash-RFC: 0002\n", ""), {"NEMOFLASH.md": INDEX})
+        self.assertFinds("NemoFlash-RFC")
+
+    def test_no_why(self):
+        self.commit(message("0002", 1, 1).replace("Why: a reason.\n", ""), {"NEMOFLASH.md": INDEX})
+        self.assertFinds("'Why:'")
+
+    def test_series_cut_short(self):
+        self.commit(message("0002", 1, 1), {"NEMOFLASH.md": INDEX})
+        self.commit(message("0004", 1, 2), {"a.py": "x = 2\n"})
+        self.assertFinds("ends at 1/2")
+
+    def test_series_out_of_order(self):
+        self.commit(message("0002", 1, 1), {"NEMOFLASH.md": INDEX})
+        self.commit(message("0004", 2, 2), {"a.py": "x = 2\n"})
+        self.assertFinds("starts at 2/2")
+
+    def test_second_series_for_one_rfc(self):
+        self.good()
+        self.commit(message("0002", 1, 1))
+        self.assertFinds("second series")
+
+    def test_index_must_match(self):
+        self.commit(message("0002", 1, 1), {"NEMOFLASH.md": INDEX})
+        self.assertFinds("NEMOFLASH.md lists")
+
+    def test_listed_file_untouched(self):
+        self.good()
+        self.commit(message("0005", 1, 1), {"client/kits.txt": "changed\n", "NEMOFLASH.md": INDEX + "| 3 | 0005 | x |\n"})
+        self.assertFinds("listed key")
+
+    def test_no_configs_or_weights(self):
+        self.good()
+        self.commit(message("0005", 1, 1), {"x/config.json": "{}", "w.safetensors": "", "NEMOFLASH.md": INDEX + "| 3 | 0005 | x |\n"})
+        errors = fork.lint(self.dir)
+        self.assertEqual(sum("no weights" in e for e in errors), 2, errors)
+
+    def test_python_must_compile(self):
+        self.good()
+        self.commit(message("0005", 1, 1), {"c.py": "def broken(:\n", "NEMOFLASH.md": INDEX + "| 3 | 0005 | x |\n"})
+        self.assertFinds("c.py")
+
+    def test_not_on_pin(self):
+        self.good()
+        fork.PIN = "0" * 40
+        with self.assertRaises(fork.Failed):
+            fork.lint(self.dir)
+
+
+class Queue(unittest.TestCase):
+    """The patch files themselves, read as text."""
+
+    def setUp(self):
+        self.patches = sorted(fork.PATCHES.glob("*.patch"))
+
+    def test_numbered_and_tagged(self):
+        self.assertTrue(self.patches)
+        for i, p in enumerate(self.patches, 1):
+            text = p.read_text()
+            self.assertTrue(p.name.startswith(f"{i:04d}-"), p.name)
+            subject = re.search(r"^Subject: \[PATCH \d+/\d+\] (.*)$", text, re.M).group(1)
+            self.assertRegex(subject, fork.TAG)
+            self.assertIn("From: NemoFlash maintainers <maintainers@nemoflash.invalid>", text)
+
+    def test_ultra_example_is_ours(self):
+        # The fork's examples/nemotron-ultra.model is texts/nemotron-ultra.model with upstream's credit line.
+        patch = next(p for p in self.patches if "examples-Nemotron-3-Ultra" in p.name).read_text()
+        body = patch.split("+++ b/examples/nemotron-ultra.model\n", 1)[1].split("\ndiff --git", 1)[0]
+        added = [line[1:] for line in body.splitlines() if line.startswith("+")]
+        self.assertEqual("\n".join(added[1:]) + "\n", (ROOT / "texts" / "nemotron-ultra.model").read_text())
+
+    def test_normaliser_is_the_tools(self):
+        # known.normalized in the fork and tools/nemotron_source.normalized agree in substance: same words, same refusals.
+        patch = next(p for p in self.patches if "known-one-form" in p.name).read_text()
+        for line in ('BLOCKS = {"mamba": "M", "linear_attention": "M", "attention": "*", "full_attention": "*", "moe": "E", "mlp": "-"}',
+                     'raise Misfit("layers_block_type disagrees with hybrid_override_pattern or num_hidden_layers")',
+                     'out |= {"hybrid_override_pattern": pattern, "num_hidden_layers": len(words)}'):
+            self.assertIn(line.split("  #")[0], patch)
+
+
+if __name__ == "__main__":
+    unittest.main()

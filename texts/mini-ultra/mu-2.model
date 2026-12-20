@@ -1,0 +1,17 @@
+# Mini-Ultra toy mu-2 (RFC 0014, rung 4): each kind once, smallest; layers M-E and A-E.
+# A source of made-up sizes for made-up weights (./fp draw). Ultra's kinds at Ultra's bound edges:
+# Mamba2 at 256 heads in 8 groups (d_inner 2^14, 32 a group), latent 2048, shared hidden 10240.
+# Only d_model, depth, experts, top_k and the experts' hidden shrink.
+model MiniUltra {
+  vocab = 32768
+  d_model = 256
+  context = 8192
+  norm = RMSNorm(eps = 1e-5)
+
+  m = Mamba2(heads = 256, head_dim = 64, state = 128, conv = 4, groups = 8)
+  a = Attention(heads = 64, kv_heads = 2, head_dim = 128, pos = none)
+  e = MoE(experts = 32, top_k = 4, router = sigmoid, selection_bias, normalize = chosen, gain = 5, latent = 2048,
+          expert = MLP(hidden = 640, act = relu2), shared = MLP(hidden = 10240, act = relu2))
+
+  layers = [m, e, a, e]
+}

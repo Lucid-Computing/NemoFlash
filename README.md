@@ -13,7 +13,19 @@ What separates it from FlashProve is size, not kind.
 
 ## Status
 
-**Phase 1, design.** The specification and RFCs are drafts for review. No code has landed yet, and no run has been made on Ultra. Every number in these documents is tagged as one of:
+**Phase 1, design, with M1's CPU-only code written.** The specification and RFCs are drafts for review. No run has been made on Ultra, and none of the fork's code has run.
+
+Written and tested here, without GPUs, Lean or weights:
+- the NemotronH config normaliser and a port of upstream's source-text writer (RFC 0004), with Ultra's text in `texts/`;
+- the mini-Ultra toy family (RFC 0014), checked against upstream's bounds and the proposed UltraWide bounds;
+- run manifests (RFC 0016);
+- the fork's patch queue (RFC 0002): series for RFC 0004 and RFC 0007 (depth to 64), replayed on the pin and linted in CI, in `fork/`.
+
+Still to come:
+- the Lean re-proofs of RFCs 0005 and 0006;
+- the Mamba kernel (RFC 0005);
+- the expert-table capacity;
+- every GPU run. Every number in these documents is tagged as one of:
 - documented upstream;
 - read from Hugging Face;
 - computed by our tools;
@@ -49,6 +61,9 @@ python3 tools/nemotron_params.py configs/nemotron-3-ultra.json    # exact params
 python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json       # per-card slots on 80/141/192 GB cards (estimate)
 python3 tools/check_docs.py                                       # RFC front matter, index, links
 python3 tools/pin_checkpoint.py --help                            # SHA-256 pin of a checkpoint revision (network)
+python3 tools/nemotron_source.py text configs/nemotron-3-ultra.json --start-token 10   # FlashProve source text
+python3 tools/manifest.py --help                                  # run manifests (RFC 0016)
+python3 tools/fork.py check                                       # the fork's patch queue, replayed on the pin (network)
 python3 -m unittest discover -s tests -v
 ```
 

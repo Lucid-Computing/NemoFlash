@@ -18,7 +18,10 @@ FlashProve's bf16 hybrid route (`functions/hybrid`) and int_hybrid route
   reads), `kernel` (a GPU kernel's layout or capacity) or `memory` (a sizing
   rule). The file's `levels` key defines each.
 
-`tools/nemotron_params.py` reads both kinds of file.
+`tools/nemotron_params.py` reads both kinds of file. The table also holds the hybrid
+route's Python lower bounds (`min`, from `functions/hybrid/takes.py:10-16`).
+Proposed changes to it are not made here but in an overlay,
+`fork/ultrawide-limits.json`, read with `--overlay`.
 
 Ultra's config has no `hybrid_override_pattern` and no `num_hidden_layers`.
 It lists its 108 blocks in `layers_block_type`, and its MTP head in

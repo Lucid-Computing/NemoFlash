@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nemoflash.invalid/schemas/perf.schema.json",
+  "title": "NemoFlash perf/results.jsonl record (RFC 0015 \u00a77): one start",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "manifest",
+    "fork_commit",
+    "upstream_pin",
+    "key",
+    "key_pin",
+    "machine",
+    "room_for_vllm",
+    "batches_timed",
+    "seconds_per_batch",
+    "tokens_per_batch",
+    "rate_tok_s_gpu",
+    "requests_per_proof",
+    "proof_bytes",
+    "fetched_once_bytes",
+    "check_s_one_core",
+    "first_check_s_8_cores",
+    "baseline_A_tok_s_gpu",
+    "baseline_B_tok_s_gpu",
+    "overhead_A",
+    "overhead_B",
+    "peak_hbm_gb",
+    "peak_rss_gb"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-P[1-3]-[a-z0-9-]+$"
+    },
+    "manifest": {
+      "type": "string",
+      "description": "path of the run's MANIFEST.json (RFC 0016); a figure is [measured] only with it"
+    },
+    "fork_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "upstream_pin": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9/-]*$"
+    },
+    "key_pin": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "machine": {
+      "enum": [
+        "P1",
+        "P2",
+        "P3"
+      ]
+    },
+    "room_for_vllm": {
+      "type": "boolean"
+    },
+    "batches_timed": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "integer"
+      },
+      "description": "1-9, or 1-13 for length keys (upstream RESULTS.md:19)"
+    },
+    "seconds_per_batch": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number"
+      },
+      "description": "P2: the timed batches' printed times, in seconds"
+    },
+    "tokens_per_batch": {
+      "type": "integer"
+    },
+    "rate_tok_s_gpu": {
+      "type": "number",
+      "description": "P1: tokens of the timed batches over their seconds, divided by the GPUs"
+    },
+    "requests_per_proof": {
+      "type": "integer",
+      "description": "P5"
+    },
+    "proof_bytes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "integer"
+      },
+      "description": "P6: every batch's proof"
+    },
+    "fetched_once_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "P7"
+    },
+    "check_s_one_core": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "P8"
+    },
+    "first_check_s_8_cores": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "baseline_A_tok_s_gpu": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "baseline_B_tok_s_gpu": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "overhead_A": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "P3: prover time over vLLM prefill time, = baseline A rate / P1"
+    },
+    "overhead_B": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "P4"
+    },
+    "peak_hbm_gb": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "per card, from the manifest; 1 GB = 10^9 bytes"
+    },
+    "peak_rss_gb": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  }
+}

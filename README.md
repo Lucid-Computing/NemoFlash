@@ -33,7 +33,8 @@ Written and tested here, without GPUs, Lean or weights:
   - the additive room rule (RFC 0009);
   - the writer's V1 check (RFC 0012);
   - release lines (RFC 0011);
-  - perf records (RFC 0015).
+  - perf records (RFC 0015);
+  - the client's rule ported and the evaluation's analysis, in `eval/` (RFC 0013).
 - **Operations:** run manifests and `tools/pipeline.py`, which orders every heavy step with its command, budget and expectation, and generates `ops/RUNBOOKS.md` (RFC 0016).
 
 Still to come, and each needs a machine: the Lean builds that would show the re-proofs close; the kernel's compile and GPU tests; the calibration run; conversion, planning, commit and keep of `ultra-bf16`; and first light. Every number in these documents is tagged as one of:

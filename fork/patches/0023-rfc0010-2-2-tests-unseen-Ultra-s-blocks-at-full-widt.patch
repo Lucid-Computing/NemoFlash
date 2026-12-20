@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:34:53 +0000
+Subject: [PATCH 23/23] [rfc0010 2/2] tests/unseen: Ultra's blocks at full
+ width, two layers
+
+Why: RFC 0014's rung 5 takes Ultra's text from texts to a verdict at
+full security on made-up weights before any full-size commit (RFC 0010
+section 6's M1 tests). tests/unseen/ultra.* is ultra-bf16 in the form of
+tests/unseen/mixed.*: Ultra's blocks, with d_model, attention's heads,
+experts, top_k, the experts' and shared expert's hidden and eps private
+up to Ultra's sizes, used_tokens private (as a text with variables must
+write it, statement/models.py:83-85), and the layers [[m, e], [a, e]],
+which hold all of Ultra's blocks: Mamba2 with experts, attention with
+experts. Mamba2 and latent stay public, as in hidden-bf16 and mixed.
+tests/unseen.sh draws with seed 0, and seed 0 takes the largest sizes
+(functions/exact/drawn.py:3), so the member is Ultra's width at two
+layers. security 128 and proofs 17000 as ultra-bf16.par; one 1K key of
+16 slots, as mixed.par. start_token 10 and Question as ultra-bf16.
+tests/unseen.sh takes a spec by name (unseen.sh DIR MODEL), so nothing
+runs it unasked; tests/walked.py (slow.sh, with KL) walks every
+tests/unseen/*.model, and so this one, which needs series 4 and 5.
+tests/README.md's row says it hasn't run; THIRD_PARTY.md names it.
+Touches: tests/unseen/ultra.model, tests/unseen/ultra.constraints,
+tests/unseen/ultra.par (all new), tests/README.md, THIRD_PARTY.md
+Tests: none run. It takes eight GPUs and Lean's programs
+(tests/README.md:101): tests/unseen.sh DIR tests/unseen/ultra.model on
+P1, by the fork's gpu job (level unseen), once series 4 and 5 land.
+NemoFlash-RFC: 0010
+---
+ NEMOFLASH.md                   |  1 +
+ THIRD_PARTY.md                 |  2 +-
+ tests/README.md                |  2 +-
+ tests/unseen/ultra.constraints | 16 ++++++++++++++++
+ tests/unseen/ultra.model       | 23 +++++++++++++++++++++++
+ tests/unseen/ultra.par         |  7 +++++++
+ 6 files changed, 49 insertions(+), 2 deletions(-)
+ create mode 100644 tests/unseen/ultra.constraints
+ create mode 100644 tests/unseen/ultra.model
+ create mode 100644 tests/unseen/ultra.par
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index ac9e3cb5..a7e3779a 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -20,6 +20,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 6 | 0009 | `[rfc0009 1/4]` to `[rfc0009 4/4]` | `functions/exact/card.py`, `functions/exact/takes.py`, `prover/main.cpp`, `prover/program.cpp`, `run/long/fit.py`, `run/long/setup.py`, `run/setup.py`, `start.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_card.py` | `tests/ultra_card.py` (unset or 84.9e9 gives upstream's rooms byte for byte; refused values; fit; `kept_gib`) | written, not run: rooms for H200 are [est] until RFC 0003's A1 measures the card; the PK-digest test has not run |
+ | 7 | 0008 | `[rfc0008 1/1]` | `functions/hybrid/gains.py`, `run/long/setup.py`, `run/setup.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_gains.py` | `tests/ultra_gains.py` (the file's form, Super's and Ultra's layers) | written, not run: no conversion has met a gains file; the real file waits on the calibration run |
+ | 8 | 0012 | `[rfc0012 1/1]` | `run/write.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_writer.py` | `tests/ultra_writer.py` (8 GiB for 8192 wide; Super and Nano unchanged) | written, not run: vLLM has not run; no `hf_overrides` fallback until V1 runs |
++| 9 | 0010 | `[rfc0010 1/2]` to `[rfc0010 2/2]` | `THIRD_PARTY.md`, `examples/ultra-bf16-8K.par`, `examples/ultra-bf16.constraints`, `examples/ultra-bf16.model`, `examples/ultra-bf16.par`, `tests/README.md`, `tests/unseen/ultra.constraints`, `tests/unseen/ultra.model`, `tests/unseen/ultra.par` | `tests/unseen/ultra.*` (rung 5 of RFC 0014, two layers at Ultra's widths) | written, not run: no `./fp lower` or `./fp check` has met the texts; rung 5 needs P1 |
+ 
+ ## Open items
+ 
+diff --git a/THIRD_PARTY.md b/THIRD_PARTY.md
+index 5718d6eb..08cb49ef 100644
+--- a/THIRD_PARTY.md
++++ b/THIRD_PARTY.md
+@@ -15,7 +15,7 @@ No weight, tokenizer, template or configuration file is here. The user fetches t
+ |-|-|
+ | Llama 4 Maverick (Meta) | sizes, names of tensors, some token numbers and names (also in prover/requests.cpp, statement/guards.py and spec/ENDS.md); widths, shifts and curves that were picked on it; numbers fitted to its weights (over 400,000 in examples/fastest.constants; widths and shifts by layer, and sums over the others, show in fastest's verifier keys, programs and proofs); low bits of numbers computed from it (functions/ints/last_bits.json), a curve fitted on its attention (wider.json, written out in spec/semantics/int_transformer.json), settings searched on its runs (cells.json), bars on lines and curves that its converted files keep (ranges.py, statement/curves.py), shapes and limits on widths that follow from its converted settings (curves.json, slopes.json and frames/; functions/menu/classes/formats.json; plan/usual.py) (examples with *.constants, tests/full, spec/semantics with its tables, reference, functions/ints, exact, hybrid, menu, ends; statement/; spec/TAKEN.md and MODELS.md; functions/planes; functions/far; run/band.py, client/src/road/rule.rs and alarm.json, client/Rule.lean, plan/pinned.py, run/kit.py, text.py and guard.py, tests/; lean/KL, lean/Language; sizes, base of angles and epsilon in lean-spec/Statements/SampleSpecs, its print and proofs; readable/Protocol; the planner's picks, which follow from sizes and fitted numbers, in readable/Sets; sizes, base of angles, a token number, and about 6,000 widths and bounds by layer that follow from the fitted numbers, and a few of these, in readable/Sets and Runs/Consts); the cut, slack and grades of scores, picked on its replies, the number of its word No and its factor on late queries, wherever they stand (statement/, verifier/src/requests.rs, client/src/road, proved/, functions/, reference/, spec/, examples/, tests/); tables and weights fitted on 5,120 of its replies (client/src/road/alarm.json, run/band.py); bars and lengths set on further replies of it and of Nemotron 3 Super (groups.rs, edges.txt and ties.txt there); a window picked on its refusals (functions/far/format.py, readable/Sets and Runs/Consts/Frames); settings of memory and serving read on its runs (run/write.py, long/fit.py); fields and some values of its configuration (statement/source.py; functions/menu/look.py, ints/shapes.py, hybrid and the files drawn.py; tests/drawn.py); commitments to its weights under a published PRF key, and checksums of converted files and keys (plan/written.txt and compiled.txt, client/kits.txt, src/road/labelled.txt, edges.txt and ties.txt there, kit.py, run/convert.py, lean.sums, plans.sums; of files of fitted numbers in examples/fastest.model; with sizes in proved/stored and programs.sums; readable/README.md and readable/RUNS.md, readable/Sets, lean-spec (Statements/Surface, Code, Family*, Proofs/Earlier and Family) and readable/spec); figures (pages, HISTORY.md among them) |
+ | Nemotron 3 Super (NVIDIA) | sizes and names, some token numbers and names; kinds of blocks, curves, floors, widths and the stream's usual sizes (examples with *.constants, spec/semantics with its tables, reference, functions/super, hybrid, menu, statement/, spec/TAKEN.md and MODELS.md, plan/usual.py, writer/, tests/, lean/KL, lean-spec/Statements/SampleSpecs and its print, readable/Protocol and Sets/Hidden*, Runs/, Direct/ and Mixed/ there; the rule's numbers in client/src/road/rule.rs); the precision of each layer (examples/nemotron-public.model); fields and some values of its configuration (statement/source.py, spec/WEIGHTS.md; functions/menu/look.py, super/released.py, hybrid, whose bars were set by hand with it and Maverick in view, and the files drawn.py); one checksum (run/convert.py), and the digests of hidden and hidden-bf16 (examples/*.model, client/kits.txt, src/road/labelled.txt, plan/pinned.py, written.txt, compiled.txt, run/lean.sums; proved/stored and programs.sums; readable/RUNS.md and readable/Sets, lean-spec/Statements (Surface, Code, Family*), Proofs/Earlier and Family there and readable/spec); figures |
+-| Nemotron 3 Ultra (NVIDIA; OpenMDW-1.1) | 17 constants of functions/super/format.h and of its twins in lean/KL and readable/Protocol, with proofs in readable/Direct, Mixed and Runs (also in spec/semantics/int_hybrid.md and .json, and in part in spec/TAKEN.md, statement/schemes.py, examples/nemotron-like*.constants and tests/full) may depend on it, and so may the bucket of 8 octaves in lean/KL, readable/Protocol, functions/hybrid, reference/bf16_mixed.py, spec/MIXED.md and semantics/bf16_mixed.md; through NemoFlash's patches (NEMOFLASH.md), its sizes, kinds of blocks, the words of its configuration (functions/ints/known.py) and its source text (examples/nemotron-ultra.model, tests/ultra_config.py), and its texts in bf16 (examples/ultra-bf16*) |
++| Nemotron 3 Ultra (NVIDIA; OpenMDW-1.1) | 17 constants of functions/super/format.h and of its twins in lean/KL and readable/Protocol, with proofs in readable/Direct, Mixed and Runs (also in spec/semantics/int_hybrid.md and .json, and in part in spec/TAKEN.md, statement/schemes.py, examples/nemotron-like*.constants and tests/full) may depend on it, and so may the bucket of 8 octaves in lean/KL, readable/Protocol, functions/hybrid, reference/bf16_mixed.py, spec/MIXED.md and semantics/bf16_mixed.md; through NemoFlash's patches (NEMOFLASH.md), its sizes, kinds of blocks, the words of its configuration (functions/ints/known.py) and its source text (examples/nemotron-ultra.model, tests/ultra_config.py), and its texts in bf16 (examples/ultra-bf16*, tests/unseen/ultra.*) |
+ | Gemma 4 31B (Google) | sizes, names and two token numbers; widths and curves (functions/gained, examples/general.constants, tests/full, narrow and unseen, statement/catalog.txt and schemes.py, spec/TAKEN.md, MODELS.md and semantics/int_general.*, reference, lean/KL, lean-spec, readable/Protocol and Sets/Hidden*, Direct/ and Runs/ there) |
+ | Phi-2, Phi-3.5 mini and MoE, Phi-4; Mistral 7B, Mistral Nemo; Falcon 3; Granite 3.1 and 3.3; Salamandra; SOLAR; OLMoE (functions/ints/FUNCTION.md, guide/your-model.md) | names, figures, and rules and constants of families.py and worst.py fitted on ten of the thirteen; two bars on strays (statement/FIXES.md, spec/semantics/int_transformer.md) were picked on Phi-4 and Maverick, and widened for Granite 3.1 1B |
+ | Llama 4 Scout (Meta) | figures (guide/your-model.md), and as the other model in tests of the score (guide/scores.md, run/RATES.md) |
+diff --git a/tests/README.md b/tests/README.md
+index 2cc38c80..f2dc429a 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -101,7 +101,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | written.py | GPUs | With the writer, from record to verdict. |
+ | kernel.py, rehearse.py, joined.py, recorded.py, masked.py, coded.py | Lean's programs | The kernel accepts the schedules (kernel.py's kinds tiled and pages stop ahead of it), and its prover sends the same messages. joined.py and recorded.py make keys for rehearse.py in up to 20 minutes and 11 GB, and its steps take up to two hours and 90. slow.sh has a short form. |
+ | walked.py (also in slow.sh) | Lean's programs | Lean's walk over a text gives the planner's line-up, but for numbers of the plan, long bf16's offset among them. |
+-| unseen.sh, unseen/ | these, and eight GPUs | Specs of no released model, from texts to a verdict at full security, on made-up weights. Four ran in V, on a close tree, ahead of changes to draw and setup; framed, mixed and chunks didn't, nor the steps for a judge since their mend, which skips verify-commitment (no verdict there). |
++| unseen.sh, unseen/ | these, and eight GPUs | Specs of no released model, from texts to a verdict at full security, on made-up weights. Four ran in V, on a close tree, ahead of changes to draw and setup; framed, mixed and chunks didn't, nor the steps for a judge since their mend, which skips verify-commitment (no verdict there). ultra, NemoFlash's (NEMOFLASH.md), has Nemotron 3 Ultra's blocks at full width in two layers, and hasn't run: tests/unseen.sh DIR tests/unseen/ultra.model. |
+ | lean_road.py | these, and full-size proofs | check.py asks Lean's verifier. |
+ | run/tests/offered.py | Lean's programs | A home takes only listed files for Lean and, if lower is built, the verifier. |
+ | agree.py | node; hours | verifier/ on both programs, Lean's verifier, check.py and the page give the same verdicts; fv only in cases added by hand. |
+diff --git a/tests/unseen/ultra.constraints b/tests/unseen/ultra.constraints
+new file mode 100644
+index 00000000..4d0ee4e0
+--- /dev/null
++++ b/tests/unseen/ultra.constraints
+@@ -0,0 +1,16 @@
++# Parts are from Alessandro Chiesa, Giacomo Fenzi and Guy Weissenberg (CREDITS.md). Written for NemoFlash (NEMOFLASH.md, RFC 0010).
++constraints Rules for UltraUnseen {
++  start_token = 10
++  probe_0 = Probe(at = private, pool = after_question, min_hits = private, threshold = private)
++  unclear = Question(length = 23, expect = 3775)      # 1 if the greedy answer is another token
++  reserved = Zero
++  pattern_0_prompt = Regex(private(id = 0, states = 64), on = prompt)
++  pattern_0_output = Regex(private(id = 0, states = 64), on = reply)
++  pattern_1_prompt = Regex(private(id = 1, states = 64), on = prompt)
++  pattern_1_output = Regex(private(id = 1, states = 64), on = reply)
++  piece = Piece
++  # The level any holds for every reply.
++  score = Scored(unit_bits = 10, clip = 2816, padding = 128, outlier_interval = 1024, end_bound = 512, max_temperature = 256,
++                 sum_levels = [0, 4, 8, 16, 32, 64, any], outlier_levels = [0, 1, any])
++  reveal = [probe_0, unclear, reserved, pattern_0_prompt, pattern_0_output, pattern_1_prompt, pattern_1_output, piece, score]
++}
+diff --git a/tests/unseen/ultra.model b/tests/unseen/ultra.model
+new file mode 100644
+index 00000000..d12a30e0
+--- /dev/null
++++ b/tests/unseen/ultra.model
+@@ -0,0 +1,23 @@
++# Parts are from Alessandro Chiesa, Giacomo Fenzi and Guy Weissenberg (CREDITS.md). Written for NemoFlash (NEMOFLASH.md, RFC 0010).
++# Nemotron 3 Ultra's blocks in bf16, as examples/ultra-bf16.model has them, with private sizes up to Ultra's and two layers: Mamba2 with experts, and attention with experts.
++# NVIDIA releases Nemotron 3 Ultra under OpenMDW-1.1. Drawn with seed 0, the member takes the largest sizes (functions/exact/drawn.py), so Ultra's widths.
++model UltraUnseen {
++  numerics = bf16
++  vocab = 131072
++  used_tokens = private
++  context = 8192
++  softmax = exact_scores
++  private d_model <= 8192
++  private heads <= 64
++  private kv_heads <= 2
++  private eps
++  norm = RMSNorm(eps = eps)
++  m = Mamba2(heads = 256, head_dim = 64, state = 128, conv = 4, groups = 8, bc_bits = 14, dt_clamp = [-40, 32768],
++      decay_cutoff = 24, gate_grid_bits = 29, norm = RMSNorm(eps = private))
++  a = Attention(heads = heads, kv_heads = kv_heads, head_dim = 128, pos = none)
++  square = relu2(min_step_bits = 20, clamp_bits = 15)
++  e = MoE(experts = private <= 512, top_k = private <= 22, router = sigmoid_lut, selection_bias, normalize = chosen,
++      gain = private, shared_gain = private, input_gains = separate, weight = on_output, latent = 2048,
++      expert = MLP(hidden = private <= 5120, act = square), shared = MLP(hidden = private <= 10240, act = square))
++  layers = [[m, e], [a, e]]
++}
+diff --git a/tests/unseen/ultra.par b/tests/unseen/ultra.par
+new file mode 100644
+index 00000000..21464c9f
+--- /dev/null
++++ b/tests/unseen/ultra.par
+@@ -0,0 +1,7 @@
++protocol UltraUnseen {
++  commitment = Commitment(field = prime128_binary128, code = reed_solomon, hash = blake2b, security = 128, proofs = 17000)
++  work = 23
++  batching = whole
++  keys = [Key(length = 1024, slots = 16)]
++  shown = [batch_count, places, lengths, renewals]
++}

@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:38:23 +0000
+Subject: [PATCH 11/23] [rfc0005 3/3] hybrid: Mamba2 to 256 heads and 32 a
+ group in bf16
+
+Why: with Scan.ok at heads <= 256 (commit 1/3) and addStates at up to
+32 members (2/3), the Python checks were the last to refuse Nemotron 3
+Ultra's Mamba-2 (256 heads, 8 groups of 32). takes.py takes 256 heads
+(:15) and up to 32 a group (:31). scan.py's assert (:43, d_inner =
+heads x 64) becomes <= 2^14: it restated Lean's old heads < 256, and
+no 14-bit channel index, sentinel or word lies behind it (WHOLE_BITS =
+14 is a row of B or C, scan_format.py:12, scan.cuh:10); the seat's
+1 + top is ceil(heads / 64) x 128 = 512 and the margins pad
+-2 heads % 128 = 0 places, as at 128 heads. statement/members.py's
+rule for a member of a class said up to 16 a group for every scheme,
+and would refuse Ultra lowered like a bf16 class; it says 32 for bf16
+and keeps 16 for int_hybrid, whose route this series leaves alone
+(lean/KL/Walk.lean:36, functions/menu/look.py). spec/TAKEN.md says
+both, and that past 16 a group nothing has run. tests/takes.py gains
+RFC 0005's two rows on tests/unseen/mixed.model: 256 heads in 8 groups
+taken; 288 in 16 refused for heads (18 a group is fine); 256 in 4
+refused for groups (64 a group). The row that refused 24 heads in one
+group refuses 24 in 5 instead (not a multiple of 2 x 5), as 24 a group
+is now taken.
+No model upstream takes changes its logits, score or verdict, so
+functions/versions.py stays. The ULTRA_WIDE shape of functions/hybrid/
+rules.py waits for RFC 0006's series, which lifts the experts' bounds.
+Written, not run.
+Touches: functions/hybrid/takes.py, functions/hybrid/scan.py,
+statement/members.py, spec/TAKEN.md, tests/takes.py
+Tests: tests/takes.py (mixed: 256 heads in 8 groups taken; 288 in 16
+refused by "heads"; 256 in 4 refused by "groups"; 24 in 5 refused by
+"groups")
+NemoFlash-RFC: 0005
+---
+ NEMOFLASH.md              | 1 +
+ functions/hybrid/scan.py  | 2 +-
+ functions/hybrid/takes.py | 4 ++--
+ spec/TAKEN.md             | 2 +-
+ statement/members.py      | 3 ++-
+ tests/takes.py            | 4 +++-
+ 6 files changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 30549ede..0d459dd4 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -15,6 +15,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
+ | 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
+ | 3 | 0007 | `[rfc0007 1/1]` | `functions/hybrid/takes.py`, `spec/TAKEN.md`, `tests/takes.py` | a pair in `tests/takes.py` (64 taken, 65 refused) | written, not run |
++| 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` in `tests/scan_calls.py` | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
+ 
+ ## Open items
+ 
+diff --git a/functions/hybrid/scan.py b/functions/hybrid/scan.py
+index 53ac7622..f8d6043e 100644
+--- a/functions/hybrid/scan.py
++++ b/functions/hybrid/scan.py
+@@ -40,7 +40,7 @@ class Scan:
+             not c.get("nested")
+             and span.size <= 256
+             and c["scan_heads"] % (2 * c["groups"]) == 0
+-            and c["scan_heads"] * CHANNELS < 2**14
++            and c["scan_heads"] * CHANNELS <= 2**14
+         )
+         self.group, *self.members = self.heads = axes(
+             group=c["groups"], fellow=c["scan_heads"] // c["groups"] // 2, twin=2
+diff --git a/functions/hybrid/takes.py b/functions/hybrid/takes.py
+index 1e626bf4..7414c384 100644
+--- a/functions/hybrid/takes.py
++++ b/functions/hybrid/takes.py
+@@ -12,7 +12,7 @@ SIZES = dict(
+     latent=("MoE.latent", 128, 128, 2048),
+     picked=("MoE.expert.hidden", 128, 128, 8192),
+     shared=("MoE.shared.hidden", 128, 128, 8192),
+-    scan_heads=("Mamba2.heads", 8, 8, 248),
++    scan_heads=("Mamba2.heads", 8, 8, 256),  # Nemotron 3 Ultra's 256 (NEMOFLASH.md, series 4)
+     groups=("Mamba2.groups", 1, 1, 32),
+ )
+ 
+@@ -28,7 +28,7 @@ def refusals(model):
+     c = takes.frame(model)
+     yield from takes.within(c, SIZES)
+     heads, groups, n = c["scan_heads"], c["groups"], max(c["picked"], c["latent"])
+-    yield heads % (2 * groups) == 0 and heads <= 16 * groups, offered("Mamba2.groups", groups, "2 to 16 heads a group, step 2", f"beside heads = {heads}")
++    yield heads % (2 * groups) == 0 and heads <= 32 * groups, offered("Mamba2.groups", groups, "2 to 32 heads a group, step 2", f"beside heads = {heads}")
+     yield c["pool"] * n <= 2**21, offered("MoE.experts", c["pool"], f"up to {2**21 // n // 32 * 32}", f"beside hidden or latent = {n}")
+     yield c["layers"] <= 64, offered("layers: a depth", c["layers"], "up to 64", "beside Mamba2 or latent")  # Nemotron 3 Ultra's 60 (NEMOFLASH.md, series 3)
+     yield c["pool"] % 128 == 0 or c["pool"] <= 64, offered("MoE.experts", c["pool"], "32, 64 and multiples of 128", "with latent")
+diff --git a/spec/TAKEN.md b/spec/TAKEN.md
+index 1c416411..7c66a131 100644
+--- a/spec/TAKEN.md
++++ b/spec/TAKEN.md
+@@ -39,7 +39,7 @@ A public size off a rule, a bound past it and a step that is no multiple of its
+ | | pos, temperature | also as choices, up to two values of RoPE and at most one of log_position with rounding = joint, or all private with scale, in all blocks; no temperature beside RoPE; without chunked, floor - offset under context and no period, rounded_scores or variants; there 1 + scale x ln(1 + (row + offset) div floor) grows by 2^-12 or more within the context and stays within 3.9, and two RoPE differ by 2^-12 / context in some angle; offset to 8,192; original_context to 2^14 (high_freq_factor - low_freq_factor); index refuses an entry or factor at a tie |
+ | | chunked | the form of semantics/bf16_long.md; context 8191 with exact_scores, 131072 with rounded_scores, or both as variants in this order; depth to 51; the largest kv_heads from 2, kv_map = grouped; one mask a layer; offset = 1; a key of 8,192 rows is written 8191; slots % 16 unless heads % 8 or rows % 512; log_position's scale x ln 17 under 0.999 |
+ | | rounded_scores | named keys in powers of two from 2^14, with 2^17 / length whole slots; d_model to 6,144, heads % 8 to 48, kv_heads to 16, expert's hidden to 9,216, MLP's to 18,432; a least member within section 4 |
+-| | Mamba2, latent | where either is named: depth to 64 (NemoFlash; frames past 48 are not run); all heads % 8 to 248; Mamba2's % (2 groups), up to 16 a group, groups to 32; all MLPs' hidden alike, % 256, and twice that of experts without latent (a layer may also pick between MLP and those with latent); with latent: experts 32, 64 or % 128 to 1,024, top_k to 32, one number or range a layer and no variable, latent and hidden % 128 to 2,048 and 8,192, experts / 8 x max(hidden, latent) <= 2^18; gain, shared_gain and Mamba2's eps private in place; whole slots; exact_scores; no chunked, no normalize = unit, and no private dim, kv_map or tables |
++| | Mamba2, latent | where either is named: depth to 64 (NemoFlash; frames past 48 are not run); all heads % 8 to 248, Mamba2's to 256 (NemoFlash); Mamba2's % (2 groups), up to 32 a group (NemoFlash; past 16 not run), groups to 32; all MLPs' hidden alike, % 256, and twice that of experts without latent (a layer may also pick between MLP and those with latent); with latent: experts 32, 64 or % 128 to 1,024, top_k to 32, one number or range a layer and no variable, latent and hidden % 128 to 2,048 and 8,192, experts / 8 x max(hidden, latent) <= 2^18; gain, shared_gain and Mamba2's eps private in place; whole slots; exact_scores; no chunked, no normalize = unit, and no private dim, kv_map or tables |
+ 
+ A stage takes the next larger matrix of the closed list (MATRIX.md), up to 2^26 cells. A spec names at most 56 files, and a frame has up to 2^26 words (host.py counts them without require lines). A yes is no proof that keys follow: index still refuses what audit or Lean's check doesn't pass, and batch proofs over 64 MiB (at 2^18 over 105 MB). For unlisted keys hiding and completeness are shown only if they pass index --hiding, and not all do (tests/unseen/hybrid, with public numbers of Mamba2, doesn't). tests/unseen.sh tries a spec from its texts to a verdict.
+ 
+diff --git a/statement/members.py b/statement/members.py
+index 8364f948..9143b3b3 100644
+--- a/statement/members.py
++++ b/statement/members.py
+@@ -109,8 +109,9 @@ def rules(own):
+         heads, keys = get(x, "heads"), get(x, "kv_heads")
+         free = dict(x[2]).get("kv_map") == "private"
+         yield free or heads % (step * keys) == 0 and heads <= most * keys, f"heads / kv_heads is a multiple of {step}" + f" up to {most}" * (most < 99)
++    group = 32 if scheme == "bf16" else 16  # bf16: Nemotron 3 Ultra's 32 (NEMOFLASH.md, series 4); int_hybrid keeps 16
+     for x in nodes(own, "Mamba2"):
+-        yield get(x, "heads") % (2 * get(x, "groups")) == 0 and get(x, "heads") <= 16 * get(x, "groups"), "Mamba2's heads / groups is even, up to 16"
++        yield get(x, "heads") % (2 * get(x, "groups")) == 0 and get(x, "heads") <= group * get(x, "groups"), f"Mamba2's heads / groups is even, up to {group}"
+     for x in nodes(own, "MoE", "TiledMLP"):
+         yield get(x, "top_k") <= get(x, "experts"), "top_k is at most experts"
+     for x in nodes(own, "TiledMLP"):
+diff --git a/tests/takes.py b/tests/takes.py
+index 8549fe9d..7935921c 100644
+--- a/tests/takes.py
++++ b/tests/takes.py
+@@ -221,13 +221,15 @@ def floats():
+         ("chunks", "<= 2176", "<= 18432", "<= 18560", "MLP.hidden"),
+         ("chunks", r"(?s)private heads.*<= 6(.*)layers = ", r"heads = 48 kv_heads = 6\1layers = 8 * [[global, mlp]] + ", r"heads = 48 kv_heads = 6\1layers = 9 * [[global, mlp]] + ", "causal"),
+         ("mixed", " heads <= 16", " heads <= 8", " heads <= 12", "heads"),
+-        ("mixed", "groups = 2", "groups = 12", "groups = 1", "groups"),
++        ("mixed", "groups = 2", "groups = 12", "groups = 5", "groups"),
+         ("mixed", "<= 5,", "<= 32,", "<= 33,", "top_k"),
+         ("mixed", r"(?s)<= 128,(.*)<= 640", r"<= 1024,\1<= 2048", r"<= 1024,\1<= 2176", "experts"),
+         ("mixed", "32767", "32000", "any", "start_token"),
+         ("mixed", r"(?s)  square =.*(  mixer.*) \| many", r"\1", r"\1 | MLP(hidden = 640, act = silu, gated)", "hidden"),
+         ("mixed", "depth <= 4", "depth <= 2", "depth <= 1", "layers"),
+         ("mixed", "depth <= 4", "depth <= 64", "depth <= 65", "layers"),
++        ("mixed", r"heads = 24, (.*), groups = 2", r"heads = 256, \1, groups = 8", r"heads = 288, \1, groups = 16", "heads"),
++        ("mixed", r"heads = 24, (.*), groups = 2", r"heads = 256, \1, groups = 8", r"heads = 256, \1, groups = 4", "groups"),
+         ("mixed", "<= 128,", "<= 64,", "<= 96,", "experts"),
+         ("mixed", "whole", "whole", "shared", "batching"),
+     ]:

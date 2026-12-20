@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 08:27:29 +0000
-Subject: [PATCH 4/5] [rfc0004 3/3] examples: Nemotron 3 Ultra's source text,
+Subject: [PATCH 05/23] [rfc0004 3/5] examples: Nemotron 3 Ultra's source text,
  its test and notices
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -17,7 +17,10 @@ needs no weights, tokenizer or config file: the fork holds none
 (RFC 0002 §7). With NEMOFLASH set, it also reads the pinned config.
 NOTICE and THIRD_PARTY.md name what now depends on Ultra; the licence
 text itself is an open item in NEMOFLASH.md.
-Touches: examples/nemotron-ultra.model, tests/ultra_config.py,
+tests/spec.py reads every examples/*.model as a spec but upstream's own
+sources (maverick, nemotron); nemotron-ultra.model is a source with real
+numerics, so it joins them (statement/spec.py:30-31 refuses real).
+Touches: examples/nemotron-ultra.model, tests/ultra_config.py,, tests/spec.py
 tests/quick.sh, tests/README.md, NOTICE, THIRD_PARTY.md, NEMOFLASH.md
 Tests: python3 tests/ultra_config.py | says ok (in quick.sh)
 NemoFlash-RFC: 0004
@@ -28,20 +31,21 @@ NemoFlash-RFC: 0004
  examples/nemotron-ultra.model | 17 +++++++++
  tests/README.md               |  1 +
  tests/quick.sh                |  2 +-
+ tests/spec.py                 |  2 +-
  tests/ultra_config.py         | 67 +++++++++++++++++++++++++++++++++++
- 7 files changed, 99 insertions(+), 2 deletions(-)
+ 8 files changed, 100 insertions(+), 3 deletions(-)
  create mode 100644 examples/nemotron-ultra.model
  create mode 100644 tests/ultra_config.py
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index 88367c5..bfd46d9 100644
+index 3931f717..9127dc6a 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -13,3 +13,10 @@ Rules (NemoFlash RFC 0002 §3):
  | Series | RFC | Commits (by tag) | Upstream files touched | Tests added | Status |
  |---|---|---|---|---|---|
- | 1 | 0002 | `[rfc0002 1/1]` | `NEMOFLASH.md` (new) | none | written |
-+| 2 | 0004 | `[rfc0004 1/3]` to `[rfc0004 3/3]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
+ | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
++| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 3/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
 +
 +## Open items
 +
@@ -49,7 +53,7 @@ index 88367c5..bfd46d9 100644
 +- RFC 0004 tests 5 to 8 (safetensors headers, MTP tensors aside, frame names, the pin checked on a download) need fixtures from the checkpoint and are not written yet.
 +- `functions/versions.py` is unchanged: by its own rule a number rises when the same weights and request get other logits, score or verdict, and no series here changes those for a model upstream already takes.
 diff --git a/NOTICE b/NOTICE
-index f0e1edc..aad85a7 100644
+index f0e1edcc..aad85a79 100644
 --- a/NOTICE
 +++ b/NOTICE
 @@ -25,6 +25,11 @@ NVIDIA Nemotron 3 Super
@@ -65,7 +69,7 @@ index f0e1edc..aad85a7 100644
  
  Licence: Apache-2.0 (LICENSE)
 diff --git a/THIRD_PARTY.md b/THIRD_PARTY.md
-index 1ba371e..c4105b8 100644
+index 1ba371e6..c4105b8b 100644
 --- a/THIRD_PARTY.md
 +++ b/THIRD_PARTY.md
 @@ -15,7 +15,7 @@ No weight, tokenizer, template or configuration file is here. The user fetches t
@@ -79,7 +83,7 @@ index 1ba371e..c4105b8 100644
  | Llama 4 Scout (Meta) | figures (guide/your-model.md), and as the other model in tests of the score (guide/scores.md, run/RATES.md) |
 diff --git a/examples/nemotron-ultra.model b/examples/nemotron-ultra.model
 new file mode 100644
-index 0000000..075b82a
+index 00000000..075b82a7
 --- /dev/null
 +++ b/examples/nemotron-ultra.model
 @@ -0,0 +1,17 @@
@@ -101,7 +105,7 @@ index 0000000..075b82a
 +  layers = 4 * [3 * [m, e], m, a, e, 2 * [m, e], m, a, e, 3 * [m, e], m, a, e] + 4 * [m, e]
 +}
 diff --git a/tests/README.md b/tests/README.md
-index 46d25f5..26feec1 100644
+index 46d25f5f..26feec1f 100644
 --- a/tests/README.md
 +++ b/tests/README.md
 @@ -35,6 +35,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
@@ -113,7 +117,7 @@ index 46d25f5..26feec1 100644
  | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
  | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
 diff --git a/tests/quick.sh b/tests/quick.sh
-index 703125d..4fbdae3 100755
+index 703125de..4fbdae35 100755
 --- a/tests/quick.sh
 +++ b/tests/quick.sh
 @@ -39,7 +39,7 @@ sh tests/tape.sh $D --cards 2 --sides 2 --set '{"tape": "11 6 24 112 16", "posit
@@ -125,9 +129,22 @@ index 703125d..4fbdae3 100755
  python3 tests/each_field.py | says ok
  python3 tests/harm.py $D | says ok
  python3 tests/served.py | says ok; python3 tests/labels.py | says ok
+diff --git a/tests/spec.py b/tests/spec.py
+index eb1ac624..f1f54ca2 100644
+--- a/tests/spec.py
++++ b/tests/spec.py
+@@ -159,7 +159,7 @@ for base, changes in {
+     texts += [(base.replace(a, b, 1), good) for a, b, good in changes if a in base or 1 / 0]
+ mixed = re.sub(r"= 100\b", "= 262144", OTHER).replace("= 128 s", "= 1024 s")
+ texts += [("", 0), (GUARDS + PAR, 0), (BASE + BASE, 0), ("model U = A | B " + BASE + OTHER, 0), (BASE + PAR, 0), (PAR + PAR, 0), (INT + mixed + "model U = B | Transformer", 0)]
+-texts += [(y, name[:-6] not in ("maverick", "nemotron")) for name, x in EXAMPLES.items() for y in [re.sub("prove .*", "", x)]] + [(x, 1) for x in FULL.values()]
++texts += [(y, name[:-6] not in ("maverick", "nemotron", "nemotron-ultra")) for name, x in EXAMPLES.items() for y in [re.sub("prove .*", "", x)]] + [(x, 1) for x in FULL.values()]
+ 
+ 
+ def printed(text):
 diff --git a/tests/ultra_config.py b/tests/ultra_config.py
 new file mode 100644
-index 0000000..ccab974
+index 00000000..ccab9746
 --- /dev/null
 +++ b/tests/ultra_config.py
 @@ -0,0 +1,67 @@

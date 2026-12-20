@@ -1,0 +1,172 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:37:29 +0000
+Subject: [PATCH 18/23] [rfc0009 3/4] start, fit: H200 cards are taken, and a
+ fit falls back to the site's card
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: start.py's gpuN need counts only "H100" in nvidia-smi -L, so an
+8xH200 node lacks its GPUs (RFC 0009 §1). It now counts H200 too, as a
+word, so that GH200 isn't one; H100s count as before, and the message
+names both. run/long/fit.py card_bytes() reads memory.total less
+memory.reserved, as before. Without nvidia-smi, as on a CPU node that
+fits keys, it took an H100's 84.9e9; it now takes H100 + MORE, the
+site's NEMOFLASH_CARD_BYTES (functions/exact/card.py), which is 84.9e9
+when unset. Where nvidia-smi gives no reading, an H200 named by
+nvidia-smi -L gets 150.2e9, NemoFlash's estimate (143,771 MiB less
+some 500 MiB reserved, RFC 0009 §1), labelled so and not measured;
+any other card fails as before (CalledProcessError, or ValueError
+on no reading). --card still wins. A card's size moves no proof:
+functions/versions.py stays.
+Touches: start.py, run/long/fit.py, tests/ultra_card.py, tests/README.md
+Tests: python3 tests/ultra_card.py | says ok (in quick.sh), with
+nvidia-smi faked: none, a reading, no reading on an H200 or an H100
+NemoFlash-RFC: 0009
+---
+ run/long/fit.py     | 17 ++++++++++++-----
+ start.py            |  3 ++-
+ tests/README.md     |  2 +-
+ tests/ultra_card.py | 30 +++++++++++++++++++++++++++++-
+ 4 files changed, 44 insertions(+), 8 deletions(-)
+
+diff --git a/run/long/fit.py b/run/long/fit.py
+index dac2e08b..dff56988 100644
+--- a/run/long/fit.py
++++ b/run/long/fit.py
+@@ -7,7 +7,7 @@
+ 
+ It writes PROGRAM.fit: those words, the others on memory or speed that were given, and what a start needs. About 2 GB of each card stay spare.
+ The other words are --check --defer --pin for batches (and --padding skip in a bounded shape), unless others are given, and --packed for long integers. --beside is what other programs keep on a card, such as
+-vLLM in sleep (5.5) or provers that sleep (a fit's "asleep"). It must cover PROVE_BESIDE. --card is a card's memory, if nvidia-smi can't tell.
++vLLM in sleep (5.5) or provers that sleep (a fit's "asleep"). It must cover PROVE_BESIDE. --card is a card's memory, if nvidia-smi can't tell; else NEMOFLASH_CARD_BYTES, an H100's, or an H200's as NemoFlash guesses it.
+ --memory is the host's memory that its loads may take at once (else four fifths of what is free). --spare replaces the 2 GB, and with --no-rest no buffer waits on the host. --first marks a try that others follow. --slow writes FILE.slow, for the slow route of faults.py. A fit shows the model, like PROGRAM.own.
+ """
+ 
+@@ -25,6 +25,7 @@ from pathlib import Path
+ ROOT = Path(__file__).resolve().parents[2]
+ sys.path.insert(0, str(ROOT))
+ import own
++from functions.exact.card import MORE
+ 
+ GB = 10**9
+ SPARE, CONTEXT, UNSEEN, H100 = (
+@@ -33,6 +34,7 @@ SPARE, CONTEXT, UNSEEN, H100 = (
+     0.35 * GB,
+     84.9 * GB,
+ )  # The first three are our allowances.
++H200 = 150.2 * GB  # NemoFlash's estimate of what an H200 offers, read by name where nvidia-smi doesn't tell; none was measured
+ EAGER = 0.45 * GB  # our allowance, if all kernels are loaded at the start
+ USUAL = {"check": "1", "defer": "1", "pin": "1", "padding": "skip"}
+ SLOW = {
+@@ -55,12 +57,17 @@ class Unfit(Exception):
+ 
+ 
+ def card_bytes():
++    """Without nvidia-smi, the site's card (functions/exact/card.py), or an H100."""
+     if not shutil.which("nvidia-smi"):
+-        return H100
+-    said = subprocess.check_output(
+-        ["nvidia-smi", "--query-gpu=memory.total,memory.reserved", "--format=csv,noheader,nounits"], text=True
++        return H100 + MORE
++    said = subprocess.run(
++        ["nvidia-smi", "--query-gpu=memory.total,memory.reserved", "--format=csv,noheader,nounits"], stdout=subprocess.PIPE, text=True
+     )
+-    return min((int(total) - int(reserved)) << 20 for total, reserved in re.findall(r"(\d+), (\d+)", said))
++    found = re.findall(r"(\d+), (\d+)", said.stdout) if said.returncode == 0 else []
++    if not found and re.search(r"\bH200\b", subprocess.run(["nvidia-smi", "-L"], stdout=subprocess.PIPE, text=True).stdout):
++        return H200
++    said.check_returncode()
++    return min((int(total) - int(reserved)) << 20 for total, reserved in found)
+ 
+ 
+ def free_on_host():
+diff --git a/start.py b/start.py
+index 5acb6c9a..651e87e1 100755
+--- a/start.py
++++ b/start.py
+@@ -138,7 +138,8 @@ def lacks(need):
+             free = int(re.search(r"MemAvailable: +(\d+)", Path("/proc/meminfo").read_text())[1]) / 2**20
+             return None if free >= 20 else f"20 GB of free memory, where {free:.1f} are free; is another run going?"
+     count = int(need.removeprefix("gpu"))
+-    return None if said("nvidia-smi", "-L").count("H100") >= count else f"{count} H100"
++    cards = said("nvidia-smi", "-L")  # NemoFlash takes H200s too, whose room NEMOFLASH_CARD_BYTES gives (functions/exact/card.py)
++    return None if cards.count("H100") + len(re.findall(r"\bH200\b", cards)) >= count else f"{count} H100 or H200"
+ 
+ 
+ def need(words):
+diff --git a/tests/README.md b/tests/README.md
+index a37e285a..206a6486 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -36,7 +36,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | each_field.py | Another number or word in a spec is refused, or moves the planner's record. |
+ | members.py | Texts fit classes or are told why not; sources give the listed texts, or are refused by name. |
+ | ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused. setup.py --pinned names files missing from a SHA-256 list or other than it. On safetensors heads alone, Ultra's dtypes and its layers that predict further tokens pass bf16's checks, a router in F32 doesn't, and the frame names its 108 blocks (NEMOFLASH.md). |
+-| ultra_card.py | Rooms of planner and setup by NEMOFLASH_CARD_BYTES: upstream's when it is unset or an H100's, and larger by what a larger card holds more (NEMOFLASH.md). |
++| ultra_card.py | Rooms of planner and setup by NEMOFLASH_CARD_BYTES: upstream's when it is unset or an H100's, and larger by what a larger card holds more. A fit's card without nvidia-smi, or an H200 that it reads by name (NEMOFLASH.md). |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/ultra_card.py b/tests/ultra_card.py
+index d6390832..93f16137 100644
+--- a/tests/ultra_card.py
++++ b/tests/ultra_card.py
+@@ -1,15 +1,19 @@
+ # Copyright 2026 NemoFlash authors
+ # SPDX-License-Identifier: Apache-2.0
+ """Rooms by NEMOFLASH_CARD_BYTES (functions/exact/card.py, NEMOFLASH.md): unset, empty or an H100's 84.9e9, each is upstream's to the byte;
+-at 150.2e9, NemoFlash's estimate of an H200 and no reading of one, each grows by 65.3e9. Other values are refused."""
++at 150.2e9, NemoFlash's estimate of an H200 and no reading of one, each grows by 65.3e9. Other values are refused.
++A fit without nvidia-smi takes the site's card, and where nvidia-smi can't tell what is reserved, an H200's estimate by its name."""
+ 
+ import importlib
+ import os
++import shutil
++import subprocess
+ import sys
+ from pathlib import Path
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ from functions.exact import card, takes
++from run.long import fit
+ 
+ SET = [81, 79.6, 78.2, 80.8, 80]  # the prover's --room in run/setup.py and run/long/setup.py, in GB on an H100
+ 
+@@ -22,6 +26,17 @@ def under(said):
+     return importlib.reload(card), importlib.reload(takes)
+ 
+ 
++def smi(query=None, named=""):
++    """fit's card on a machine whose nvidia-smi gives the query's code and lines and these names, or that has none."""
++    which, run = shutil.which, subprocess.run
++    shutil.which = lambda name: query and "/usr/bin/nvidia-smi"
++    subprocess.run = lambda words, **_: subprocess.CompletedProcess(words, *((0, named) if "-L" in words else query))
++    try:
++        return importlib.reload(fit).card_bytes()
++    finally:
++        shutil.which, subprocess.run = which, run
++
++
+ for said in None, "", " ", "84.9e9", "84900000000", "84.9E9":
+     c, t = under(said)
+     assert c.CARD == 84.9e9 and c.MORE == 0 and (t.ROOMY, t.ROOM) == (70e9, 88e9), said
+@@ -36,4 +51,17 @@ for said in "150.2", "0", "-1e9", "1e13", "inf", "nan", "150_200_000_000", "141
+     except SystemExit as why:
+         assert "NEMOFLASH_CARD_BYTES" in str(why), said
+ under(None)
++H200 = "GPU 0: NVIDIA H200 (UUID: GPU-0)\n"
++assert smi() == 84.9e9 and smi((0, "143771, 512\n" * 8)) == 150_217_949_184 == smi((0, "143771, 512\n"), H200)
++for query, named, x in ((9, ""), H200, 150.2e9), ((0, "[N/A], [N/A]\n"), H200, 150.2e9):
++    assert smi(query, named) == x, query
++for query, error in ((9, ""), subprocess.CalledProcessError), ((0, "[N/A], [N/A]\n"), ValueError):
++    try:
++        smi(query, "GPU 0: NVIDIA H100 80GB HBM3 (UUID: GPU-0)\n")
++        raise AssertionError(f"{query} passed")
++    except error:
++        pass
++under("150.2e9")
++assert smi() == 150.2e9
++under(None)
+ print("ok")

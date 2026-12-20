@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:32:39 +0000
+Subject: [PATCH 06/23] [rfc0004 4/5] setup: --pinned FILE holds the checkpoint
+ to its SHA-256 list
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: RFC 0004 §1 step 4 pins Ultra by a SHA-256 for each file of the
+release (NemoFlash's configs/ultra-checkpoint.sha256, sha256sum's
+form), and setup must refuse to start on any other bytes: a wrong
+checkpoint would be committed and proved as if it were the release.
+known.unpinned reads each file that the list names, in 8 threads, and
+names those missing and those that differ; a line not in sha256sum's
+form, a name outside the folder, or a name given twice is refused.
+Lines that begin with # are notes, as sha256sum -c skips them.
+run/setup.py checks ahead of reading config.json and of any step;
+run/long/setup.py takes the option too, since setup.py hands it on
+with length keys, and checks at the same place. Without --pinned
+nothing changes, so functions/versions.py stays: no logits, score or
+verdict move.
+Touches: functions/ints/known.py, run/setup.py, run/long/setup.py,
+tests/ultra_config.py, tests/README.md
+Tests: python3 tests/ultra_config.py | says ok (in quick.sh): a good
+list, a missing and an altered file, and five malformed lists
+NemoFlash-RFC: 0004
+---
+ functions/ints/known.py | 29 +++++++++++++++++++++++++++++
+ run/long/setup.py       |  6 ++++--
+ run/setup.py            |  8 +++++---
+ tests/README.md         |  2 +-
+ tests/ultra_config.py   | 20 +++++++++++++++++++-
+ 5 files changed, 58 insertions(+), 7 deletions(-)
+
+diff --git a/functions/ints/known.py b/functions/ints/known.py
+index f81f4993..76c2293f 100644
+--- a/functions/ints/known.py
++++ b/functions/ints/known.py
+@@ -5,6 +5,8 @@
+ 
+ import json
+ import re
++from concurrent.futures import ThreadPoolExecutor
++from hashlib import file_digest, sha256
+ from importlib.util import find_spec
+ from pathlib import Path
+ 
+@@ -101,6 +103,7 @@ PARTS = re.compile(
+ )
+ NAMES = {r"^language_model\.(?=model|lm_head)": "", r"^model\.language_model\.": "model."}
+ ASIDE = re.compile(r"(model\.)?(vision_tower|vision_model|multi_modal_projector|mtp)\..*|.*rotary_emb\.inv_freq")
++PINNED = re.compile(r"([0-9a-f]{64}) [ *](.+)")  # a line of sha256sum's
+ BLOCKS = {"mamba": "M", "linear_attention": "M", "attention": "*", "full_attention": "*", "moe": "E", "mlp": "-"}  # NemotronH's words for blocks, as configs and transformers' MIXER_TYPES write them
+ 
+ 
+@@ -130,6 +133,32 @@ def read_config(checkpoint):
+     return normalized(loads(Path(checkpoint, "config.json").read_text()))
+ 
+ 
++def unpinned(checkpoint, pins):
++    """Why the checkpoint isn't the one that a list in sha256sum's form pins, or nothing. Lines that begin with # are notes.
++    Each file that the list names must lie in the checkpoint's folder, with that SHA-256. Others there aren't read."""
++    lines = [x for x in Path(pins).read_text().splitlines() if x.strip() and not x.startswith("#")]
++    if odd := [x for x in lines if not PINNED.fullmatch(x)]:
++        return f"{pins} has a line that isn't sha256sum's: {ascii(odd[0][:100])}"
++    told = {name: digest for digest, name in (PINNED.fullmatch(x).groups() for x in lines)}
++    if odd := [name for name in told if Path(name).name != name or name in (".", "..")]:
++        return f"{pins} names {ascii(odd[0])}, which isn't in the checkpoint's folder"
++    if len(told) < len(lines) or not told:
++        return f"{pins} names a file twice, or none"
++
++    def found(name):
++        if not (path := Path(checkpoint, name)).is_file():
++            return None
++        with open(path, "rb") as file:
++            return file_digest(file, sha256).hexdigest()
++
++    with ThreadPoolExecutor(8) as pool:
++        own = dict(zip(told, pool.map(found, told)))
++    missing, other = [name for name, x in own.items() if x is None], [name for name, x in own.items() if x not in (None, told[name])]
++    said = [f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} missing"] * bool(missing)
++    said += [f"{', '.join(other)} {'differs' if len(other) == 1 else 'differ'}"] * bool(other)
++    return f"{checkpoint} isn't the checkpoint that {pins} pins: {' and '.join(said)}." if said else None
++
++
+ def words_of(checkpoint):
+     """Those of the language model, in the library's form."""
+     if not (path := Path(checkpoint, "config.json")).is_file():
+diff --git a/run/long/setup.py b/run/long/setup.py
+index 925f3a10..46cde547 100644
+--- a/run/long/setup.py
++++ b/run/long/setup.py
+@@ -2,7 +2,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ """A site with length keys for long requests (run/rooms.py), from released weights to a client's yes.
+ 
+-    python3 run/long/setup.py setup CHECKPOINT SITE [--length-keys bf16-16K,bf16-32K,bf16-64K,bf16-128K] [--table FILE] [--prover-key PK] [--open NAMES] [--seating length|booked] [--total] [--ahead | --bare | --ids] [--linked] [setup.py's --safeguards, --converted, --samples, --member, --served, --beside, --same-copy, --share, --mark, --log, --turn, --cards, --published, --unkept]
++    python3 run/long/setup.py setup CHECKPOINT SITE [--length-keys bf16-16K,bf16-32K,bf16-64K,bf16-128K] [--table FILE] [--prover-key PK] [--open NAMES] [--seating length|booked] [--total] [--ahead | --bare | --ids] [--linked] [setup.py's --safeguards, --converted, --samples, --member, --served, --beside, --same-copy, --share, --mark, --log, --turn, --cards, --published, --unkept, --pinned]
+     python3 run/long/setup.py plan PK SETTINGS [--length-keys ...] [--table FILE] [--linked]
+ 
+ setup converts Llama 4 Maverick, or with the keys of a class any of its models, makes the keys, commits, and makes and checks the commit proofs. It prints the four digests. The same call goes on behind the last step that ended.
+@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
+ sys.path.insert(0, str(ROOT))
+ from batches import Shape
+ from faults import pad
+-from functions.ints.known import read_config
++from functions.ints.known import read_config, unpinned
+ from own import begun, fence, marked, set_aside, private as closed, sheltered
+ from plan.master import follows
+ from record import APART, chunked, folder_sum
+@@ -548,6 +548,7 @@ def setup():
+     if o.plan not in (None, private / "plans") and o.plan.exists():  # Later calls read it too.
+         steps.mine(o.plan, False) or listed(o.plan) or trusted()
+     (why := not o.plan and rooms.unready(rows)) and sys.exit(why)
++    o.pinned and (why := unpinned(o.checkpoint, o.pinned)) and sys.exit(why)
+     config = read_config(o.checkpoint)
+     if config.get("model_type") != "llama4" and not config.get("drawn") and any(x["record"]["function"] in ("ints", "far") for x in rows.values()):
+         sys.exit("These keys are for Llama 4 Maverick.")
+@@ -738,6 +739,7 @@ if __name__ == "__main__":
+     commands.choices["setup"].add_argument("--open")
+     commands.choices["setup"].add_argument("--seating", choices=rooms.SEATS)
+     commands.choices["setup"].add_argument("--share")
++    commands.choices["setup"].add_argument("--pinned", type=absolute)
+     for flag in "--ahead", "--bare", "--ids", "--cards", "--published", "--same-copy", "--total", "--unkept", "--drawn":
+         commands.choices["setup"].add_argument(flag, action="store_true")
+     keeps.words(commands.choices["setup"])
+diff --git a/run/setup.py b/run/setup.py
+index 9398df86..2bed2896 100644
+--- a/run/setup.py
++++ b/run/setup.py
+@@ -3,7 +3,7 @@
+ """Converts a checkpoint, commits to it and to a safeguard under fresh secret PRF keys, and makes and checks the commit proofs.
+ 
+     python3 run/setup.py CHECKPOINT PK SITE [--safeguards DIR] [--converted DIR] [--samples FILE] [--member FILE] [--served DIR] [--beside SITE [--same-copy]] [--judge SITE]
+-        [--share BATCHES|alone] [--mark DIR] [--log FILE] [--turn COMMAND] [--ahead | --bare] [--cards] [--published] [--unkept] [--drawn]
++        [--share BATCHES|alone] [--mark DIR] [--log FILE] [--turn COMMAND] [--ahead | --bare] [--cards] [--published] [--unkept] [--drawn] [--pinned FILE]
+ 
+ CHECKPOINT is a model as released, and PK the provider's own prover and commit keys (run/kit.py), which give the spec (run/README.md). Fastest needs --converted.
+ SITE/public is for all, SITE/text for clients, each sheet in SITE/hands for one of them, and SITE/private for nobody.
+@@ -22,6 +22,7 @@ Each client gets the bits on its own requests, with the judge's. So clients can
+ --ahead stops ahead of the commitments, and --bare also ahead of audits and writer, with what run/reply.py needs; such a site goes no further. With --converted or --drawn it starts no GPU, and on a key without a name needs none. In a class PK/1 may hold the model's programs, from kit.py join.
+ PK must be begun here, taken by own.py after a move, or listed in run/plans.sums, and then PK/1 is left out.
+ --drawn takes a made-up checkpoint (run/drawn.py, made_up.py), and no other. There is no model to compare it with, vLLM doesn't serve it, and its folder converted stands for --converted.
++--pinned names a list in sha256sum's form, as NemoFlash pins a release (configs/ultra-checkpoint.sha256). Each call reads all files that it names, ahead of any step, and stops unless each lies in CHECKPOINT with that SHA-256.
+ --cards proves a toy on GPUs. --unkept takes a PK that Lean hasn't kept, whose proofs aren't shown sound.
+ --published commits to public weights under a PRF key that all know, so anyone can make the commitment again. It then hides them no more. The safeguard keeps a secret key.
+ If run/lean.py has kept PK and run/lean.sums lists it, the last step lays small files for clients' checks by Lean (run/lean.py offer, in which emit writes them: a key takes 20 to 60 minutes and up to 100 GB, in hidden 90 to 150 minutes and 120 to 200 GB). So it lays the verifier's listed programs, which clients need; these also come from this tree, or from a folder lean beside PK. If these are lacking, it calls offer --keep ahead of its check as a client (if PK isn't kept yet, 10 to 130 minutes more, and up to 110 GB a key), and ends without them, but with --unkept.
+@@ -61,7 +62,7 @@ from functions.exact.takes import ROOMY, SIZES as BOUNDS
+ from functions.ends.rules import START
+ from functions.ints import shapes
+ from functions.ints.cells import in_cells, with_cells
+-from functions.ints.known import read_config
++from functions.ints.known import read_config, unpinned
+ from functions.menu.member import family_in
+ from kit import ONCE, batches, of_rooms
+ from own import STATE as MARK, marked, set_aside, begun, handed, private as closed, sheltered, taken as begun_here
+@@ -1266,7 +1267,7 @@ if __name__ == "__main__":
+     parser, absolute, places = argparse.ArgumentParser(usage=__doc__), lambda path: Path(path).resolve(), []
+     for name in "checkpoint", "plan", "site":
+         parser.add_argument(name, type=lambda path, look=str if name == "checkpoint" else sheltered: places.append(path) or absolute(look(path)))
+-    for name in ("--guard", "--converted", "--samples", "--member", "--served", "--beside", "--judge", "--log"):
++    for name in ("--guard", "--converted", "--samples", "--member", "--served", "--beside", "--judge", "--log", "--pinned"):
+         parser.add_argument(name, type=absolute)
+     parser.add_argument("--turn", type=shlex.split, default=[])
+     parser.add_argument("--mark", type=lambda path: sheltered(path).resolve())
+@@ -1289,6 +1290,7 @@ if __name__ == "__main__":
+     o.share, whole = fixed_share(o, linked()), o.plan
+     (o.open or o.seating) and sys.exit("--open and --seating are for length keys.")
+     public, private, room = o.site / "public", o.site / "private", rooms.Room("", o.site)
++    o.pinned and (why := unpinned(o.checkpoint, o.pinned)) and sys.exit(why)
+     config = read_config(o.checkpoint)
+     inner = config.get("text_config", config)
+     toy = header(setup := o.plan / "0/setup.jsonl")["toy"]
+diff --git a/tests/README.md b/tests/README.md
+index 26feec1f..4cd114ac 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -35,7 +35,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | guards.py, spec.py, keys.py | Constraints give their settings; the examples are read, and other texts refused; keys are held to their texts, and the road's lists name the examples. |
+ | each_field.py | Another number or word in a spec is refused, or moves the planner's record. |
+ | members.py | Texts fit classes or are told why not; sources give the listed texts, or are refused by name. |
+-| ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused (NEMOFLASH.md). |
++| ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused. setup.py --pinned names files missing from a SHA-256 list or other than it (NEMOFLASH.md). |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/ultra_config.py b/tests/ultra_config.py
+index ccab9746..db71b576 100644
+--- a/tests/ultra_config.py
++++ b/tests/ultra_config.py
+@@ -1,10 +1,12 @@
+ # Copyright 2026 NemoFlash authors
+ # SPDX-License-Identifier: Apache-2.0
+ """Nemotron 3 Ultra lists its blocks as words (layers_block_type), with no hybrid_override_pattern or num_hidden_layers. Read in that form, a config gives what Super's form gives, and a list that disagrees or names an unknown kind is refused (NEMOFLASH.md, series 2).
++run/setup.py --pinned takes a checkpoint whose files have the SHA-256 that a list in sha256sum's form gives, and names those missing or other.
+ 
+ With NEMOFLASH set to a NemoFlash tree, also its pinned config.json of Ultra: its fixed words pass, and its text is the example's.
+ """
+ 
++import hashlib
+ import json
+ import os
+ import sys
+@@ -13,7 +15,7 @@ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+ sys.path.insert(0, str(ROOT))
+-from functions.ints.known import Misfit, normalized, read_config, words_of
++from functions.ints.known import Misfit, normalized, read_config, unpinned, words_of
+ from statement import source
+ 
+ WORDS = {"M": "mamba", "E": "moe", "*": "attention", "-": "mlp"}
+@@ -53,6 +55,22 @@ for name, blocks in (("nemotron", 88), ("nemotron-ultra", 108)):
+     for odd in ({"hybrid_override_pattern": "M" * blocks}, {"num_hidden_layers": blocks - 1}, {"layers_block_type": other["layers_block_type"][:-1] + ["ssm"]}, {"mtp_layers_block_type": ["ssm"]}):
+         assert refused(other | odd), (name, [*odd])
+ 
++with tempfile.TemporaryDirectory() as folder:
++    files = {"config.json": b"{}", "model-00001-of-00002.safetensors": b"a" * 4096, "model-00002-of-00002.safetensors": b"b"}
++    for name, x in files.items():
++        Path(folder, name).write_bytes(x)
++    pins = Path(folder, "pins")
++    pins.write_text("# a note\n" + "".join(f"{hashlib.sha256(x).hexdigest()} {' *'[i % 2]}{name}\n" for i, (name, x) in enumerate(files.items())))
++    assert unpinned(folder, pins) is None
++    Path(folder, "model-00002-of-00002.safetensors").unlink()
++    Path(folder, "config.json").write_bytes(b"{ }")
++    why = unpinned(folder, pins)
++    assert why.endswith("pins: model-00002-of-00002.safetensors is missing and config.json differs."), why
++    sums = [x for x in pins.read_text().splitlines() if not x.startswith("#")]
++    for odd in ([], [sums[0], sums[0]], [sums[0][1:]], [sums[0].replace("  ", " ")], [sums[0].replace("config.json", "../config.json")]):
++        pins.write_text("".join(f"{x}\n" for x in ["# a note", *odd]))
++        assert unpinned(folder, pins) and "pins:" not in unpinned(folder, pins), odd
++
+ if tree := os.environ.get("NEMOFLASH"):
+     ultra = json.loads(Path(tree, "configs/nemotron-3-ultra.json").read_text())
+     c = normalized(ultra)

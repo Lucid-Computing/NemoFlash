@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:33:39 +0000
+Subject: [PATCH 13/23] [rfc0006 2/4] hybrid: shared hidden to 16384 beside
+ latent
+
+Why: Python's two checks of the shared expert's width follow Lean's
+Experts.ok, which the last commit takes to 2^14: the assert in
+experts_axes (functions/hybrid/experts.py:37) and the refusal in
+SIZES (functions/hybrid/takes.py:14). picked keeps 2^13: there the
+budget of MixExpertsTotal.lean:115 is exactly spent. The axis
+S = axes(s1=shared // 128, ...) takes s1 = 80 at Ultra's 10240 and 128
+at 16384. The kernels read the shared sums as inputs of at most 32768
+and outputs of at most 49152 (functions/exact/product.cu:403). No
+shared width past 8192 has run on a GPU; this commit lets texts name
+one, and says nothing of how it runs.
+No model upstream takes changes its logits, score or verdict, so
+functions/versions.py stays.
+Touches: functions/hybrid/experts.py, functions/hybrid/takes.py,
+spec/TAKEN.md, tests/takes.py
+Tests: tests/takes.py (mixed: shared hidden <= 10240 taken, <= 16512
+refused by "hidden"; not run)
+NemoFlash-RFC: 0006
+---
+ functions/hybrid/experts.py | 3 ++-
+ functions/hybrid/takes.py   | 2 +-
+ spec/TAKEN.md               | 2 +-
+ tests/takes.py              | 1 +
+ 4 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/functions/hybrid/experts.py b/functions/hybrid/experts.py
+index 776886b9..b3ed1bd9 100644
+--- a/functions/hybrid/experts.py
++++ b/functions/hybrid/experts.py
+@@ -34,7 +34,8 @@ class Experts:
+             c["chosen"] <= min(c["pool"], PICKS)
+             and c["pool"] <= 2**POOL_BITS
+             and c["latent"] <= 2**11
+-            and max(c["picked"], c["shared"]) <= 2**13
++            and c["picked"] <= 2**13
++            and c["shared"] <= 2**14
+         )
+         assert not (c["pool"] % (4 * c["cards"]) or (c["latent"] | c["picked"] | c["shared"]) % 128)
+         self.P, self.pick = axes(keeper=c["cards"], member=c["pool"] // c["cards"]), axes(pick=c["chosen"])
+diff --git a/functions/hybrid/takes.py b/functions/hybrid/takes.py
+index 7414c384..4b062558 100644
+--- a/functions/hybrid/takes.py
++++ b/functions/hybrid/takes.py
+@@ -11,7 +11,7 @@ SIZES = dict(
+     chosen=("MoE.top_k", 1, 1, 32),
+     latent=("MoE.latent", 128, 128, 2048),
+     picked=("MoE.expert.hidden", 128, 128, 8192),
+-    shared=("MoE.shared.hidden", 128, 128, 8192),
++    shared=("MoE.shared.hidden", 128, 128, 16384),  # Nemotron 3 Ultra's 10240 (NEMOFLASH.md, series 5)
+     scan_heads=("Mamba2.heads", 8, 8, 256),  # Nemotron 3 Ultra's 256 (NEMOFLASH.md, series 4)
+     groups=("Mamba2.groups", 1, 1, 32),
+ )
+diff --git a/spec/TAKEN.md b/spec/TAKEN.md
+index 7c66a131..82245a72 100644
+--- a/spec/TAKEN.md
++++ b/spec/TAKEN.md
+@@ -39,7 +39,7 @@ A public size off a rule, a bound past it and a step that is no multiple of its
+ | | pos, temperature | also as choices, up to two values of RoPE and at most one of log_position with rounding = joint, or all private with scale, in all blocks; no temperature beside RoPE; without chunked, floor - offset under context and no period, rounded_scores or variants; there 1 + scale x ln(1 + (row + offset) div floor) grows by 2^-12 or more within the context and stays within 3.9, and two RoPE differ by 2^-12 / context in some angle; offset to 8,192; original_context to 2^14 (high_freq_factor - low_freq_factor); index refuses an entry or factor at a tie |
+ | | chunked | the form of semantics/bf16_long.md; context 8191 with exact_scores, 131072 with rounded_scores, or both as variants in this order; depth to 51; the largest kv_heads from 2, kv_map = grouped; one mask a layer; offset = 1; a key of 8,192 rows is written 8191; slots % 16 unless heads % 8 or rows % 512; log_position's scale x ln 17 under 0.999 |
+ | | rounded_scores | named keys in powers of two from 2^14, with 2^17 / length whole slots; d_model to 6,144, heads % 8 to 48, kv_heads to 16, expert's hidden to 9,216, MLP's to 18,432; a least member within section 4 |
+-| | Mamba2, latent | where either is named: depth to 64 (NemoFlash; frames past 48 are not run); all heads % 8 to 248, Mamba2's to 256 (NemoFlash); Mamba2's % (2 groups), up to 32 a group (NemoFlash; past 16 not run), groups to 32; all MLPs' hidden alike, % 256, and twice that of experts without latent (a layer may also pick between MLP and those with latent); with latent: experts 32, 64 or % 128 to 1,024, top_k to 32, one number or range a layer and no variable, latent and hidden % 128 to 2,048 and 8,192, experts / 8 x max(hidden, latent) <= 2^18; gain, shared_gain and Mamba2's eps private in place; whole slots; exact_scores; no chunked, no normalize = unit, and no private dim, kv_map or tables |
++| | Mamba2, latent | where either is named: depth to 64 (NemoFlash; frames past 48 are not run); all heads % 8 to 248, Mamba2's to 256 (NemoFlash); Mamba2's % (2 groups), up to 32 a group (NemoFlash; past 16 not run), groups to 32; all MLPs' hidden alike, % 256, and twice that of experts without latent (a layer may also pick between MLP and those with latent); with latent: experts 32, 64 or % 128 to 1,024, top_k to 32, one number or range a layer and no variable, latent and hidden % 128 to 2,048 and 8,192, shared's to 16,384 (NemoFlash), experts / 8 x max(hidden, latent) <= 2^18; gain, shared_gain and Mamba2's eps private in place; whole slots; exact_scores; no chunked, no normalize = unit, and no private dim, kv_map or tables |
+ 
+ A stage takes the next larger matrix of the closed list (MATRIX.md), up to 2^26 cells. A spec names at most 56 files, and a frame has up to 2^26 words (host.py counts them without require lines). A yes is no proof that keys follow: index still refuses what audit or Lean's check doesn't pass, and batch proofs over 64 MiB (at 2^18 over 105 MB). For unlisted keys hiding and completeness are shown only if they pass index --hiding, and not all do (tests/unseen/hybrid, with public numbers of Mamba2, doesn't). tests/unseen.sh tries a spec from its texts to a verdict.
+ 
+diff --git a/tests/takes.py b/tests/takes.py
+index 7935921c..88d07c24 100644
+--- a/tests/takes.py
++++ b/tests/takes.py
+@@ -231,6 +231,7 @@ def floats():
+         ("mixed", r"heads = 24, (.*), groups = 2", r"heads = 256, \1, groups = 8", r"heads = 288, \1, groups = 16", "heads"),
+         ("mixed", r"heads = 24, (.*), groups = 2", r"heads = 256, \1, groups = 8", r"heads = 256, \1, groups = 4", "groups"),
+         ("mixed", "<= 128,", "<= 64,", "<= 96,", "experts"),
++        ("mixed", "hidden = private <= 1152", "hidden = private <= 10240", "hidden = private <= 16512", "hidden"),
+         ("mixed", "whole", "whole", "shared", "batching"),
+     ]:
+         yield partial(told, name, old, good), partial(told, name, old, bad), word

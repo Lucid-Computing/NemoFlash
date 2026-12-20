@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:36:35 +0000
+Subject: [PATCH 17/23] [rfc0009 2/4] prover: the default room grows by
+ NEMOFLASH_CARD_BYTES
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: without --room the prover gives its buffers 83.5e9 bytes a card
+less matrices, hollow buffers, pinners and PROVE_BESIDE
+(prover/program.cpp planMemory), an H100's room. On an H200 some 65 GB
+would stay unused (RFC 0009 §1). The same variable as the planner's
+(functions/exact/card.py) now adds MORE = CARD - 84.9e9 to the 83.5e9;
+the rest of the sum is as it was. Unset or empty, MORE is 0 and the
+room is upstream's to the byte, and at 84.9e9 too, since atof and the
+literal round alike. A value under 1e9 or from 1e13 on fails at once
+(exit 2), as it would wrap the unsigned room. --room, which a fit or
+setup's site.json gives, wins as before. The usage text names the
+variable. No proof changes: functions/versions.py stays.
+Touches: prover/program.cpp, prover/main.cpp
+Tests: none run; the fork has no CUDA here, and the build was not run.
+The changed expression was compiled alone with g++ 13 and gave
+upstream's room unset, empty, at 84.9e9 and at 84900000000
+NemoFlash-RFC: 0009
+---
+ prover/main.cpp    | 1 +
+ prover/program.cpp | 5 ++++-
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/prover/main.cpp b/prover/main.cpp
+index 1c0c9bb1..42eb6c1a 100644
+--- a/prover/main.cpp
++++ b/prover/main.cpp
+@@ -113,6 +113,7 @@ R"(  --from N        batches before number N are blind; for timing
+ )"
+ #endif
+ R"(The variable PROVE_BESIDE holds the GB that another program keeps on each card, which come off --room (a fit has counted them). --rest is then 2.5 under that, unless given.
++The variable NEMOFLASH_CARD_BYTES holds a card's bytes, and the 83.5 of --room grows by what these pass an H100's 84.9e9.
+ Outputs must be new or empty, unless the variable PROVE_REPLACES is set.
+ If the variable PROVE_DEADLINE holds a Unix time, the prover then lets its kernels finish and gives up.
+ Exit codes: 2 a wrong call, 3 a check sum doesn't fit, 4 the check refuses, 5 a proof was dropped, 8 the heap is full, 9 a row is refused,
+diff --git a/prover/program.cpp b/prover/program.cpp
+index 81e0f81d..36baf0d9 100644
+--- a/prover/program.cpp
++++ b/prover/program.cpp
+@@ -881,7 +881,10 @@ static void checkPlaces(const std::vector<Block *> &blocks) {
+ void Program::planMemory(bool explain) {
+   placeHollow();
+   const double beside = getenv("PROVE_BESIDE") && !given("fit") ? std::max(atof(getenv("PROVE_BESIDE")) - 0.4, 0.) * 1e9 : 0;
+-  const size_t room = (given("room") ? std::stod(options["room"]) * 1e9 : 83.5e9 - matrixBytes - hollowBytes - std::max<double>(pinnerBytes, 0.6e9 * given("pin"))) - beside;
++  const char *card = getenv("NEMOFLASH_CARD_BYTES");  // a card's bytes, of which an H100 has 84.9e9 (functions/exact/card.py)
++  if (card && *card && !(atof(card) >= 1e9 && atof(card) < 1e13)) fail("NEMOFLASH_CARD_BYTES holds a card's bytes, such as 150.2e9, and not %s", card);
++  const double more = card && *card ? atof(card) - 84.9e9 : 0;
++  const size_t room = (given("room") ? std::stod(options["room"]) * 1e9 : 83.5e9 + more - matrixBytes - hollowBytes - std::max<double>(pinnerBytes, 0.6e9 * given("pin"))) - beside;
+   if (beside && !parkOver) options["rest"], parkOver = room - 2.5e9;
+   std::vector<Block *> blocks;
+   for (Block &b : buffers)

@@ -1,0 +1,230 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:35:58 +0000
+Subject: [PATCH 16/23] [rfc0009 1/4] card: rooms of planner and setup grow by
+ NEMOFLASH_CARD_BYTES
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: upstream sets its rooms for an H100 that offers 84.9e9 bytes
+(run/long/fit.py): ROOMY, ROOM = 70e9, 88e9 in functions/exact/takes.py,
+setup's --room 81, 79.6, 78.2 and, for classes, 80.8 (run/setup.py),
+and --room 80 for an unfitted length key (run/long/setup.py). An H200
+offers some 65 GB more, which these leave unused (RFC 0009 §1). The
+context, kernels, matrices and pinned buffers don't grow with the card,
+so each room grows by MORE = CARD - 84.9e9, not in proportion.
+functions/exact/card.py reads CARD from NEMOFLASH_CARD_BYTES, which the
+site sets once from nvidia-smi; plans never probe the cards, so a plan
+doesn't depend on the machine that made it (P2 has none). Unset, empty
+or 84.9e9, MORE is 0.0: ROOMY and ROOM are upstream's floats and each
+--room is upstream's text, so planned keys, site.json's words and
+listed digests stay. A value that isn't a card's bytes (under 1e9, as
+GB would be, or not a plain number that C's atof reads alike) stops the
+call. Rooms decide where buffers live, not what is proved:
+functions/versions.py stays. The prover's own default room is the next
+commit.
+Touches: functions/exact/card.py (new), functions/exact/takes.py,
+run/setup.py, run/long/setup.py, tests/ultra_card.py (new),
+tests/quick.sh, tests/README.md
+Tests: python3 tests/ultra_card.py | says ok (in quick.sh); RFC 0009's
+test that Super's planned PK digests stay, unset and at 84.9e9, is not
+run here
+NemoFlash-RFC: 0009
+---
+ functions/exact/card.py  | 31 +++++++++++++++++++++++++++++++
+ functions/exact/takes.py |  3 ++-
+ run/long/setup.py        |  3 ++-
+ run/setup.py             | 11 ++++++-----
+ tests/README.md          |  1 +
+ tests/quick.sh           |  2 +-
+ tests/ultra_card.py      | 39 +++++++++++++++++++++++++++++++++++++++
+ 7 files changed, 82 insertions(+), 8 deletions(-)
+ create mode 100644 functions/exact/card.py
+ create mode 100644 tests/ultra_card.py
+
+diff --git a/functions/exact/card.py b/functions/exact/card.py
+new file mode 100644
+index 00000000..c0745ca1
+--- /dev/null
++++ b/functions/exact/card.py
+@@ -0,0 +1,31 @@
++# Copyright 2026 NemoFlash authors
++# SPDX-License-Identifier: Apache-2.0
++"""A card's bytes, which the site gives in NEMOFLASH_CARD_BYTES: memory.total less memory.reserved, as nvidia-smi reads them (NEMOFLASH.md).
++
++Rooms that were set on an H100 grow by what the site's card holds past an H100's: the context, kernels, matrices and pinned buffers don't
++grow with the card. Plans read the variable, not the cards, so that they don't depend on the machine that made them. Unset, empty or
++84.9e9, it changes no room.
++"""
++
++import os
++import re
++import sys
++
++H100 = 84.9e9  # bytes, as run/long/fit.py takes an H100
++
++
++def card():
++    if not (said := os.environ.get("NEMOFLASH_CARD_BYTES", "").strip()):
++        return H100
++    if not re.fullmatch(r"\d+(\.\d+)?(e\d+)?", said, re.I) or not 1e9 <= (x := float(said)) < 1e13:
++        sys.exit(f"NEMOFLASH_CARD_BYTES holds a card's bytes, such as 150.2e9, and not {said}.")
++    return x
++
++
++CARD = card()
++MORE = CARD - H100
++
++
++def room(gb):
++    """The prover's --room, in GB, for one that was set on an H100. On a larger card it is rounded down to 10 MB, as run/long/fit.py rounds."""
++    return f"{gb:g}" if not MORE else f"{(round(gb * 1e9) + round(MORE)) // 10**7 / 100:g}"
+diff --git a/functions/exact/takes.py b/functions/exact/takes.py
+index 05bab6bc..ccfb262d 100644
+--- a/functions/exact/takes.py
++++ b/functions/exact/takes.py
+@@ -5,6 +5,7 @@
+ from itertools import takewhile
+ from math import log1p
+ 
++from functions.exact.card import MORE
+ from functions.exact.format import HEAD, LONGEST, alone, weights
+ from statement.limits import keys, offered
+ from statement.turns import FINE, frequencies
+@@ -17,7 +18,7 @@ SIZES = dict(  # the field, its step, least and most
+     experts=("MoE.experts", 8, 8, 256),
+ )
+ ALONE, LAYER, ENDS, ROWS = 24576, 26_095_796_224, 14336 << 18, 2**16
+-ROOMY, ROOM = 70e9, 88e9  # bytes on a card; past the first a key is fitted, and buffers may wait on the host (run/long/fit.py)
++ROOMY, ROOM = 70e9 + MORE, 88e9 + MORE  # bytes on a card, an H100 and what the site's card holds more (card.py); past the first a key is fitted, and buffers may wait on the host (run/long/fit.py)
+ 
+ 
+ def within(c, sizes, beside="in bf16"):
+diff --git a/run/long/setup.py b/run/long/setup.py
+index 46cde547..8345e3d8 100644
+--- a/run/long/setup.py
++++ b/run/long/setup.py
+@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
+ sys.path.insert(0, str(ROOT))
+ from batches import Shape
+ from faults import pad
++from functions.exact import card
+ from functions.ints.known import read_config, unpinned
+ from own import begun, fence, marked, set_aside, private as closed, sheltered
+ from plan.master import follows
+@@ -355,7 +356,7 @@ def fitted(room, memory, out):
+                 )
+                 steps.run(*words)
+     Path(f"{room.path}.fit").exists() or (private / f"{room.ahead}words").write_text(
+-        "--check --defer --pin --padding skip --room 80"
++        f"--check --defer --pin --padding skip --room {card.room(80)}"
+     )
+     out.touch()
+ 
+diff --git a/run/setup.py b/run/setup.py
+index 2bed2896..d987f25b 100644
+--- a/run/setup.py
++++ b/run/setup.py
+@@ -58,6 +58,7 @@ from record import STACKS
+ from erase import erase
+ from faults import GUARD, Cards, Halt, asked, local, records
+ from functions.ends import revealed
++from functions.exact import card
+ from functions.exact.takes import ROOMY, SIZES as BOUNDS
+ from functions.ends.rules import START
+ from functions.ints import shapes
+@@ -86,10 +87,10 @@ from run.lean import BUILT, EARLY, by_text, made, required, unkept, vouched
+ from run.lean import closed as labelled
+ from run.text import Chat, make_for
+ 
+-FIT = {
+-    "ten": "--room 81 --binary-runs 3",
+-    "exact": "--padding skip --room 79.6 --binary-runs 3",
+-    "hybrid": "--padding skip --room 78.2 --binary-runs 3",
++FIT = {  # rooms set on an H100, and more on a larger card (functions/exact/card.py)
++    "ten": f"--room {card.room(81)} --binary-runs 3",
++    "exact": f"--padding skip --room {card.room(79.6)} --binary-runs 3",
++    "hybrid": f"--padding skip --room {card.room(78.2)} --binary-runs 3",
+ }
+ GIB = {
+     "keep": dict(ten=430, twelve=450, super=450, other=450, exact=1230, hybrid=1230),
+@@ -1305,7 +1306,7 @@ if __name__ == "__main__":
+     )
+     if of_class and not toy:
+         kind, wide = looked(of_class, o.checkpoint, config, o.converted)
+-    fit = "--room 80.8 --binary-runs 3" if of_class else "--padding skip" if (tight := crowded()) else FIT[kind]
++    fit = f"--room {card.room(80.8)} --binary-runs 3" if of_class else "--padding skip" if (tight := crowded()) else FIT[kind]
+     if o.beside:
+         earlier = begun(o.beside, new=False) / "private"
+         o.mark = o.mark or marks(earlier, None)
+diff --git a/tests/README.md b/tests/README.md
+index 9f7dec7b..a37e285a 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -36,6 +36,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | each_field.py | Another number or word in a spec is refused, or moves the planner's record. |
+ | members.py | Texts fit classes or are told why not; sources give the listed texts, or are refused by name. |
+ | ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused. setup.py --pinned names files missing from a SHA-256 list or other than it. On safetensors heads alone, Ultra's dtypes and its layers that predict further tokens pass bf16's checks, a router in F32 doesn't, and the frame names its 108 blocks (NEMOFLASH.md). |
++| ultra_card.py | Rooms of planner and setup by NEMOFLASH_CARD_BYTES: upstream's when it is unset or an H100's, and larger by what a larger card holds more (NEMOFLASH.md). |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/quick.sh b/tests/quick.sh
+index 4fbdae35..2a6ec2cb 100755
+--- a/tests/quick.sh
++++ b/tests/quick.sh
+@@ -39,7 +39,7 @@ sh tests/tape.sh $D --cards 2 --sides 2 --set '{"tape": "11 6 24 112 16", "posit
+ python3 tests/indexed.py $D | says ok
+ for x in 1 2 8; do python3 tests/reading.py $D/$x $x | says ok; done
+ python3 tests/cells.py; python3 tests/cells.py bent; python3 tests/cells.py wider; python3 tests/formats.py; python3 tests/schema.py; python3 tests/budgets.py
+-python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok; python3 tests/ultra_config.py | says ok
++python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok; python3 tests/ultra_config.py | says ok; python3 tests/ultra_card.py | says ok
+ python3 tests/each_field.py | says ok
+ python3 tests/harm.py $D | says ok
+ python3 tests/served.py | says ok; python3 tests/labels.py | says ok
+diff --git a/tests/ultra_card.py b/tests/ultra_card.py
+new file mode 100644
+index 00000000..d6390832
+--- /dev/null
++++ b/tests/ultra_card.py
+@@ -0,0 +1,39 @@
++# Copyright 2026 NemoFlash authors
++# SPDX-License-Identifier: Apache-2.0
++"""Rooms by NEMOFLASH_CARD_BYTES (functions/exact/card.py, NEMOFLASH.md): unset, empty or an H100's 84.9e9, each is upstream's to the byte;
++at 150.2e9, NemoFlash's estimate of an H200 and no reading of one, each grows by 65.3e9. Other values are refused."""
++
++import importlib
++import os
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
++from functions.exact import card, takes
++
++SET = [81, 79.6, 78.2, 80.8, 80]  # the prover's --room in run/setup.py and run/long/setup.py, in GB on an H100
++
++
++def under(said):
++    """card and takes, as a site with this variable reads them."""
++    os.environ.pop("NEMOFLASH_CARD_BYTES", None)
++    if said is not None:
++        os.environ["NEMOFLASH_CARD_BYTES"] = said
++    return importlib.reload(card), importlib.reload(takes)
++
++
++for said in None, "", " ", "84.9e9", "84900000000", "84.9E9":
++    c, t = under(said)
++    assert c.CARD == 84.9e9 and c.MORE == 0 and (t.ROOMY, t.ROOM) == (70e9, 88e9), said
++    assert [c.room(x) for x in SET] == ["81", "79.6", "78.2", "80.8", "80"], said
++c, t = under("150.2e9")
++assert (t.ROOMY, t.ROOM) == (135.3e9, 153.3e9) and [c.room(x) for x in SET] == ["146.3", "144.9", "143.5", "146.1", "145.3"]
++assert under("150123456789")[0].room(78.2) == "143.42"  # rounded down to 10 MB
++for said in "150.2", "0", "-1e9", "1e13", "inf", "nan", "150_200_000_000", "141 GB":
++    try:
++        under(said)
++        raise AssertionError(f"{said} passed")
++    except SystemExit as why:
++        assert "NEMOFLASH_CARD_BYTES" in str(why), said
++under(None)
++print("ok")

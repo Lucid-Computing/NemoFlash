@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:38:15 +0000
+Subject: [PATCH 19/23] [rfc0009 4/4] setup: disk for kept trees grows past
+ codes of 2^34 in bf16
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: kept_gib asks for 20 + usual * min(n, 2^34) / 2^34 GiB in bf16
+(usual 1230), where n is the longest commit code of setup.jsonl, so
+the ask stops growing at n = 2^34. If Ultra's n passes it, setup asks
+for too little and fails mid-commit, not at its start (RFC 0009 §5).
+In bf16 (usual over 1000) the ask now grows on as n, by upstream's own
+slope: 20 + usual * n / 2^34. Up to 2^34 that is min(n, 2^34), so each
+upstream key asks as before; the int kinds (usual 430 or 450, capped
+at 2^32) are unchanged at any n. Whether Ultra's n passes 2^34 is not
+known until its commit is planned (RFC 0009 §7, M-7). The disk budgets
+for converted and served weights stay at the kind hybrid's 225 and 730
+GiB: setup chooses kinds by the PK's function, not by the model, so
+there is no kind of Ultra's to raise. Disk moves no proof:
+functions/versions.py stays.
+Touches: run/setup.py, tests/ultra_card.py, tests/README.md
+Tests: python3 tests/ultra_card.py | says ok (in quick.sh): kept_gib
+against upstream's formula for n from 2^20 to 3 * 2^34, usual 430,
+450 and 1230
+NemoFlash-RFC: 0009
+---
+ NEMOFLASH.md        |  1 +
+ run/setup.py        |  5 +++--
+ tests/README.md     |  2 +-
+ tests/ultra_card.py | 13 ++++++++++++-
+ 4 files changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 50a574d5..15f8f53a 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -17,6 +17,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 3 | 0007 | `[rfc0007 1/1]` | `functions/hybrid/takes.py`, `spec/TAKEN.md`, `tests/takes.py` | a pair in `tests/takes.py` (64 taken, 65 refused) | written, not run |
+ | 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` in `tests/scan_calls.py` | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
+ | 5 | 0006 | `[rfc0006 1/4]` to `[rfc0006 4/4]` | `functions/hybrid/experts.py`, `functions/hybrid/rules.py`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MixExperts.lean`, `lean/README.md`, `spec/TAKEN.md`, `tests/takes.py` | rows in `tests/takes.py` (shared 16384, 2^19 rows a card); two `decide +kernel` examples in `lean/KL/MixExperts.lean` | written, not run: no Lean build or `check.sh`; 2^19 rows (Plan A) provisional until RFC 0007's planner dry run |
++| 6 | 0009 | `[rfc0009 1/4]` to `[rfc0009 4/4]` | `functions/exact/card.py`, `functions/exact/takes.py`, `prover/main.cpp`, `prover/program.cpp`, `run/long/fit.py`, `run/long/setup.py`, `run/setup.py`, `start.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_card.py` | `tests/ultra_card.py` (unset or 84.9e9 gives upstream's rooms byte for byte; refused values; fit; `kept_gib`) | written, not run: rooms for H200 are [est] until RFC 0003's A1 measures the card; the PK-digest test has not run |
+ 
+ ## Open items
+ 
+diff --git a/run/setup.py b/run/setup.py
+index d987f25b..b46052cb 100644
+--- a/run/setup.py
++++ b/run/setup.py
+@@ -346,9 +346,10 @@ def weights(out):
+ 
+ 
+ def kept_gib(setup, usual):
+-    """Small models have shorter codes."""
++    """Small models have shorter codes. In bf16 longer ones, past 2^34 as Nemotron 3 Ultra's may be, have longer trees (NEMOFLASH.md)."""
+     n = max(json.loads(x)["n"] for x in open(setup) if x.startswith('{"op":"commit"'))
+-    return 20 + usual * min(n, most := 2 ** (34 if usual > 1000 else 32)) // most
++    most = 2 ** (34 if usual > 1000 else 32)
++    return 20 + usual * (n if usual > 1000 else min(n, most)) // most
+ 
+ 
+ def invented(o, config):
+diff --git a/tests/README.md b/tests/README.md
+index 206a6486..939e08da 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -36,7 +36,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | each_field.py | Another number or word in a spec is refused, or moves the planner's record. |
+ | members.py | Texts fit classes or are told why not; sources give the listed texts, or are refused by name. |
+ | ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused. setup.py --pinned names files missing from a SHA-256 list or other than it. On safetensors heads alone, Ultra's dtypes and its layers that predict further tokens pass bf16's checks, a router in F32 doesn't, and the frame names its 108 blocks (NEMOFLASH.md). |
+-| ultra_card.py | Rooms of planner and setup by NEMOFLASH_CARD_BYTES: upstream's when it is unset or an H100's, and larger by what a larger card holds more. A fit's card without nvidia-smi, or an H200 that it reads by name (NEMOFLASH.md). |
++| ultra_card.py | Rooms of planner and setup by NEMOFLASH_CARD_BYTES: upstream's when it is unset or an H100's, and larger by what a larger card holds more. A fit's card without nvidia-smi, or an H200 that it reads by name. Setup's disk for kept trees past codes of 2^34 (NEMOFLASH.md). |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/ultra_card.py b/tests/ultra_card.py
+index 93f16137..255fa1ed 100644
+--- a/tests/ultra_card.py
++++ b/tests/ultra_card.py
+@@ -2,17 +2,20 @@
+ # SPDX-License-Identifier: Apache-2.0
+ """Rooms by NEMOFLASH_CARD_BYTES (functions/exact/card.py, NEMOFLASH.md): unset, empty or an H100's 84.9e9, each is upstream's to the byte;
+ at 150.2e9, NemoFlash's estimate of an H200 and no reading of one, each grows by 65.3e9. Other values are refused.
+-A fit without nvidia-smi takes the site's card, and where nvidia-smi can't tell what is reserved, an H200's estimate by its name."""
++A fit without nvidia-smi takes the site's card, and where nvidia-smi can't tell what is reserved, an H200's estimate by its name.
++Setup's disk for kept trees is upstream's up to codes of 2^34, and in bf16 grows on past them."""
+ 
+ import importlib
+ import os
+ import shutil
+ import subprocess
+ import sys
++import tempfile
+ from pathlib import Path
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ from functions.exact import card, takes
++from run import setup
+ from run.long import fit
+ 
+ SET = [81, 79.6, 78.2, 80.8, 80]  # the prover's --room in run/setup.py and run/long/setup.py, in GB on an H100
+@@ -63,5 +66,13 @@ for query, error in ((9, ""), subprocess.CalledProcessError), ((0, "[N/A], [N/A]
+         pass
+ under("150.2e9")
+ assert smi() == 150.2e9
++with tempfile.TemporaryDirectory() as folder:  # setup's disk for kept trees, in GiB, by the longest code
++    for n in 2**20, 2**32 - 1, 2**32, 2**33 + 1, 2**34, 2**34 + 2**20, 2**35, 3 << 34:
++        Path(folder, "setup.jsonl").write_text('{"op":"thin"}\n' + "".join(f'{{"op":"commit","n":{x}}}\n' for x in (n, n // 2)))
++        for usual in 430, 450, 1230:
++            most = 2 ** (34 if usual > 1000 else 32)
++            upstream, own = 20 + usual * min(n, most) // most, setup.kept_gib(Path(folder, "setup.jsonl"), usual)
++            assert own == (upstream if usual < 1000 or n <= 2**34 else 20 + usual * n // 2**34), (n, usual)
++    assert own == 20 + 1230 * 3 == 3710
+ under(None)
+ print("ok")

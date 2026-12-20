@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 08:27:29 +0000
-Subject: [PATCH 2/5] [rfc0004 1/3] known: one form for NemotronH configs
+Subject: [PATCH 03/23] [rfc0004 1/5] known: one form for NemotronH configs
 
 Why: Nemotron 3 Ultra's config.json lists its 108 blocks as words in
 layers_block_type and has no hybrid_override_pattern or
@@ -16,14 +16,14 @@ open config.json themselves (next commit).
 A config in Super's form is returned unchanged, so no accepted model's
 logits, score or verdict change, and functions/versions.py stays.
 Touches: functions/ints/known.py
-Tests: tests/ultra_config.py (commit 3/3)
+Tests: tests/ultra_config.py (commit 3/5)
 NemoFlash-RFC: 0004
 ---
  functions/ints/known.py | 25 ++++++++++++++++++++++++-
  1 file changed, 24 insertions(+), 1 deletion(-)
 
 diff --git a/functions/ints/known.py b/functions/ints/known.py
-index 397c27e..f81f499 100644
+index 397c27ec..f81f4993 100644
 --- a/functions/ints/known.py
 +++ b/functions/ints/known.py
 @@ -101,12 +101,35 @@ PARTS = re.compile(

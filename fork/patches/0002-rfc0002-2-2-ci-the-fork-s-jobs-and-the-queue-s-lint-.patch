@@ -1,0 +1,504 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:33:06 +0000
+Subject: [PATCH 02/23] [rfc0002 2/2] ci: the fork's jobs, and the queue's lint
+ in the fork
+
+Why: RFC 0002 section 6 gives the fork six CI jobs. Upstream has no
+.github folder or CI of its own at the pin, so these stand beside its
+tree under names of their own (nemoflash-*) and change none of it.
+lint runs on GitHub's runners on every push but the mirror upstream/*;
+the rest run on NemoFlash's self-hosted machines by label
+(nemoflash-p2, -p3, -p1), one runner a machine:
+- lint: .github/nemoflash/lint.py, a stdlib copy of NemoFlash's
+  tools/fork.py lint (tags, Why/Touches/Tests and NemoFlash-RFC lines,
+  contiguous series, NEMOFLASH.md rows, listed keys' files, no weights
+  or configs, Python parses, diff --check), plus linear history and,
+  with the mirror upstream/main fetched, its merge base with HEAD
+  equal to the pin that NEMOFLASH.md names;
+- quick: python3 start.py test on each push to ultra/*, on P2;
+- sums: on tags nemoflash-v*, ./build.sh sums compared with SUMS as
+  tests/listed.sh compares them;
+- lean: bash lean/tools/check.sh on P2 for pushes to ultra/* that
+  touch lean/;
+- slow: weekly, tests/slow.sh job by job through PICK, each job's exit
+  code and last line recorded apart;
+- gpu: by hand only, tests/suite/run.sh short or cards on P3 or P1,
+  or RFC 0014's rung 5 (tests/unseen.sh on tests/unseen/ultra.model)
+  on P1.
+The lint script lives under .github/ so that the fork's top level gains
+nothing but NEMOFLASH.md and the CI folder (RFC 0002 section 3, rule 5).
+Touches: .github/workflows/nemoflash-{lint,quick,sums,lean,slow,gpu}.yml,
+.github/nemoflash/lint.py (all new)
+Tests: python3 .github/nemoflash/lint.py on this queue | lint: ... ok
+(run by hand off CI); the workflow files parse as YAML and their run
+blocks pass bash -n. No workflow has run: the fork repository and its
+runners don't exist yet.
+NemoFlash-RFC: 0002
+---
+ .github/nemoflash/lint.py             | 140 ++++++++++++++++++++++++++
+ .github/workflows/nemoflash-gpu.yml   |  57 +++++++++++
+ .github/workflows/nemoflash-lean.yml  |  43 ++++++++
+ .github/workflows/nemoflash-lint.yml  |  26 +++++
+ .github/workflows/nemoflash-quick.yml |  44 ++++++++
+ .github/workflows/nemoflash-slow.yml  |  58 +++++++++++
+ .github/workflows/nemoflash-sums.yml  |  29 ++++++
+ NEMOFLASH.md                          |   2 +-
+ 8 files changed, 398 insertions(+), 1 deletion(-)
+ create mode 100644 .github/nemoflash/lint.py
+ create mode 100644 .github/workflows/nemoflash-gpu.yml
+ create mode 100644 .github/workflows/nemoflash-lean.yml
+ create mode 100644 .github/workflows/nemoflash-lint.yml
+ create mode 100644 .github/workflows/nemoflash-quick.yml
+ create mode 100644 .github/workflows/nemoflash-slow.yml
+ create mode 100644 .github/workflows/nemoflash-sums.yml
+
+diff --git a/.github/nemoflash/lint.py b/.github/nemoflash/lint.py
+new file mode 100644
+index 00000000..6de0a485
+--- /dev/null
++++ b/.github/nemoflash/lint.py
+@@ -0,0 +1,140 @@
++# Copyright 2026 NemoFlash authors
++# SPDX-License-Identifier: Apache-2.0
++"""The patch queue's lint, which CI's job lint runs on every push (NemoFlash RFC 0002, sections 3 and 6). It reads git and files, runs nothing of the tree.
++
++    python3 .github/nemoflash/lint.py [--upstream-ref REF]
++
++The pin is the commit that NEMOFLASH.md's first paragraph names. Checks, as NemoFlash's tools/fork.py lint has them:
++- the pin is an ancestor of HEAD, and no commit since it is a merge (linear history);
++- each commit since the pin is tagged [rfcNNNN k/n], has Why:, Touches: and Tests: lines and a line NemoFlash-RFC: NNNN;
++- each RFC has one series, contiguous and numbered 1/n to n/n;
++- NEMOFLASH.md's table of series lists them in the log's order, numbered from 1;
++- no file of a listed key changed (client/kits.txt, run/plans.sums, run/lean.sums, readable/Sets/);
++- no weights, tokenizers or configs were added;
++- each changed .py file parses (compile only), and git diff --check is clean.
++An upstream commit past the pin that came into HEAD would stand untagged among these commits, so a pass also says that HEAD's merge base
++with upstream is the pin. With --upstream-ref (CI gives the fork's mirror branch upstream/main when it has one) that is also asked of git.
++
++Exit codes follow FlashProve's tests: 0 ok, 1 FAIL, 3 MISSING (git, NEMOFLASH.md or the pin's commit).
++"""
++
++import argparse
++import re
++import shutil
++import subprocess
++import sys
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent.parent
++LISTED = ("client/kits.txt", "run/plans.sums", "run/lean.sums", "readable/Sets/")  # RFC 0002 section 3, rule 6
++BARRED = re.compile(r"(^|/)(config\.json|tokenizer\.json|tokenizer_config\.json)$|\.(safetensors|bin|gguf|pt|pth)$")  # section 7, rule 4
++TAG = re.compile(r"^\[rfc(\d{4}) (\d+)/(\d+)\] \S")
++PIN = re.compile(r"FlashProve [0-9][\w.]* \(`([0-9a-f]{40})`\)")
++ROW = re.compile(r"^\| (\d+) \| (\d{4}) \|", re.M)
++
++
++class Missing(Exception):
++    pass
++
++
++def git(*args, check=True):
++    out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
++    if check and out.returncode:
++        raise Missing(f"git {' '.join(args)}: {out.stderr.strip() or out.stdout.strip()}")
++    return out.stdout
++
++
++def pin():
++    index = ROOT / "NEMOFLASH.md"
++    if not index.exists():
++        raise Missing("NEMOFLASH.md")
++    if not (found := PIN.search(index.read_text())):
++        raise Missing("NEMOFLASH.md names no pin as FlashProve VERSION (`COMMIT`)")
++    if git("cat-file", "-t", found[1], check=False).strip() != "commit":
++        raise Missing(f"the pin {found[1]} is not in this clone; fetch the whole history (fetch-depth: 0)")
++    return found[1]
++
++
++def commits(base):
++    """(sha, message) since the pin, oldest first."""
++    out = git("log", "--reverse", "--format=%H%x00%B%x01", f"{base}..HEAD")
++    return [tuple(x.strip("\n").split("\x00", 1)) for x in out.split("\x01") if x.strip()]
++
++
++def series_of(log):
++    errors, series = [], []  # series: [rfc, n, last k]
++    for sha, message in log:
++        lines, short = message.splitlines(), sha[:10]
++        subject = lines[0] if lines else ""
++        if not (m := TAG.match(subject)):
++            errors.append(f"{short}: subject is not tagged [rfcNNNN k/n]: {subject!r}")
++            continue
++        rfc, k, n = m[1], int(m[2]), int(m[3])
++        if f"NemoFlash-RFC: {rfc}" not in lines:
++            errors.append(f"{short}: no 'NemoFlash-RFC: {rfc}' line")
++        errors += [f"{short}: no '{word}' line" for word in ("Why:", "Touches:", "Tests:") if not any(x.startswith(word) for x in lines)]
++        if series and series[-1][0] == rfc and series[-1][2] < series[-1][1]:
++            if (k, n) != (series[-1][2] + 1, series[-1][1]):
++                errors.append(f"{short}: rfc{rfc} {k}/{n} follows {series[-1][2]}/{series[-1][1]}")
++            series[-1][2] = k
++            continue
++        if series and series[-1][2] != series[-1][1]:
++            errors.append(f"rfc{series[-1][0]}: series ends at {series[-1][2]}/{series[-1][1]}")
++        if any(s[0] == rfc for s in series):
++            errors.append(f"{short}: rfc{rfc} has a second series; one series an RFC, contiguous")
++        if k != 1:
++            errors.append(f"{short}: rfc{rfc} starts at {k}/{n}")
++        series.append([rfc, n, k])
++    if series and series[-1][2] != series[-1][1]:
++        errors.append(f"rfc{series[-1][0]}: series ends at {series[-1][2]}/{series[-1][1]}")
++    return errors, [s[0] for s in series]
++
++
++def lint(base, upstream_ref=None):
++    errors = []
++    if git("merge-base", base, "HEAD", check=False).strip() != base:
++        errors.append(f"the pin {base[:10]} is not an ancestor of HEAD")
++    if upstream_ref and (found := git("merge-base", upstream_ref, "HEAD", check=False).strip()) != base:
++        errors.append(f"HEAD's merge base with {upstream_ref} is {found[:10] or 'none'}, not the pin {base[:10]}")
++    errors += [f"{x[:10]}: a merge; history is linear (RFC 0002 section 2)" for x in git("rev-list", "--merges", f"{base}..HEAD").split()]
++    log = commits(base)
++    found, rfcs = series_of(log)
++    errors += found
++    rows = ROW.findall((ROOT / "NEMOFLASH.md").read_text())
++    if [r for _, r in rows] != rfcs or [int(i) for i, _ in rows] != list(range(1, len(rows) + 1)):
++        errors.append(f"NEMOFLASH.md lists series {[r for _, r in rows]}, and the log has {rfcs}")
++    changed = [x for x in git("diff", "--name-only", "--no-renames", base, "HEAD").splitlines() if x]
++    added = git("diff", "--name-only", "--diff-filter=A", base, "HEAD").splitlines()
++    errors += [f"{x}: a listed key's file changed (RFC 0002 section 3, rule 6)" for x in changed if x.startswith(LISTED)]
++    errors += [f"{x}: no weights, tokenizers or configs in the fork (RFC 0002 section 7)" for x in added if BARRED.search(x)]
++    for x in (x for x in changed if x.endswith(".py") and (ROOT / x).exists()):
++        try:
++            compile((ROOT / x).read_text(), x, "exec")  # parses; runs nothing
++        except SyntaxError as e:
++            errors.append(f"{x}: {e}")
++    if bad := git("diff", "--check", base, "HEAD", check=False).strip():
++        errors.append("whitespace errors:\n" + bad)
++    return errors, len(log)
++
++
++def main(argv):
++    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
++    ap.add_argument("--upstream-ref", help="a ref of upstream's history, such as origin/upstream/main")
++    a = ap.parse_args(argv)
++    if not shutil.which("git"):
++        print("MISSING: git")
++        return 3
++    try:
++        base = pin()
++        errors, n = lint(base, a.upstream_ref)
++    except Missing as why:
++        print(f"MISSING: {why}")
++        return 3
++    for line in errors:
++        print(f"FAIL: {line}")
++    print(f"lint: {n} commits on {base[:10]}, {len(errors)} problem(s)" + ("" if errors else "; ok"))
++    return 1 if errors else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))
+diff --git a/.github/workflows/nemoflash-gpu.yml b/.github/workflows/nemoflash-gpu.yml
+new file mode 100644
+index 00000000..84644710
+--- /dev/null
++++ b/.github/workflows/nemoflash-gpu.yml
+@@ -0,0 +1,57 @@
++# NemoFlash RFC 0002 section 6, job gpu: by hand only. tests/suite/run.sh short or cards on P3, then on P1; RFC 0014 says when.
++# unseen runs NemoFlash RFC 0014's rung 5, tests/unseen.sh on tests/unseen/ultra.model, which takes eight GPUs and Lean's programs (KL): P1 only.
++# P1 runs cost real money: dispatch only when the task names the run (NemoFlash AGENTS.md, rule 5). Written, not run.
++name: nemoflash-gpu
++
++on:
++  workflow_dispatch:
++    inputs:
++      level:
++        description: "short or cards (tests/suite/run.sh LEVEL), or unseen (tests/unseen.sh on tests/unseen/ultra.model)"
++        required: true
++        type: choice
++        options: [short, cards, unseen]
++      machine:
++        description: "p3 (one or two cards) or p1 (eight H200)"
++        required: true
++        type: choice
++        options: [p3, p1]
++
++permissions:
++  contents: read
++
++jobs:
++  gpu:
++    runs-on: [self-hosted, linux, x64, "nemoflash-${{ github.event.inputs.machine }}"]
++    timeout-minutes: 1440  # cards: 55 minutes on eight behind 6 hours of CPU (tests/suite/README.md:11)
++    steps:
++      - name: unseen takes eight GPUs
++        if: github.event.inputs.level == 'unseen' && github.event.inputs.machine != 'p1'
++        run: |
++          echo "tests/unseen.sh takes eight GPUs (tests/README.md:101): give machine p1"
++          exit 3
++      - uses: actions/checkout@v4
++      - name: The run
++        shell: bash
++        env:
++          LEVEL: ${{ github.event.inputs.level }}
++        run: |
++          . ~/venv/bin/activate
++          mkdir -p out/ci
++          code=0
++          if [ "$LEVEL" = unseen ]; then
++            tests/unseen.sh out/ci/unseen tests/unseen/ultra.model > out/ci/gpu.log 2>&1 || code=$?
++          else
++            tests/suite/run.sh "$LEVEL" out/ci/suite > out/ci/gpu.log 2>&1 || code=$?
++          fi
++          echo "exit code $code" >> out/ci/gpu.log
++          tail -n 3 out/ci/gpu.log
++          echo "gpu $LEVEL on ${{ github.event.inputs.machine }}: exit code $code; last line: $(tail -n 2 out/ci/gpu.log | head -n 1)" >> "$GITHUB_STEP_SUMMARY"
++          exit $code
++      - name: Keep the log
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: gpu-log
++          path: out/ci/gpu.log
++          if-no-files-found: ignore
+diff --git a/.github/workflows/nemoflash-lean.yml b/.github/workflows/nemoflash-lean.yml
+new file mode 100644
+index 00000000..c1aadb85
+--- /dev/null
++++ b/.github/workflows/nemoflash-lean.yml
+@@ -0,0 +1,43 @@
++# NemoFlash RFC 0002 section 6, job lean: Lean's check on P2 for each push to ultra/* that touches lean/. Written, not run.
++# lean/tools/check.sh: 134 minutes and 38 GB (lean/RUNS.md:222); last line "check.sh: passed: .." and exit code 0.
++name: nemoflash-lean
++
++on:
++  push:
++    branches: ["ultra/**"]
++    paths: ["lean/**"]
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++concurrency:
++  group: nemoflash-lean-${{ github.ref }}
++  cancel-in-progress: false
++
++jobs:
++  lean:
++    runs-on: [self-hosted, linux, x64, nemoflash-p2]
++    timeout-minutes: 600
++    steps:
++      - uses: actions/checkout@v4
++      - name: Mathlib's compiled files (lake exe cache get), as lean/tools/check.sh asks first
++        shell: bash
++        working-directory: lean
++        run: lake exe cache get
++      - name: bash lean/tools/check.sh
++        shell: bash
++        run: |
++          mkdir -p out/ci
++          code=0; bash lean/tools/check.sh > out/ci/lean.log 2>&1 || code=$?
++          echo "exit code $code" >> out/ci/lean.log
++          tail -n 3 out/ci/lean.log
++          echo "lean: exit code $code; last line: $(tail -n 2 out/ci/lean.log | head -n 1)" >> "$GITHUB_STEP_SUMMARY"
++          exit $code
++      - name: Keep the log
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: lean-log
++          path: out/ci/lean.log
++          if-no-files-found: ignore
+diff --git a/.github/workflows/nemoflash-lint.yml b/.github/workflows/nemoflash-lint.yml
+new file mode 100644
+index 00000000..07eabf92
+--- /dev/null
++++ b/.github/workflows/nemoflash-lint.yml
+@@ -0,0 +1,26 @@
++# NemoFlash RFC 0002 section 6, job lint: the patch queue's form, on every push but upstream's mirror. Written, not run.
++name: nemoflash-lint
++
++on:
++  push:
++    branches-ignore: ["upstream/**"]
++  pull_request:
++
++permissions:
++  contents: read
++
++jobs:
++  lint:
++    runs-on: ubuntu-24.04
++    timeout-minutes: 10
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          fetch-depth: 0  # the pin and the mirror upstream/main must be in the clone
++          ref: ${{ github.event.pull_request.head.sha || github.sha }}  # a pull request's own head, not GitHub's merge commit
++      - name: Tags, NemoFlash-RFC lines, NEMOFLASH.md rows, listed keys, the merge base with the pin
++        shell: bash
++        run: |
++          more=()
++          if git rev-parse -q --verify refs/remotes/origin/upstream/main > /dev/null; then more=(--upstream-ref origin/upstream/main); fi
++          python3 .github/nemoflash/lint.py "${more[@]}"
+diff --git a/.github/workflows/nemoflash-quick.yml b/.github/workflows/nemoflash-quick.yml
+new file mode 100644
+index 00000000..bb26429c
+--- /dev/null
++++ b/.github/workflows/nemoflash-quick.yml
+@@ -0,0 +1,44 @@
++# NemoFlash RFC 0002 section 6, job quick: FlashProve's quick tests on each push to ultra/*, on the CPU node P2. Written, not run.
++# Runner labels are NemoFlash's; a maintainer registers the runner with them, under an account without root rights (AGENTS.md).
++# Each machine has one runner, so one job runs on it at a time; heavy runs by hand must not overlap (NemoFlash AGENTS.md, rule 6).
++name: nemoflash-quick
++
++on:
++  push:
++    branches: ["ultra/**"]
++
++permissions:
++  contents: read
++
++concurrency:
++  group: nemoflash-quick-${{ github.ref }}
++  cancel-in-progress: false
++
++jobs:
++  quick:
++    runs-on: [self-hosted, linux, x64, nemoflash-p2]
++    timeout-minutes: 150  # 30 minutes on 12 cores with the first build (README.md, "tests"), and room for a cold build
++    steps:
++      - uses: actions/checkout@v4
++      - name: The machine
++        shell: bash
++        run: |
++          . ~/venv/bin/activate
++          python3 start.py machine
++      - name: python3 start.py test (last line passed)
++        shell: bash
++        run: |
++          . ~/venv/bin/activate
++          mkdir -p out/ci
++          code=0; python3 start.py test > out/ci/quick.log 2>&1 || code=$?
++          echo "exit code $code" >> out/ci/quick.log
++          tail -n 3 out/ci/quick.log
++          echo "quick: exit code $code; last line: $(tail -n 2 out/ci/quick.log | head -n 1)" >> "$GITHUB_STEP_SUMMARY"
++          exit $code
++      - name: Keep the log
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: quick-log
++          path: out/ci/quick.log
++          if-no-files-found: ignore
+diff --git a/.github/workflows/nemoflash-slow.yml b/.github/workflows/nemoflash-slow.yml
+new file mode 100644
+index 00000000..4a47adbf
+--- /dev/null
++++ b/.github/workflows/nemoflash-slow.yml
+@@ -0,0 +1,58 @@
++# NemoFlash RFC 0002 section 6, job slow: tests/slow.sh weekly on P2, one job at a time by PICK, each recorded apart.
++# Upstream: about 16 hours and 64 GB (tests/README.md:6), and it "has not ended whole in one run" (spec/LIMITS.md:122). Written, not run.
++# Jobs that need Lean's programs read KL; where the runner has none they are skipped (exit 3), and the summary says so.
++name: nemoflash-slow
++
++on:
++  schedule:
++    - cron: "17 1 * * 6"  # Saturdays 01:17 UTC
++  workflow_dispatch:
++    inputs:
++      pick:
++        description: "Job numbers of tests/slow.sh, as a PICK pattern (empty: all, one by one)"
++        required: false
++        default: ""
++
++permissions:
++  contents: read
++
++env:
++  BRANCH: ultra/0.20.0  # schedules run on the default branch; this names the working branch (RFC 0002 section 2)
++
++jobs:
++  slow:
++    runs-on: [self-hosted, linux, x64, nemoflash-p2]
++    timeout-minutes: 2880
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          ref: ${{ github.event_name == 'schedule' && env.BRANCH || github.ref }}
++      - name: tests/slow.sh, job by job
++        shell: bash
++        env:
++          ASKED: ${{ github.event.inputs.pick }}
++        run: |
++          . ~/venv/bin/activate
++          mkdir -p out/ci/slow
++          total=$(sed -n '/^# jobs/,$p' tests/slow.sh | grep -v '^#' | grep -c .)  # as tests/jobs.sh numbers them
++          echo "| job | exit code | last line |" >> "$GITHUB_STEP_SUMMARY"
++          echo "|-|-|-|" >> "$GITHUB_STEP_SUMMARY"
++          worst=0
++          for n in $(seq 1 "$total"); do
++            if [ -n "$ASKED" ] && ! echo "$n " | grep -Eq -- "$ASKED"; then continue; fi
++            code=0; PICK="^$n " tests/slow.sh out/ci/slow > out/ci/slow/job-$n.log 2>&1 || code=$?
++            echo "exit code $code" >> out/ci/slow/job-$n.log
++            last=$(tail -n 2 out/ci/slow/job-$n.log | head -n 1)
++            echo "| $n | $code | ${last//|/\\|} |" >> "$GITHUB_STEP_SUMMARY"
++            # The run's code: 4 (a false yes) over 1 (FAIL) over 3 (skipped, MISSING) over 0, as tests/jobs.sh ranks them.
++            if [ "$code" = 4 ] || { [ "$code" != 0 ] && [ "$code" != 3 ] && [ "$worst" != 4 ]; }; then worst=$([ "$code" = 4 ] && echo 4 || echo 1)
++            elif [ "$code" = 3 ] && [ "$worst" = 0 ]; then worst=3; fi
++          done
++          exit $worst
++      - name: Keep the logs
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: slow-logs
++          path: out/ci/slow/*.log
++          if-no-files-found: ignore
+diff --git a/.github/workflows/nemoflash-sums.yml b/.github/workflows/nemoflash-sums.yml
+new file mode 100644
+index 00000000..754f0df7
+--- /dev/null
++++ b/.github/workflows/nemoflash-sums.yml
+@@ -0,0 +1,29 @@
++# NemoFlash RFC 0002 section 6, job sums: on a release tag, the verifier, road and fv builds against SUMS, as tests/listed.sh compares them. Written, not run.
++name: nemoflash-sums
++
++on:
++  push:
++    tags: ["nemoflash-v*"]
++
++permissions:
++  contents: read
++
++jobs:
++  sums:
++    runs-on: [self-hosted, linux, x64, nemoflash-p2]
++    timeout-minutes: 90  # about 20 minutes [NemoFlash est]
++    steps:
++      - uses: actions/checkout@v4
++      - name: Toolchains (./build.sh fetch)
++        shell: bash
++        run: |
++          . ~/venv/bin/activate
++          ./build.sh fetch
++      - name: ./build.sh sums, compared with SUMS
++        shell: bash
++        run: |
++          . ~/venv/bin/activate
++          mkdir -p out/ci
++          ./build.sh sums > out/ci/sums.txt
++          diff SUMS out/ci/sums.txt
++          echo "sums: SUMS holds $(wc -l < out/ci/sums.txt) builds of ${GITHUB_REF_NAME}" >> "$GITHUB_STEP_SUMMARY"
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index d4b8510d..3931f717 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -12,4 +12,4 @@ Rules (NemoFlash RFC 0002 §3):
+ 
+ | Series | RFC | Commits (by tag) | Upstream files touched | Tests added | Status |
+ |---|---|---|---|---|---|
+-| 1 | 0002 | `[rfc0002 1/2]` | `NEMOFLASH.md` (new) | none | written |
++| 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |

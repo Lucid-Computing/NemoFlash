@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:33:55 +0000
+Subject: [PATCH 07/23] [rfc0004 5/5] tests: Ultra's dtypes, MTP tensors and
+ frame names on heads alone
+
+Why: RFC 0004's tests 5 to 7. The release's headers hold every tensor in
+bf16 but gate.e_score_correction_bias, in F32 (RFC 0004, Motivation), and
+functions/menu/look.py check_floats reads names, dtypes and shapes from
+the safetensors heads alone (functions/ints/known.py tensors_of). So
+tests/ultra_config.py writes config.json in Ultra's list form and two
+files of heads with no bytes, each tensor that shapes.tensors gives with
+data_offsets [0, 0]. Test 5: check_floats("hybrid") passes, and with
+backbone.layers.1.mixer.gate.weight in F32 refuses it with upstream's
+"bf16 doesn't read ... in F32". Test 6: mtp.layers.0.* tensors, in any
+dtype, pass check_floats and check_tensors("super"), being ASIDE; a
+stray backbone tensor is refused, so the check is live. Test 7:
+functions/hybrid/frame.py Filler.blocks, called on the model that
+read_config gives (it reads model.config and nothing else when the
+pattern is there), yields 108 blocks named backbone.layers.{i}.mixer.
+in the pattern's order. Building a Filler itself reads tensor bytes, so
+the test calls blocks() alone. With NEMOFLASH set, the pinned config
+too. The names come from shapes.tensors, not the release's index, which
+the fork doesn't hold; test 8 (the pin on a real download) stays manual.
+The test now imports functions/hybrid/frame.py and so needs torch, as
+quick.sh's other tests do. No rule changes: functions/versions.py stays.
+Touches: tests/ultra_config.py, tests/README.md
+Tests: python3 tests/ultra_config.py | says ok (in quick.sh)
+NemoFlash-RFC: 0004
+---
+ NEMOFLASH.md          |  4 ++--
+ tests/README.md       |  2 +-
+ tests/ultra_config.py | 47 +++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 50 insertions(+), 3 deletions(-)
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 9127dc6a..308d2065 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -13,10 +13,10 @@ Rules (NemoFlash RFC 0002 §3):
+ | Series | RFC | Commits (by tag) | Upstream files touched | Tests added | Status |
+ |---|---|---|---|---|---|
+ | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
+-| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 3/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
++| 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
+ 
+ ## Open items
+ 
+ - `licenses/OpenMDW-1.1.LICENSE` and its row in `licenses/SOURCES.tsv`: the licence text, taken from its publisher, before any release (RFC 0002 §7).
+-- RFC 0004 tests 5 to 8 (safetensors headers, MTP tensors aside, frame names, the pin checked on a download) need fixtures from the checkpoint and are not written yet.
++- RFC 0004 test 8, the pin checked on a real download (`run/setup.py --pinned`), is manual and not done.
+ - `functions/versions.py` is unchanged: by its own rule a number rises when the same weights and request get other logits, score or verdict, and no series here changes those for a model upstream already takes.
+diff --git a/tests/README.md b/tests/README.md
+index 4cd114ac..9f7dec7b 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -35,7 +35,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | guards.py, spec.py, keys.py | Constraints give their settings; the examples are read, and other texts refused; keys are held to their texts, and the road's lists name the examples. |
+ | each_field.py | Another number or word in a spec is refused, or moves the planner's record. |
+ | members.py | Texts fit classes or are told why not; sources give the listed texts, or are refused by name. |
+-| ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused. setup.py --pinned names files missing from a SHA-256 list or other than it (NEMOFLASH.md). |
++| ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused. setup.py --pinned names files missing from a SHA-256 list or other than it. On safetensors heads alone, Ultra's dtypes and its layers that predict further tokens pass bf16's checks, a router in F32 doesn't, and the frame names its 108 blocks (NEMOFLASH.md). |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/ultra_config.py b/tests/ultra_config.py
+index db71b576..5cdaffc6 100644
+--- a/tests/ultra_config.py
++++ b/tests/ultra_config.py
+@@ -2,6 +2,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ """Nemotron 3 Ultra lists its blocks as words (layers_block_type), with no hybrid_override_pattern or num_hidden_layers. Read in that form, a config gives what Super's form gives, and a list that disagrees or names an unknown kind is refused (NEMOFLASH.md, series 2).
+ run/setup.py --pinned takes a checkpoint whose files have the SHA-256 that a list in sha256sum's form gives, and names those missing or other.
++A checkpoint of safetensors heads alone, with no bytes of weights and the dtypes of Ultra's release (all bf16 but the F32 correction bias), passes bf16's checks of tensors, and so do tensors of its layers that predict further tokens (mtp.), which are left aside; a router in F32, or a tensor of no known name, is refused. The frame takes Ultra's 108 blocks as backbone.layers.{i}.mixer. (functions/hybrid/frame.py blocks).
+ 
+ With NEMOFLASH set to a NemoFlash tree, also its pinned config.json of Ultra: its fixed words pass, and its text is the example's.
+ """
+@@ -12,10 +13,14 @@ import os
+ import sys
+ import tempfile
+ from pathlib import Path
++from types import SimpleNamespace
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+ sys.path.insert(0, str(ROOT))
++from functions.hybrid import frame
++from functions.ints import shapes
+ from functions.ints.known import Misfit, normalized, read_config, unpinned, words_of
++from functions.menu import look
+ from statement import source
+ 
+ WORDS = {"M": "mamba", "E": "moe", "*": "attention", "-": "mlp"}
+@@ -38,6 +43,28 @@ def same_model(a, b):
+     return not source.apart(source.model(a), source.model(b))
+ 
+ 
++def headed(folder, config, dtypes={}, more={}):
++    """A checkpoint of config.json and the heads of two safetensors files, with an index: each tensor that config.json gives, with no bytes."""
++    tensors = {
++        name: {"dtype": dtypes.get(name, "F32" if name.endswith("e_score_correction_bias") else "BF16"), "shape": [*shape], "data_offsets": [0, 0]}
++        for name, shape in shapes.tensors(normalized(config)).items()
++    } | more
++    names, files = sorted(tensors), {}
++    for k, part in enumerate((names[: len(names) // 2], names[len(names) // 2 :]), 1):
++        head = json.dumps({name: tensors[name] for name in part}).encode()
++        Path(folder, file := f"model-0000{k}-of-00002.safetensors").write_bytes(len(head).to_bytes(8, "little") + head)
++        files |= dict.fromkeys(part, file)
++    Path(folder, "model.safetensors.index.json").write_text(json.dumps({"metadata": {}, "weight_map": files}))
++    Path(folder, "config.json").write_text(json.dumps(config))
++
++
++def misfit(check, *words):
++    try:
++        check(*words)
++    except Misfit as reason:
++        return str(reason)
++
++
+ for name, blocks in (("nemotron", 88), ("nemotron-ultra", 108)):
+     text = (ROOT / "examples" / f"{name}.model").read_text()
+     c = source.words(text, "nemotron_h")  # Super's form, as a checkpoint writes it
+@@ -71,6 +98,26 @@ with tempfile.TemporaryDirectory() as folder:
+         pins.write_text("".join(f"{x}\n" for x in ["# a note", *odd]))
+         assert unpinned(folder, pins) and "pins:" not in unpinned(folder, pins), odd
+ 
++ultras = [listed(source.words((ROOT / "examples/nemotron-ultra.model").read_text(), "nemotron_h")) | {"eos_token_id": 2}]
++if tree := os.environ.get("NEMOFLASH"):
++    ultras.append(json.loads(Path(tree, "configs/nemotron-3-ultra.json").read_text()))
++gate, stray = "backbone.layers.1.mixer.gate.weight", "backbone.layers.0.mixer.extra.weight"
++aside = {f"mtp.layers.0.{key}": {"dtype": x, "shape": [8], "data_offsets": [0, 0]} for key, x in (("norm.weight", "BF16"), ("mixer.gate.weight", "F32"), ("mixer.experts.0.up_proj.weight", "BF16"))}
++for ultra in ultras:
++    with tempfile.TemporaryDirectory() as folder:
++        headed(folder, ultra)
++        assert misfit(look.check_floats, "hybrid", folder, 1024) is None
++        own = frame.model(None, read_config(folder))
++        blocks = frame.Filler.blocks(SimpleNamespace(model=own, about=own.about))
++        assert [x[2] for x in blocks] == [f"backbone.layers.{i}.mixer." for i in range(108)]
++        assert "".join(x[0] for x in blocks) == normalized(ultra)["hybrid_override_pattern"]
++        headed(folder, ultra, {gate: "F32"})
++        assert misfit(look.check_floats, "hybrid", folder, 1024) == f"bf16 doesn't read {gate} in F32"
++        headed(folder, ultra, more=aside)
++        assert misfit(look.check_floats, "hybrid", folder, 1024) is None and misfit(look.check_tensors, "super", folder) is None
++        headed(folder, ultra, more={stray: aside["mtp.layers.0.norm.weight"]})
++        assert misfit(look.check_floats, "hybrid", folder, 1024) == f"bf16 doesn't read {stray} in BF16"
++
+ if tree := os.environ.get("NEMOFLASH"):
+     ultra = json.loads(Path(tree, "configs/nemotron-3-ultra.json").read_text())
+     c = normalized(ultra)

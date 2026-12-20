@@ -1,0 +1,322 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:40:38 +0000
+Subject: [PATCH 20/23] [rfc0008 1/1] setup: --gains FILE hands reviewed gains
+ to the conversion
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: RFC 0008 §7 reviews the latent experts' gains of Ultra by
+calibration, and the reviewed pairs must reach the conversion with
+nothing chosen behind them (§6: the converter refuses data it was not
+given). Upstream already takes a config's gain_bits_by_layer as given:
+functions/hybrid/experts_frame.py experts() reads the pair of layerN,
+and lowered() asserts that 2^p loses no bit of the gain and that no
+sum reaches the clamp nor faint lines carry too much. Only drawn
+models write it (functions/hybrid/drawn.py). config.json can't be
+rewritten (RFC 0004 §2: it is pinned), so the smallest place is the
+conversion's own config, in run/setup.py unconverted().
+functions/hybrid/gains.py reads the file, one JSON object
+  {"gain_bits_by_layer": [[p, q], ...], "reasons": ["...", ...]}
+with a pair of integers from -24 to 24 (lowered's range; not bools or
+floats) and a reason that isn't empty for each MoE block, in block
+order, and no other key. Upstream's list is by layer of the frame, a
+mixer and the block after it (functions/hybrid/format.py layers_of):
+Ultra has 60 such layers and 48 MoE blocks, so the k-th pair goes to
+the layer of the k-th MoE block, and the others get None, which
+experts() never reads. setup reads it ahead of any step, and again in
+unconverted, where it sets the filler's config. It refuses the file
+for keys that aren't hybrid bf16, or when config.json gives gains of
+its own. run/long/setup.py takes --gains too, since setup.py hands it
+on with length keys. Without --gains nothing changes. Given gains are
+the converter's input, as drawn ones are, and no rule changes:
+functions/versions.py stays.
+Touches: functions/hybrid/gains.py (new), run/setup.py,
+run/long/setup.py, tests/ultra_gains.py (new), tests/quick.sh,
+tests/README.md
+Tests: python3 tests/ultra_gains.py | says ok (in quick.sh): good files
+for Super and Ultra, and 16 malformed ones (lengths, floats, bools,
+strings, ranges -25 and 25, empty reasons, keys, JSON)
+NemoFlash-RFC: 0008
+---
+ NEMOFLASH.md              |  1 +
+ functions/hybrid/gains.py | 49 ++++++++++++++++++++++++++++++++
+ run/long/setup.py         |  6 ++--
+ run/setup.py              | 21 ++++++++++++--
+ tests/README.md           |  1 +
+ tests/quick.sh            |  2 +-
+ tests/ultra_gains.py      | 59 +++++++++++++++++++++++++++++++++++++++
+ 7 files changed, 134 insertions(+), 5 deletions(-)
+ create mode 100644 functions/hybrid/gains.py
+ create mode 100644 tests/ultra_gains.py
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 15f8f53a..baf4a8d5 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -18,6 +18,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` in `tests/scan_calls.py` | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
+ | 5 | 0006 | `[rfc0006 1/4]` to `[rfc0006 4/4]` | `functions/hybrid/experts.py`, `functions/hybrid/rules.py`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MixExperts.lean`, `lean/README.md`, `spec/TAKEN.md`, `tests/takes.py` | rows in `tests/takes.py` (shared 16384, 2^19 rows a card); two `decide +kernel` examples in `lean/KL/MixExperts.lean` | written, not run: no Lean build or `check.sh`; 2^19 rows (Plan A) provisional until RFC 0007's planner dry run |
+ | 6 | 0009 | `[rfc0009 1/4]` to `[rfc0009 4/4]` | `functions/exact/card.py`, `functions/exact/takes.py`, `prover/main.cpp`, `prover/program.cpp`, `run/long/fit.py`, `run/long/setup.py`, `run/setup.py`, `start.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_card.py` | `tests/ultra_card.py` (unset or 84.9e9 gives upstream's rooms byte for byte; refused values; fit; `kept_gib`) | written, not run: rooms for H200 are [est] until RFC 0003's A1 measures the card; the PK-digest test has not run |
++| 7 | 0008 | `[rfc0008 1/1]` | `functions/hybrid/gains.py`, `run/long/setup.py`, `run/setup.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_gains.py` | `tests/ultra_gains.py` (the file's form, Super's and Ultra's layers) | written, not run: no conversion has met a gains file; the real file waits on the calibration run |
+ 
+ ## Open items
+ 
+diff --git a/functions/hybrid/gains.py b/functions/hybrid/gains.py
+new file mode 100644
+index 00000000..32f43bda
+--- /dev/null
++++ b/functions/hybrid/gains.py
+@@ -0,0 +1,49 @@
++# Copyright 2026 NemoFlash authors
++# SPDX-License-Identifier: Apache-2.0
++"""A reviewed file of the latent experts' gains, which run/setup.py --gains hands to the conversion (NEMOFLASH.md).
++
++The file is one JSON object with these two keys and no other, and one entry in each for each MoE block of the model, in the order of its blocks:
++
++    {"gain_bits_by_layer": [[p, q], ...], "reasons": ["...", ...]}
++
++p and q are integers from -24 to 24, the powers between which functions/hybrid/experts_frame.py lowered() picks its own: the block's norm
++is divided by 2^p for the latent experts and by 2^q for the shared one. A reason is a string that isn't empty: why that pair, such as
++"the converter's own" or a finding of a calibration. True and 1.0 aren't integers here.
++
++The config's gain_bits_by_layer, which lowered() takes as given, has a pair for each layer of the frame (layerN), and a layer is a mixer
++and the block that follows it (functions/hybrid/format.py layers_of). So the k-th pair goes to the layer that holds the k-th MoE block,
++and a layer without one gets None, which the conversion never reads.
++"""
++
++import json
++import re
++from pathlib import Path
++
++LEAST, MOST = -24, 24
++LAYERS = re.compile(r"[M*][GE]?|[GE]")  # as functions/hybrid/format.py layers_of
++
++
++class Unfit(ValueError):
++    pass
++
++
++def read(path, pattern):
++    """The config's gain_bits_by_layer for a model with these blocks (hybrid_override_pattern), from a reviewed file."""
++    try:
++        told = json.loads(Path(path).read_text())
++    except (OSError, UnicodeDecodeError, ValueError) as why:
++        raise Unfit(f"it can't be read as JSON ({why})")
++    if not isinstance(told, dict) or told.keys() != {"gain_bits_by_layer", "reasons"}:
++        raise Unfit("it holds one object, with gain_bits_by_layer and reasons and no other key")
++    pairs, reasons = told["gain_bits_by_layer"], told["reasons"]
++    if not isinstance(pattern, str) or not (layers := LAYERS.findall(pattern)) or "".join(layers) != pattern:
++        raise Unfit("it is for a model of Nemotron's kind, of Mamba2, attention and MoE blocks")
++    if not isinstance(pairs, list) or not isinstance(reasons, list) or not len(pairs) == len(reasons) == pattern.count("E"):
++        raise Unfit(f"it has a pair and a reason for each of the model's {pattern.count('E')} MoE blocks")
++    for k, (pair, reason) in enumerate(zip(pairs, reasons)):
++        if not (isinstance(pair, list) and len(pair) == 2 and all(type(x) is int and LEAST <= x <= MOST for x in pair)):
++            raise Unfit(f"MoE block {k} has {json.dumps(pair)}, where two integers from {LEAST} to {MOST} go")
++        if not (isinstance(reason, str) and reason.strip()):
++            raise Unfit(f"MoE block {k} has no reason")
++    given = iter(pairs)
++    return [next(given) if "E" in layer else None for layer in layers]
+diff --git a/run/long/setup.py b/run/long/setup.py
+index 8345e3d8..fe6a4fc3 100644
+--- a/run/long/setup.py
++++ b/run/long/setup.py
+@@ -2,7 +2,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ """A site with length keys for long requests (run/rooms.py), from released weights to a client's yes.
+ 
+-    python3 run/long/setup.py setup CHECKPOINT SITE [--length-keys bf16-16K,bf16-32K,bf16-64K,bf16-128K] [--table FILE] [--prover-key PK] [--open NAMES] [--seating length|booked] [--total] [--ahead | --bare | --ids] [--linked] [setup.py's --safeguards, --converted, --samples, --member, --served, --beside, --same-copy, --share, --mark, --log, --turn, --cards, --published, --unkept, --pinned]
++    python3 run/long/setup.py setup CHECKPOINT SITE [--length-keys bf16-16K,bf16-32K,bf16-64K,bf16-128K] [--table FILE] [--prover-key PK] [--open NAMES] [--seating length|booked] [--total] [--ahead | --bare | --ids] [--linked] [setup.py's --safeguards, --converted, --samples, --member, --served, --beside, --same-copy, --share, --mark, --log, --turn, --cards, --published, --unkept, --pinned, --gains]
+     python3 run/long/setup.py plan PK SETTINGS [--length-keys ...] [--table FILE] [--linked]
+ 
+ setup converts Llama 4 Maverick, or with the keys of a class any of its models, makes the keys, commits, and makes and checks the commit proofs. It prints the four digests. The same call goes on behind the last step that ended.
+@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT))
+ from batches import Shape
+ from faults import pad
+ from functions.exact import card
+-from functions.ints.known import read_config, unpinned
++from functions.ints.known import normalized, read_config, unpinned
+ from own import begun, fence, marked, set_aside, private as closed, sheltered
+ from plan.master import follows
+ from record import APART, chunked, folder_sum
+@@ -667,6 +667,7 @@ def setup():
+         inner=inner,
+         config=config,
+     )
++    steps.given_gains(normalized(inner))  # ahead of any step
+     toy or (public / "ids.json").exists() and not later or ahead(inner)
+     built("verifier", "road")
+     later and link_later()
+@@ -741,6 +742,7 @@ if __name__ == "__main__":
+     commands.choices["setup"].add_argument("--seating", choices=rooms.SEATS)
+     commands.choices["setup"].add_argument("--share")
+     commands.choices["setup"].add_argument("--pinned", type=absolute)
++    commands.choices["setup"].add_argument("--gains", type=absolute)
+     for flag in "--ahead", "--bare", "--ids", "--cards", "--published", "--same-copy", "--total", "--unkept", "--drawn":
+         commands.choices["setup"].add_argument(flag, action="store_true")
+     keeps.words(commands.choices["setup"])
+diff --git a/run/setup.py b/run/setup.py
+index b46052cb..fdaf8d94 100644
+--- a/run/setup.py
++++ b/run/setup.py
+@@ -3,7 +3,7 @@
+ """Converts a checkpoint, commits to it and to a safeguard under fresh secret PRF keys, and makes and checks the commit proofs.
+ 
+     python3 run/setup.py CHECKPOINT PK SITE [--safeguards DIR] [--converted DIR] [--samples FILE] [--member FILE] [--served DIR] [--beside SITE [--same-copy]] [--judge SITE]
+-        [--share BATCHES|alone] [--mark DIR] [--log FILE] [--turn COMMAND] [--ahead | --bare] [--cards] [--published] [--unkept] [--drawn] [--pinned FILE]
++        [--share BATCHES|alone] [--mark DIR] [--log FILE] [--turn COMMAND] [--ahead | --bare] [--cards] [--published] [--unkept] [--drawn] [--pinned FILE] [--gains FILE]
+ 
+ CHECKPOINT is a model as released, and PK the provider's own prover and commit keys (run/kit.py), which give the spec (run/README.md). Fastest needs --converted.
+ SITE/public is for all, SITE/text for clients, each sheet in SITE/hands for one of them, and SITE/private for nobody.
+@@ -23,6 +23,7 @@ Each client gets the bits on its own requests, with the judge's. So clients can
+ PK must be begun here, taken by own.py after a move, or listed in run/plans.sums, and then PK/1 is left out.
+ --drawn takes a made-up checkpoint (run/drawn.py, made_up.py), and no other. There is no model to compare it with, vLLM doesn't serve it, and its folder converted stands for --converted.
+ --pinned names a list in sha256sum's form, as NemoFlash pins a release (configs/ultra-checkpoint.sha256). Each call reads all files that it names, ahead of any step, and stops unless each lies in CHECKPOINT with that SHA-256.
++--gains names a reviewed file of the gains of latent experts in hybrid bf16 (functions/hybrid/gains.py), which the conversion takes in place of its own choice. It still refuses a pair that loses a bit, or under which sums could reach the clamp, and config.json must then give none.
+ --cards proves a toy on GPUs. --unkept takes a PK that Lean hasn't kept, whose proofs aren't shown sound.
+ --published commits to public weights under a PRF key that all know, so anyone can make the commitment again. It then hides them no more. The safeguard keeps a secret key.
+ If run/lean.py has kept PK and run/lean.sums lists it, the last step lays small files for clients' checks by Lean (run/lean.py offer, in which emit writes them: a key takes 20 to 60 minutes and up to 100 GB, in hidden 90 to 150 minutes and 120 to 200 GB). So it lays the verifier's listed programs, which clients need; these also come from this tree, or from a folder lean beside PK. If these are lacking, it calls offer --keep ahead of its check as a client (if PK isn't kept yet, 10 to 130 minutes more, and up to 110 GB a key), and ends without them, but with --unkept.
+@@ -61,6 +62,7 @@ from functions.ends import revealed
+ from functions.exact import card
+ from functions.exact.takes import ROOMY, SIZES as BOUNDS
+ from functions.ends.rules import START
++from functions.hybrid import gains
+ from functions.ints import shapes
+ from functions.ints.cells import in_cells, with_cells
+ from functions.ints.known import read_config, unpinned
+@@ -301,6 +303,18 @@ def fixes_of(key="fixes"):
+     return read_model(record, toy).get(key, {})
+ 
+ 
++def given_gains(c):
++    """The pairs of --gains for each layer, if it is given."""
++    if not (path := getattr(o, "gains", None)):
++        return None
++    if function != "hybrid" or c.get("gain_bits_by_layer") is not None:
++        sys.exit("--gains goes with keys of Mamba2 or latent experts in bf16, and with a config.json that gives no gains of its own.")
++    try:
++        return gains.read(path, c.get("hybrid_override_pattern"))
++    except gains.Unfit as why:
++        sys.exit(f"--gains {path} doesn't fit: {why}.")
++
++
+ def unconverted(out):
+     """The prover reads the checkpoint's own files."""
+     own = "hybrid" if function == "hybrid" else "exact"
+@@ -311,6 +325,8 @@ def unconverted(out):
+     fixed = fixes_of()
+     cold = {"cold": True} if "rotary" in fixed and not fixed.get("query_factor") else {}
+     filler = exact.filler(frame | cold | {"fixes": fixed, "begins": chat.own_start}, o.checkpoint, out)
++    if (given := given_gains(filler.model.config)) is not None:
++        filler.model.config["gain_bits_by_layer"] = given  # lowered() takes each as given (functions/hybrid/experts_frame.py)
+     if filler.about["positions"] < frame["positions"] - (frame["positions"] == 8192):  # rooms.most books a row less
+         sys.exit(f"The model's attention changes past {filler.about['positions']} positions, and the keys serve more.")
+     read, moved = filler.read, chat.moved
+@@ -1269,7 +1285,7 @@ if __name__ == "__main__":
+     parser, absolute, places = argparse.ArgumentParser(usage=__doc__), lambda path: Path(path).resolve(), []
+     for name in "checkpoint", "plan", "site":
+         parser.add_argument(name, type=lambda path, look=str if name == "checkpoint" else sheltered: places.append(path) or absolute(look(path)))
+-    for name in ("--guard", "--converted", "--samples", "--member", "--served", "--beside", "--judge", "--log", "--pinned"):
++    for name in ("--guard", "--converted", "--samples", "--member", "--served", "--beside", "--judge", "--log", "--pinned", "--gains"):
+         parser.add_argument(name, type=absolute)
+     parser.add_argument("--turn", type=shlex.split, default=[])
+     parser.add_argument("--mark", type=lambda path: sheltered(path).resolve())
+@@ -1300,6 +1316,7 @@ if __name__ == "__main__":
+         sys.exit("A toy's keys hide nothing, so they go only with a checkpoint of run/toy.py or drawn.py.")
+     invented(o, config)
+     function = "hybrid" if "kinds" in header(setup)["config"] else header(setup)["name"].split("/")[0]
++    given_gains(inner)  # ahead of any step
+     of_class = function == "menu" and read_model(o.plan / "record/record.json", toy)["frame"]
+     kind = "twelve" if of_class else function.replace("ints", "ten")
+     of_class or toy or o.drawn or o.converted and kind != "hybrid" or o.beside or member.admitted(
+diff --git a/tests/README.md b/tests/README.md
+index 939e08da..8d186bf6 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -37,6 +37,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | members.py | Texts fit classes or are told why not; sources give the listed texts, or are refused by name. |
+ | ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused. setup.py --pinned names files missing from a SHA-256 list or other than it. On safetensors heads alone, Ultra's dtypes and its layers that predict further tokens pass bf16's checks, a router in F32 doesn't, and the frame names its 108 blocks (NEMOFLASH.md). |
+ | ultra_card.py | Rooms of planner and setup by NEMOFLASH_CARD_BYTES: upstream's when it is unset or an H100's, and larger by what a larger card holds more. A fit's card without nvidia-smi, or an H200 that it reads by name. Setup's disk for kept trees past codes of 2^34 (NEMOFLASH.md). |
++| ultra_gains.py | A reviewed file of gains gives a pair for each layer of the frame with a MoE block; other forms, lengths and ranges are refused (setup.py --gains, NEMOFLASH.md). |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/quick.sh b/tests/quick.sh
+index 2a6ec2cb..fe963e11 100755
+--- a/tests/quick.sh
++++ b/tests/quick.sh
+@@ -39,7 +39,7 @@ sh tests/tape.sh $D --cards 2 --sides 2 --set '{"tape": "11 6 24 112 16", "posit
+ python3 tests/indexed.py $D | says ok
+ for x in 1 2 8; do python3 tests/reading.py $D/$x $x | says ok; done
+ python3 tests/cells.py; python3 tests/cells.py bent; python3 tests/cells.py wider; python3 tests/formats.py; python3 tests/schema.py; python3 tests/budgets.py
+-python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok; python3 tests/ultra_config.py | says ok; python3 tests/ultra_card.py | says ok
++python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok; python3 tests/ultra_config.py | says ok; python3 tests/ultra_card.py | says ok; python3 tests/ultra_gains.py | says ok
+ python3 tests/each_field.py | says ok
+ python3 tests/harm.py $D | says ok
+ python3 tests/served.py | says ok; python3 tests/labels.py | says ok
+diff --git a/tests/ultra_gains.py b/tests/ultra_gains.py
+new file mode 100644
+index 00000000..9151017a
+--- /dev/null
++++ b/tests/ultra_gains.py
+@@ -0,0 +1,59 @@
++# Copyright 2026 NemoFlash authors
++# SPDX-License-Identifier: Apache-2.0
++"""A reviewed file of gains (functions/hybrid/gains.py, NEMOFLASH.md) gives the config's gain_bits_by_layer: a pair for each layer of the frame
++that has a MoE block, in order, and None for the others. Files of the wrong form, length or range are refused."""
++
++import json
++import sys
++import tempfile
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(ROOT))
++from functions.hybrid import gains
++from functions.hybrid.format import layers_of
++from statement import source
++
++
++def given(told, pattern):
++    with tempfile.TemporaryDirectory() as folder:
++        Path(folder, "gains.json").write_text(told if isinstance(told, str) else json.dumps(told))
++        return gains.read(Path(folder, "gains.json"), pattern)
++
++
++def refused(told, pattern):
++    try:
++        given(told, pattern)
++    except gains.Unfit as why:
++        return str(why)
++
++
++for name, layers, moe in ("nemotron", 48, 40), ("nemotron-ultra", 60, 48):
++    pattern = source.words((ROOT / "examples" / f"{name}.model").read_text(), "nemotron_h")["hybrid_override_pattern"]
++    assert gains.LAYERS.findall(pattern) == layers_of(pattern) and len(layers_of(pattern)) == layers and pattern.count("E") == moe, name
++    pairs = [[k % 49 - 24, 24 - k % 49] for k in range(moe)]
++    good = {"gain_bits_by_layer": pairs, "reasons": ["the converter's own"] * (moe - 1) + ["E2: two powers lower, for headroom"]}
++    out = given(good, pattern)
++    assert len(out) == layers and [x for x in out if x is not None] == pairs, name
++    assert [x is not None for x in out] == ["E" in x for x in layers_of(pattern)], name
++    for odd in (
++        good | {"gain_bits_by_layer": pairs[:-1]},
++        good | {"reasons": good["reasons"][1:]},
++        good | {"gain_bits_by_layer": pairs + [[0, 0]], "reasons": good["reasons"] + ["more"]},
++        good | {"gain_bits_by_layer": [[1.0, 0]] + pairs[1:]},
++        good | {"gain_bits_by_layer": [[True, 0]] + pairs[1:]},
++        good | {"gain_bits_by_layer": [["1", 0]] + pairs[1:]},
++        good | {"gain_bits_by_layer": [[1]] + pairs[1:]},
++        good | {"gain_bits_by_layer": [[1, 2, 3]] + pairs[1:]},
++        good | {"gain_bits_by_layer": [[25, 0]] + pairs[1:]},
++        good | {"gain_bits_by_layer": pairs[:-1] + [[0, -25]]},
++        good | {"reasons": [""] + good["reasons"][1:]},
++        good | {"reasons": [None] + good["reasons"][1:]},
++        good | {"p": 1},
++        {"gain_bits_by_layer": pairs},
++        pairs,
++        json.dumps(good)[:-1],
++    ):
++        assert refused(odd, pattern), (name, odd if isinstance(odd, str) else [*odd])
++    assert refused(good, pattern.replace("E", "M", 1)) and refused(good, None) and refused(good, pattern + "-")
++print("ok")

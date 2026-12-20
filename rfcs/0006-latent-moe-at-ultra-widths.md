@@ -207,6 +207,7 @@ Written, not run. Series 5 is `[rfc0006 1/4]` to `[rfc0006 4/4]` in `fork/patche
 - 1/4: `Experts.ok`'s shared bound to `2 ^ 14`, with two `decide +kernel` examples at Ultra's sizes. `total.size`'s closing goal keeps its shape (2^267 + 2^228 ≤ 2^272). Not built.
 - 2/4, 3/4: Python's shared bound to 16384; B5 by Plan A, 2^19 rows a card (`takes.py` pool·max ≤ 2^22, the cards line ≤ 2^19). The spike read the planner and kernels and found no fixed-size structure behind 2^18; Plan A stays provisional until RFC 0007's planner dry run and test 4.
 - 4/4: `ULTRA_WIDE` beside `WIDE`. It keeps `WIDE`'s gated half, which in 64 layers gives about 2.40e12 weights against `51*LAYER` = 1.33e12 [ours, arithmetic; `functions/exact/takes.py:45`]; RFC 0010 shrinks it.
+- The soundness review also found prover thresholds exactly at 2^19: `prover/gram.cu:19`, `product.cu:30`, `sumcheck.cu:773`, `foldrows.cu:17` and `varying.cu:55` [up]. Each chooses a path, and none refuses. They are added to the spike note. Rows past 2^18 a card are untested ground until a toy steps past them.
 - `tests/lean_sums.sh` fails from series 4 on, by design: `run/lean.sums` is a listed-key file and names upstream's Lean sum. `NEMOFLASH.md` lists this as an open item.
 - Found while implementing: the 2^267 step is at `MixExpertsTotal.lean:111` (fixed above); upstream's edge row in `tests/takes.py` (1024×2176 refused) is taken under 2^22 and moves to 1024×4096 / 1024×4224.
 

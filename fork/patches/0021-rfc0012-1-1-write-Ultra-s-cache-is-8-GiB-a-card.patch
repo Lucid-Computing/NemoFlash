@@ -38,7 +38,7 @@ NemoFlash-RFC: 0012
  create mode 100644 tests/ultra_writer.py
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index baf4a8d5..ac9e3cb5 100644
+index 55403fb7..679f26ea 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -19,6 +19,7 @@ Rules (NemoFlash RFC 0002 §3):

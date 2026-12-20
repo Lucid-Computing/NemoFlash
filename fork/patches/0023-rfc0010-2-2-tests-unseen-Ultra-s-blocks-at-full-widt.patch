@@ -40,7 +40,7 @@ NemoFlash-RFC: 0010
  create mode 100644 tests/unseen/ultra.par
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index ac9e3cb5..a7e3779a 100644
+index 679f26ea..e6016f2f 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -20,6 +20,7 @@ Rules (NemoFlash RFC 0002 §3):

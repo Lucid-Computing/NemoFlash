@@ -233,12 +233,20 @@ All [est], from upstream's own sizing in `scan.cu`.
 Written, not run. Series 4 is `[rfc0005 1/3]` to `[rfc0005 3/3]` in `fork/patches/`; `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The spike's findings are in [docs/research/05-mamba-spike.md](../docs/research/05-mamba-spike.md).
 - 1/3: `Scan.ok` becomes `heads ≤ 256 ∧ members < 256`, and the ten proofs that read its strict conjunct are edited. No Lean build or `check.sh` has run, so no proof is known to close; the patch notes where each is at risk. No `sorry`, no new axiom, no weakened statement.
 - 2/3: `addStates` runs in passes of 16 members, summed mod q, up to 32 a group (option c), with the cards line at `S.heads ≤ 32 * S.groups`. Not compiled, not run on a GPU; past 16 a group is "not run".
-- 3/3: the Python bounds, and both-sides rows in `tests/takes.py`.
+- 3/3: the Python bounds, and both-sides rows in `tests/takes.py`. It also lets `scan_steps.cu` take 256 heads. That kernel refused them (`REQUIRE heads < 256`) and would have launched 288 threads against `__launch_bounds__(256)` [up: `functions/hybrid/scan_steps.cu:30,106,116`]. At 256 heads the seats are exactly 2 × heads, so one block of 256 threads suffices. `tests/scan_calls.py` takes `GROUPS`, so that `OWN=32 GROUPS=8,8` writes Ultra's shape.
+- An independent soundness review (read-only, 2026-12-20) found the `scan_steps` refusal above and nothing else that blocks. Its findings:
+  - soundness, binding and hiding are unchanged;
+  - the Lean edits plausibly close, with the projections matching the new conjunct order;
+  - the two-pass `addStates` is exact and race-free;
+  - Python is equal to or stricter than Lean everywhere;
+  - no file clients trust is touched.
+  - It also notes that `MixScanTop.wide`'s third conjunct weakens from `<` to `≤`. That lemma is internal, and §1 states the change; every reader needs only `≤`.
 - Found while implementing:
   - The strict bound is at `functions/hybrid/scan.py:43`, not :42 (fixed above).
   - `statement/members.py:112-113` also refuses more than 16 members a group, for every scheme. 3/3 lifts it for bf16 only.
   - Seven more Lean readers of the strict conjunct than §2 lists: `MixScanFill:98`, `MixLine:71`, `SaysHoused:41`, `MemberBf16Forms:69`, `MemberBf16Lay:172`, `MemberBf16Seen:91`, `MemberBf16Bounds:104`.
   - The launch site is `scan_folds.cu:143`, not `scan.cu`.
+  - §4's audit searched for `own`, not `heads`, and so missed `scan_steps.cu` (above).
 
 ## References
 

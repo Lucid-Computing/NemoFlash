@@ -3,6 +3,9 @@ From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:38:23 +0000
 Subject: [PATCH 11/23] [rfc0005 3/3] hybrid: Mamba2 to 256 heads and 32 a
  group in bf16
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
 Why: with Scan.ok at heads <= 256 (commit 1/3) and addStates at up to
 32 members (2/3), the Python checks were the last to refuse Nemotron 3
@@ -23,34 +26,46 @@ taken; 288 in 16 refused for heads (18 a group is fine); 256 in 4
 refused for groups (64 a group). The row that refused 24 heads in one
 group refuses 24 in 5 instead (not a multiple of 2 x 5), as 24 a group
 is now taken.
+scan_steps.cu refused 256 heads too (REQUIRE heads < 256, :106), and
+for a reason: findSteps is __launch_bounds__(256) (:30) and was
+launched with heads / 32 * 32 + 32 threads (:116), 288 at 256 heads.
+The spare threads only pad seats past 2 x heads, and at 256 heads the
+seats are roundUp(512, 128) = 512 = 2 x heads, so a block of 256, one
+thread a head, does it all; the REQUIRE says so. Under 256 heads the
+launch is upstream's. Found in review; RFC 0005 §4 searched for
+members, not heads. tests/scan_calls.py takes GROUPS, so OWN=32
+GROUPS=8,8 writes Ultra's 256 heads.
 No model upstream takes changes its logits, score or verdict, so
 functions/versions.py stays. The ULTRA_WIDE shape of functions/hybrid/
 rules.py waits for RFC 0006's series, which lifts the experts' bounds.
 Written, not run.
 Touches: functions/hybrid/takes.py, functions/hybrid/scan.py,
-statement/members.py, spec/TAKEN.md, tests/takes.py
+functions/hybrid/scan_steps.cu, statement/members.py, spec/TAKEN.md,
+tests/takes.py, tests/scan_calls.py
 Tests: tests/takes.py (mixed: 256 heads in 8 groups taken; 288 in 16
 refused by "heads"; 256 in 4 refused by "groups"; 24 in 5 refused by
-"groups")
+"groups"); tests/scan_calls.py with OWN=32 GROUPS=8,8 (needs a GPU)
 NemoFlash-RFC: 0005
 ---
- NEMOFLASH.md              | 1 +
- functions/hybrid/scan.py  | 2 +-
- functions/hybrid/takes.py | 4 ++--
- spec/TAKEN.md             | 2 +-
- statement/members.py      | 3 ++-
- tests/takes.py            | 4 +++-
- 6 files changed, 10 insertions(+), 6 deletions(-)
+ NEMOFLASH.md                   | 1 +
+ functions/hybrid/scan.py       | 2 +-
+ functions/hybrid/scan_steps.cu | 6 ++++--
+ functions/hybrid/takes.py      | 4 ++--
+ spec/TAKEN.md                  | 2 +-
+ statement/members.py           | 3 ++-
+ tests/scan_calls.py            | 4 +++-
+ tests/takes.py                 | 4 +++-
+ 8 files changed, 17 insertions(+), 9 deletions(-)
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index 30549ede..0d459dd4 100644
+index 30549ede..5517c346 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -15,6 +15,7 @@ Rules (NemoFlash RFC 0002 §3):
  | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
  | 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
  | 3 | 0007 | `[rfc0007 1/1]` | `functions/hybrid/takes.py`, `spec/TAKEN.md`, `tests/takes.py` | a pair in `tests/takes.py` (64 taken, 65 refused) | written, not run |
-+| 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` in `tests/scan_calls.py` | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
++| 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/scan_steps.cu`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` and `GROUPS` in `tests/scan_calls.py` (`OWN=32 GROUPS=8,8` is Ultra's 256 heads) | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
  
  ## Open items
  
@@ -67,6 +82,30 @@ index 53ac7622..f8d6043e 100644
          )
          self.group, *self.members = self.heads = axes(
              group=c["groups"], fellow=c["scan_heads"] // c["groups"] // 2, twin=2
+diff --git a/functions/hybrid/scan_steps.cu b/functions/hybrid/scan_steps.cu
+index ed65906a..83330e5f 100644
+--- a/functions/hybrid/scan_steps.cu
++++ b/functions/hybrid/scan_steps.cu
+@@ -103,7 +103,9 @@ CALL(scan_steps) {
+   const i64 n = (i64)s.tokens() * s.heads, items = n / 32;
+   job.far = scan["far"].num();
+   job.seats = roundUp(2 * s.heads, 128), job.ageBits = bitLength(s.positions), job.marks = std::max(s.positions / 32, 32);
+-  REQUIRE(s.heads % 4 == 0 && s.heads < 256 && job.sums.n == n && job.margins.n == (i64)s.tokens() * job.seats);
++  // Up to 256 heads (NEMOFLASH.md, series 4): at 256 a block is 256 threads, one a head, as __launch_bounds__ asks, and seats
++  // are 2 heads, so no thread is left to pad them. Under 256 the block is as upstream's.
++  REQUIRE(s.heads % 4 == 0 && s.heads <= 256 && (s.heads < 256 || job.seats == 2 * s.heads) && job.sums.n == n && job.margins.n == (i64)s.tokens() * job.seats);
+   if (b.has("layout")) job.layout = c.at<u32>(b["layout"]);
+   job.lists = {c, b}, job.high = c.at<u32>(b["high"]), job.low = c.at<u32>(b["low"]), job.places = c.scratch<u32>(n), job.states = c.scratch<State>(n);
+   auto read = [](const Curve &x) { return x.count - 1 + x.places + x.width; };
+@@ -113,7 +115,7 @@ CALL(scan_steps) {
+   job.markTable = {c, b["marks"], items * WINDOWS * job.marks, 2};
+   return [=, &c, copy = c.constant(&job, 1)] {
+     job.margins.clear(c);
+-    findSteps<<<s.tokens(), s.heads / 32 * 32 + 32, 0, c.stream>>>(copy);
++    findSteps<<<s.tokens(), std::min(s.heads / 32 * 32 + 32, 256), 0, c.stream>>>(copy);
+     walkBuckets<<<dim3(ceilDiv(s.heads, 32), s.slots), 32, 0, c.stream>>>(s, job.states, job.layout);
+     laySteps<<<items / 4, 128, 0, c.stream>>>(job);
+   };
 diff --git a/functions/hybrid/takes.py b/functions/hybrid/takes.py
 index 1e626bf4..7414c384 100644
 --- a/functions/hybrid/takes.py
@@ -117,6 +156,28 @@ index 8364f948..9143b3b3 100644
      for x in nodes(own, "MoE", "TiledMLP"):
          yield get(x, "top_k") <= get(x, "experts"), "top_k is at most experts"
      for x in nodes(own, "TiledMLP"):
+diff --git a/tests/scan_calls.py b/tests/scan_calls.py
+index 6e26b1fc..e1feb176 100644
+--- a/tests/scan_calls.py
++++ b/tests/scan_calls.py
+@@ -8,7 +8,8 @@
+ 
+ Kinds may follow DIR. With LONG set, a slot has so many positions, and 1,120 at least. With OWN set, alike for write
+ and check, a group has so many heads, an even number up to 32; past 16 scan_states takes two passes (NEMOFLASH.md,
+-series 4).
++series 4). With GROUPS set, as two numbers such as 8,8, the two layers have so many groups: OWN=32 GROUPS=8,8 is
++Nemotron 3 Ultra's 256 heads, which scan_steps takes in one block of 256 threads.
+ """
+ 
+ import json
+@@ -35,6 +36,7 @@ slots, positions, own, G, D = (
+     else (1, longest + 96, 2, (1, 2), (72, 128)) if "LONG" in os.environ else (2, 160, 4, (2, 3), (72, 128))
+ )
+ own = int(os.environ.get("OWN", own))
++G = tuple(int(x) for x in os.environ["GROUPS"].split(",")) if "GROUPS" in os.environ else G
+ tokens, X, BC = slots * positions, [64 * own * g for g in G], [256 * G[1]] * 2
+ config = f.config() | {
+     "cards": 1,
 diff --git a/tests/takes.py b/tests/takes.py
 index 8549fe9d..7935921c 100644
 --- a/tests/takes.py

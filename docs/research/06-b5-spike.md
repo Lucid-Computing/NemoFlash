@@ -56,6 +56,18 @@ The RFC's plan named `plan/`, `functions/hybrid/`, `functions/exact/`, `prover/`
 | `Live`, `Runs` | `u32` row and column indices of a card's weight buffer [up: `prover/padding.h:9-26`] | Rows × columns of one buffer | 6.7 × 10^8 < 2^32 at Ultra [est: arithmetic] |
 | `LongRows` | Lays a card's weights in long rows; `raise ValueError(f"{t} doesn't fit rows of {longest}")` when no row count divides a large tensor [up: `plan/commitments.py:114-118`] | The size of a tensor, not its rows | With `ENGINE`'s `weight_running = 5 << 28` [up: `functions/hybrid/rules.py:41`], `across` and `limbs = 4` [up: `functions/exact/rules.py:119`], a run is 5 × 2^25 a card and `longest = run // limbs` = 5 × 2^23 [up: `plan/commitments.py:106,109`]. Ultra's 671,088,640 entries a card are 16 such rows of 512-place multiples, so the tensor fits [est: our reading of `:114-118`; not planned] |
 
+**Added after the soundness review: thresholds at 2^19**, the new per-card size, which the search above did not look for. Each one we opened chooses a path or a chunk size, and a no takes another branch; none refuses [est: our reading]:
+
+| Candidate | What it is | Verdict |
+|---|---|---|
+| `MOST_ADDED = 1 << 19` [up: `prover/gram.cu:19`] | "rows of L that go through totals" | A path choice |
+| `SMALL = 1 << 19` [up: `prover/product.cu:30`] | The prover's own, not `plan/advice.py`'s: "so few entries are left to the general rounds"; read at `:1417`, which also caps a product at 2^34 entries | A path choice; a card's routed table is at most 2^19 × 2^11 = 2^30 under the Lean bound [est: arithmetic] |
+| `> 1 << 19` [up: `prover/sumcheck.cu:773`] | A size test that returns false | Another branch |
+| `CHUNK = 1 << 19` [up: `prover/foldrows.cu:17`] | A chunk size | Not a limit |
+| `outputs < (c.toy() ? 4 : 1 << 19)` [up: `prover/varying.cu:55`] | Below 2^19 outputs this path is not taken | Another branch |
+
+Since several paths switch exactly at 2^19, a run past 2^18 rows a card is untested ground: RFC 0014 should step a toy past it (open with RFC 0006 test 4).
+
 **Nothing at 2^18 rows, or 2^21 entries, reads the routed expert tables** in the code read [est: our reading]. The checks look like the tested envelope rather than a protocol limit. The dense route's own edge, 256 experts beside hidden 8192 (exactly 2^18), sits in upstream's tests [up: `tests/takes.py:207`], and the hybrid edge 1024 × 2048 = 2^21 [up: `tests/takes.py:226`]. Neither is a run at that size: `spec/TAKEN.md:46` lists "Mamba2, latent experts and both at 1K" in bf16 under test keys, and `WIDE` has 512 × 2688 ≈ 2^20.4 [up: `functions/hybrid/rules.py:23-38`].
 
 **What the reading does not cover.** Upstream's planner was not run, so its first refusal at Ultra's sizes is unknown. RFC 0006's day 3–4 dry run was not done: this session may not run upstream code. RFC 0007's planner dry run (#24) is where a hidden limit would show. The prover's own memory plan for 2.68 GB of expert weights a card a layer is [RFC 0009](../../rfcs/0009-prover-memory-plan.md)'s.

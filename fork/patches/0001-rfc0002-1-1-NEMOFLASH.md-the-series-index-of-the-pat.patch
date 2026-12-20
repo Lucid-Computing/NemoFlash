@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 08:27:29 +0000
+Subject: [PATCH 1/5] [rfc0002 1/1] NEMOFLASH.md: the series index of the patch
+ queue
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: RFC 0002 §3 rule 5 makes NEMOFLASH.md the one top-level addition
+that lists each series with its RFC, tags, files and tests, so that a
+replay onto a new upstream version knows what it carries.
+Touches: NEMOFLASH.md (new)
+Tests: none (a document)
+NemoFlash-RFC: 0002
+---
+ NEMOFLASH.md | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+ create mode 100644 NEMOFLASH.md
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+new file mode 100644
+index 0000000..88367c5
+--- /dev/null
++++ b/NEMOFLASH.md
+@@ -0,0 +1,15 @@
++# NemoFlash patch queue
++
++This tree is FlashProve 0.20.0 (`c0b901329435f3060a9b98720529ef1d5575ae69`) with NemoFlash's patch queue on top: changes that make it prove NVIDIA Nemotron 3 Ultra 550B-A55B. NemoFlash is not Anthropic's, and nothing here is endorsed by Anthropic. The specification and the RFCs that each series implements are in the NemoFlash repository (`docs/SPEC.md`, `rfcs/`).
++
++Rules (NemoFlash RFC 0002 §3):
++- One series per RFC, contiguous, in landing order. Each commit message begins `[rfcNNNN k/n]` and ends with a `NemoFlash-RFC: NNNN` line.
++- Linear history. A series that has landed is never rewritten; a correction is a new commit.
++- No change to upstream's listed keys or their files (`client/kits.txt`, `run/plans.sums`, `run/lean.sums`, `readable/Sets`).
++- Status words are upstream's: "not run" means no run exists, "only tested" means not proved.
++
++## Series
++
++| Series | RFC | Commits (by tag) | Upstream files touched | Tests added | Status |
++|---|---|---|---|---|---|
++| 1 | 0002 | `[rfc0002 1/1]` | `NEMOFLASH.md` (new) | none | written |

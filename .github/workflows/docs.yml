@@ -22,3 +22,5 @@ jobs:
         run: python3 tools/check_docs.py
       - name: Parameter model reproduces the spec's numbers
         run: python3 tools/nemotron_params.py configs/nemotron-3-ultra.json --check docs/research/ultra-params.expected.json
+      - name: Fork patch queue replays on the upstream pin and passes its lint
+        run: python3 tools/fork.py check

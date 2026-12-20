@@ -1,0 +1,200 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 08:27:29 +0000
+Subject: [PATCH 4/5] [rfc0004 3/3] examples: Nemotron 3 Ultra's source text,
+ its test and notices
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: RFC 0004 §7 gives Ultra's source; statement/source.py writes it
+from the checkpoint as b1, b2, b3 and one layer a block, the same model
+block for block. tests/ultra_config.py builds each example's config
+with source.words, rewrites it in Ultra's list form, and checks that
+known.normalized, read_config and words_of give Super's form back, that
+both forms give one text, and that disagreeing lists are refused. It
+needs no weights, tokenizer or config file: the fork holds none
+(RFC 0002 §7). With NEMOFLASH set, it also reads the pinned config.
+NOTICE and THIRD_PARTY.md name what now depends on Ultra; the licence
+text itself is an open item in NEMOFLASH.md.
+Touches: examples/nemotron-ultra.model, tests/ultra_config.py,
+tests/quick.sh, tests/README.md, NOTICE, THIRD_PARTY.md, NEMOFLASH.md
+Tests: python3 tests/ultra_config.py | says ok (in quick.sh)
+NemoFlash-RFC: 0004
+---
+ NEMOFLASH.md                  |  7 ++++
+ NOTICE                        |  5 +++
+ THIRD_PARTY.md                |  2 +-
+ examples/nemotron-ultra.model | 17 +++++++++
+ tests/README.md               |  1 +
+ tests/quick.sh                |  2 +-
+ tests/ultra_config.py         | 67 +++++++++++++++++++++++++++++++++++
+ 7 files changed, 99 insertions(+), 2 deletions(-)
+ create mode 100644 examples/nemotron-ultra.model
+ create mode 100644 tests/ultra_config.py
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 88367c5..bfd46d9 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -13,3 +13,10 @@ Rules (NemoFlash RFC 0002 §3):
+ | Series | RFC | Commits (by tag) | Upstream files touched | Tests added | Status |
+ |---|---|---|---|---|---|
+ | 1 | 0002 | `[rfc0002 1/1]` | `NEMOFLASH.md` (new) | none | written |
++| 2 | 0004 | `[rfc0004 1/3]` to `[rfc0004 3/3]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
++
++## Open items
++
++- `licenses/OpenMDW-1.1.LICENSE` and its row in `licenses/SOURCES.tsv`: the licence text, taken from its publisher, before any release (RFC 0002 §7).
++- RFC 0004 tests 5 to 8 (safetensors headers, MTP tensors aside, frame names, the pin checked on a download) need fixtures from the checkpoint and are not written yet.
++- `functions/versions.py` is unchanged: by its own rule a number rises when the same weights and request get other logits, score or verdict, and no series here changes those for a model upstream already takes.
+diff --git a/NOTICE b/NOTICE
+index f0e1edc..aad85a7 100644
+--- a/NOTICE
++++ b/NOTICE
+@@ -25,6 +25,11 @@ NVIDIA Nemotron 3 Super
+ Licensed by NVIDIA Corporation under the NVIDIA Nemotron Model License.
+ Licence: licenses/Nemotron.LICENSE
+ 
++NVIDIA Nemotron 3 Ultra
++
++Released by NVIDIA Corporation under the OpenMDW License 1.1 (OpenMDW-1.1). Its sizes, names and configuration fields are in this tree through NemoFlash's patches (NEMOFLASH.md).
++Licence: OpenMDW-1.1. Its text is still to be added as licenses/OpenMDW-1.1.LICENSE, with its source in licenses/SOURCES.tsv (NEMOFLASH.md, open items).
++
+ Gemma 4 31B, by Google DeepMind
+ 
+ Licence: Apache-2.0 (LICENSE)
+diff --git a/THIRD_PARTY.md b/THIRD_PARTY.md
+index 1ba371e..c4105b8 100644
+--- a/THIRD_PARTY.md
++++ b/THIRD_PARTY.md
+@@ -15,7 +15,7 @@ No weight, tokenizer, template or configuration file is here. The user fetches t
+ |-|-|
+ | Llama 4 Maverick (Meta) | sizes, names of tensors, some token numbers and names (also in prover/requests.cpp, statement/guards.py and spec/ENDS.md); widths, shifts and curves that were picked on it; numbers fitted to its weights (over 400,000 in examples/fastest.constants; widths and shifts by layer, and sums over the others, show in fastest's verifier keys, programs and proofs); low bits of numbers computed from it (functions/ints/last_bits.json), a curve fitted on its attention (wider.json, written out in spec/semantics/int_transformer.json), settings searched on its runs (cells.json), bars on lines and curves that its converted files keep (ranges.py, statement/curves.py), shapes and limits on widths that follow from its converted settings (curves.json, slopes.json and frames/; functions/menu/classes/formats.json; plan/usual.py) (examples with *.constants, tests/full, spec/semantics with its tables, reference, functions/ints, exact, hybrid, menu, ends; statement/; spec/TAKEN.md and MODELS.md; functions/planes; functions/far; run/band.py, client/src/road/rule.rs and alarm.json, client/Rule.lean, plan/pinned.py, run/kit.py, text.py and guard.py, tests/; lean/KL, lean/Language; sizes, base of angles and epsilon in lean-spec/Statements/SampleSpecs, its print and proofs; readable/Protocol; the planner's picks, which follow from sizes and fitted numbers, in readable/Sets; sizes, base of angles, a token number, and about 6,000 widths and bounds by layer that follow from the fitted numbers, and a few of these, in readable/Sets and Runs/Consts); the cut, slack and grades of scores, picked on its replies, the number of its word No and its factor on late queries, wherever they stand (statement/, verifier/src/requests.rs, client/src/road, proved/, functions/, reference/, spec/, examples/, tests/); tables and weights fitted on 5,120 of its replies (client/src/road/alarm.json, run/band.py); bars and lengths set on further replies of it and of Nemotron 3 Super (groups.rs, edges.txt and ties.txt there); a window picked on its refusals (functions/far/format.py, readable/Sets and Runs/Consts/Frames); settings of memory and serving read on its runs (run/write.py, long/fit.py); fields and some values of its configuration (statement/source.py; functions/menu/look.py, ints/shapes.py, hybrid and the files drawn.py; tests/drawn.py); commitments to its weights under a published PRF key, and checksums of converted files and keys (plan/written.txt and compiled.txt, client/kits.txt, src/road/labelled.txt, edges.txt and ties.txt there, kit.py, run/convert.py, lean.sums, plans.sums; of files of fitted numbers in examples/fastest.model; with sizes in proved/stored and programs.sums; readable/README.md and readable/RUNS.md, readable/Sets, lean-spec (Statements/Surface, Code, Family*, Proofs/Earlier and Family) and readable/spec); figures (pages, HISTORY.md among them) |
+ | Nemotron 3 Super (NVIDIA) | sizes and names, some token numbers and names; kinds of blocks, curves, floors, widths and the stream's usual sizes (examples with *.constants, spec/semantics with its tables, reference, functions/super, hybrid, menu, statement/, spec/TAKEN.md and MODELS.md, plan/usual.py, writer/, tests/, lean/KL, lean-spec/Statements/SampleSpecs and its print, readable/Protocol and Sets/Hidden*, Runs/, Direct/ and Mixed/ there; the rule's numbers in client/src/road/rule.rs); the precision of each layer (examples/nemotron-public.model); fields and some values of its configuration (statement/source.py, spec/WEIGHTS.md; functions/menu/look.py, super/released.py, hybrid, whose bars were set by hand with it and Maverick in view, and the files drawn.py); one checksum (run/convert.py), and the digests of hidden and hidden-bf16 (examples/*.model, client/kits.txt, src/road/labelled.txt, plan/pinned.py, written.txt, compiled.txt, run/lean.sums; proved/stored and programs.sums; readable/RUNS.md and readable/Sets, lean-spec/Statements (Surface, Code, Family*), Proofs/Earlier and Family there and readable/spec); figures |
+-| Nemotron 3 Ultra (NVIDIA; OpenMDW-1.1) | 17 constants of functions/super/format.h and of its twins in lean/KL and readable/Protocol, with proofs in readable/Direct, Mixed and Runs (also in spec/semantics/int_hybrid.md and .json, and in part in spec/TAKEN.md, statement/schemes.py, examples/nemotron-like*.constants and tests/full) may depend on it, and so may the bucket of 8 octaves in lean/KL, readable/Protocol, functions/hybrid, reference/bf16_mixed.py, spec/MIXED.md and semantics/bf16_mixed.md |
++| Nemotron 3 Ultra (NVIDIA; OpenMDW-1.1) | 17 constants of functions/super/format.h and of its twins in lean/KL and readable/Protocol, with proofs in readable/Direct, Mixed and Runs (also in spec/semantics/int_hybrid.md and .json, and in part in spec/TAKEN.md, statement/schemes.py, examples/nemotron-like*.constants and tests/full) may depend on it, and so may the bucket of 8 octaves in lean/KL, readable/Protocol, functions/hybrid, reference/bf16_mixed.py, spec/MIXED.md and semantics/bf16_mixed.md; through NemoFlash's patches (NEMOFLASH.md), its sizes, kinds of blocks, the words of its configuration (functions/ints/known.py) and its source text (examples/nemotron-ultra.model, tests/ultra_config.py) |
+ | Gemma 4 31B (Google) | sizes, names and two token numbers; widths and curves (functions/gained, examples/general.constants, tests/full, narrow and unseen, statement/catalog.txt and schemes.py, spec/TAKEN.md, MODELS.md and semantics/int_general.*, reference, lean/KL, lean-spec, readable/Protocol and Sets/Hidden*, Direct/ and Runs/ there) |
+ | Phi-2, Phi-3.5 mini and MoE, Phi-4; Mistral 7B, Mistral Nemo; Falcon 3; Granite 3.1 and 3.3; Salamandra; SOLAR; OLMoE (functions/ints/FUNCTION.md, guide/your-model.md) | names, figures, and rules and constants of families.py and worst.py fitted on ten of the thirteen; two bars on strays (statement/FIXES.md, spec/semantics/int_transformer.md) were picked on Phi-4 and Maverick, and widened for Granite 3.1 1B |
+ | Llama 4 Scout (Meta) | figures (guide/your-model.md), and as the other model in tests of the score (guide/scores.md, run/RATES.md) |
+diff --git a/examples/nemotron-ultra.model b/examples/nemotron-ultra.model
+new file mode 100644
+index 0000000..075b82a
+--- /dev/null
++++ b/examples/nemotron-ultra.model
+@@ -0,0 +1,17 @@
++# Parts are from Alessandro Chiesa, Giacomo Fenzi and Guy Weissenberg (CREDITS.md). Written for NemoFlash (NEMOFLASH.md, series 2).
++# Nemotron 3 Ultra (NVIDIA, 550B-A55B), as a source. A layer is one block. NVIDIA releases it under OpenMDW-1.1.
++# Left out: the least step of 0.001, which isn't proved, the layers that predict further tokens, and the 1e-20 in the router's divisor.
++model Ultra {
++  vocab = 131072
++  d_model = 8192
++  context = 262144
++  start_token = 10
++  norm = RMSNorm(eps = 1e-5)
++
++  m = Mamba2(heads = 256, head_dim = 64, state = 128, conv = 4, groups = 8)
++  a = Attention(heads = 64, kv_heads = 2, head_dim = 128, pos = none)
++  e = MoE(experts = 512, top_k = 22, router = sigmoid, selection_bias, normalize = chosen, gain = 5, latent = 2048,
++          expert = MLP(hidden = 5120, act = relu2), shared = MLP(hidden = 10240, act = relu2))
++
++  layers = 4 * [3 * [m, e], m, a, e, 2 * [m, e], m, a, e, 3 * [m, e], m, a, e] + 4 * [m, e]
++}
+diff --git a/tests/README.md b/tests/README.md
+index 46d25f5..26feec1 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -35,6 +35,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | guards.py, spec.py, keys.py | Constraints give their settings; the examples are read, and other texts refused; keys are held to their texts, and the road's lists name the examples. |
+ | each_field.py | Another number or word in a spec is refused, or moves the planner's record. |
+ | members.py | Texts fit classes or are told why not; sources give the listed texts, or are refused by name. |
++| ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused (NEMOFLASH.md). |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/quick.sh b/tests/quick.sh
+index 703125d..4fbdae3 100755
+--- a/tests/quick.sh
++++ b/tests/quick.sh
+@@ -39,7 +39,7 @@ sh tests/tape.sh $D --cards 2 --sides 2 --set '{"tape": "11 6 24 112 16", "posit
+ python3 tests/indexed.py $D | says ok
+ for x in 1 2 8; do python3 tests/reading.py $D/$x $x | says ok; done
+ python3 tests/cells.py; python3 tests/cells.py bent; python3 tests/cells.py wider; python3 tests/formats.py; python3 tests/schema.py; python3 tests/budgets.py
+-python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok
++python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok; python3 tests/ultra_config.py | says ok
+ python3 tests/each_field.py | says ok
+ python3 tests/harm.py $D | says ok
+ python3 tests/served.py | says ok; python3 tests/labels.py | says ok
+diff --git a/tests/ultra_config.py b/tests/ultra_config.py
+new file mode 100644
+index 0000000..ccab974
+--- /dev/null
++++ b/tests/ultra_config.py
+@@ -0,0 +1,67 @@
++# Copyright 2026 NemoFlash authors
++# SPDX-License-Identifier: Apache-2.0
++"""Nemotron 3 Ultra lists its blocks as words (layers_block_type), with no hybrid_override_pattern or num_hidden_layers. Read in that form, a config gives what Super's form gives, and a list that disagrees or names an unknown kind is refused (NEMOFLASH.md, series 2).
++
++With NEMOFLASH set to a NemoFlash tree, also its pinned config.json of Ultra: its fixed words pass, and its text is the example's.
++"""
++
++import json
++import os
++import sys
++import tempfile
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(ROOT))
++from functions.ints.known import Misfit, normalized, read_config, words_of
++from statement import source
++
++WORDS = {"M": "mamba", "E": "moe", "*": "attention", "-": "mlp"}
++
++
++def listed(c):
++    """Ultra's form of a config in Super's."""
++    return {key: x for key, x in c.items() if key not in ("hybrid_override_pattern", "num_hidden_layers")} | {"layers_block_type": [WORDS[x] for x in c["hybrid_override_pattern"]]}
++
++
++def refused(c):
++    try:
++        normalized(c)
++    except Misfit:
++        return True
++    return False
++
++
++def same_model(a, b):
++    return not source.apart(source.model(a), source.model(b))
++
++
++for name, blocks in (("nemotron", 88), ("nemotron-ultra", 108)):
++    text = (ROOT / "examples" / f"{name}.model").read_text()
++    c = source.words(text, "nemotron_h")  # Super's form, as a checkpoint writes it
++    other = listed(c)
++    assert normalized(c) is c, name
++    assert normalized(other) == c and c["num_hidden_layers"] == blocks, name
++    assert source.text(other, 10) == source.text(c, 10) and same_model(source.text(other, 10), text), name
++    with tempfile.TemporaryDirectory() as folder:
++        Path(folder, "config.json").write_text(json.dumps(other))
++        assert read_config(folder) == c and words_of(folder) == c, name
++    renamed = other | {"layers_block_type": [dict(mamba="linear_attention", attention="full_attention").get(x, x) for x in other["layers_block_type"]]}
++    assert normalized(renamed) == c, name
++    assert normalized(other | {"hybrid_override_pattern": c["hybrid_override_pattern"], "num_hidden_layers": blocks}) == c, name
++    assert normalized(other | {"mtp_layers_block_type": ["attention", "moe"]})["mtp_hybrid_override_pattern"] == "*E", name
++    for odd in ({"hybrid_override_pattern": "M" * blocks}, {"num_hidden_layers": blocks - 1}, {"layers_block_type": other["layers_block_type"][:-1] + ["ssm"]}, {"mtp_layers_block_type": ["ssm"]}):
++        assert refused(other | odd), (name, [*odd])
++
++if tree := os.environ.get("NEMOFLASH"):
++    ultra = json.loads(Path(tree, "configs/nemotron-3-ultra.json").read_text())
++    c = normalized(ultra)
++    source.check(c)
++    assert same_model(source.text(c, 10), (ROOT / "examples" / "nemotron-ultra.model").read_text())
++    for key, x in (("use_conv_bias", False), ("n_group", 2), ("time_step_min", 0.0)):
++        try:
++            source.check(c | {key: x})
++            raise AssertionError(f"{key} = {x} passed")
++        except Misfit:
++            pass
++print("ok")

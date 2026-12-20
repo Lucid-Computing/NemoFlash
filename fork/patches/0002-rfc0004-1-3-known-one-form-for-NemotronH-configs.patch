@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 08:27:29 +0000
+Subject: [PATCH 2/5] [rfc0004 1/3] known: one form for NemotronH configs
+
+Why: Nemotron 3 Ultra's config.json lists its 108 blocks as words in
+layers_block_type and has no hybrid_override_pattern or
+num_hidden_layers. statement/source.py check() refuses the word, and
+several readers raise KeyError (RFC 0004, Motivation). normalized()
+turns the list form into Super's form, and refuses a list with an
+unknown word or one that disagrees with a pattern or a layer count
+also given. words_of() now returns the normalised words, which fixes
+statement/source.py, functions/menu/look.py, run/convert.py and
+functions/super/released.py. read_config() is for the readers that
+open config.json themselves (next commit).
+A config in Super's form is returned unchanged, so no accepted model's
+logits, score or verdict change, and functions/versions.py stays.
+Touches: functions/ints/known.py
+Tests: tests/ultra_config.py (commit 3/3)
+NemoFlash-RFC: 0004
+---
+ functions/ints/known.py | 25 ++++++++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/functions/ints/known.py b/functions/ints/known.py
+index 397c27e..f81f499 100644
+--- a/functions/ints/known.py
++++ b/functions/ints/known.py
+@@ -101,12 +101,35 @@ PARTS = re.compile(
+ )
+ NAMES = {r"^language_model\.(?=model|lm_head)": "", r"^model\.language_model\.": "model."}
+ ASIDE = re.compile(r"(model\.)?(vision_tower|vision_model|multi_modal_projector|mtp)\..*|.*rotary_emb\.inv_freq")
++BLOCKS = {"mamba": "M", "linear_attention": "M", "attention": "*", "full_attention": "*", "moe": "E", "mlp": "-"}  # NemotronH's words for blocks, as configs and transformers' MIXER_TYPES write them
+ 
+ 
+ class Misfit(ValueError):
+     pass
+ 
+ 
++def normalized(c):
++    """One NemotronH form: the pattern string and the layer count, as Super's config writes them. Nemotron 3 Ultra lists its blocks as words instead."""
++    if c.get("model_type") != "nemotron_h" or "layers_block_type" not in c:
++        return c
++    words = c["layers_block_type"]
++    if odd := [w for w in words + c.get("mtp_layers_block_type", []) if w not in BLOCKS]:
++        raise Misfit(f"layers_block_type has a block of no known kind: {odd[0]}")
++    pattern = "".join(BLOCKS[w] for w in words)
++    if c.get("hybrid_override_pattern", pattern) != pattern or c.get("num_hidden_layers", len(words)) != len(words):
++        raise Misfit("layers_block_type disagrees with hybrid_override_pattern or num_hidden_layers")
++    out = {k: v for k, v in c.items() if k not in ("layers_block_type", "mtp_layers_block_type")}
++    out |= {"hybrid_override_pattern": pattern, "num_hidden_layers": len(words)}
++    if mtp := c.get("mtp_layers_block_type"):
++        out["mtp_hybrid_override_pattern"] = "".join(BLOCKS[w] for w in mtp)
++    return out
++
++
++def read_config(checkpoint):
++    """A checkpoint's config.json, in one form for each type."""
++    return normalized(loads(Path(checkpoint, "config.json").read_text()))
++
++
+ def words_of(checkpoint):
+     """Those of the language model, in the library's form."""
+     if not (path := Path(checkpoint, "config.json")).is_file():
+@@ -136,7 +159,7 @@ def words_of(checkpoint):
+         words |= newer
+     if words["model_type"] == "mistral" and words.get("layer_types"):
+         words |= {"model_type": "ministral", "architectures": None}
+-    return words | {"model_type": ALIAS.get(words["model_type"], words["model_type"])}
++    return normalized(words | {"model_type": ALIAS.get(words["model_type"], words["model_type"])})
+ 
+ 
+ def check_code(words, name):

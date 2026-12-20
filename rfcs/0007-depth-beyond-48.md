@@ -139,6 +139,10 @@ Ultra's widths dominate the totals: d_model 2×, experts 3.8× per token. [RFC 0
 
 **Done when** 1–3 pass at M1, and 4 and 5 at M2, with logs.
 
+**Status (2026-12-20).** §1's Python cap is written as series 3 of the queue (`fork/patches/0005`): `functions/hybrid/takes.py:33` to 64, `spec/TAKEN.md:42`, and item 1's pair in `tests/takes.py`. It is not run. Two departures from §1, found in writing it:
+- `ULTRA_WIDE` is not in series 3. Its 256 Mamba heads are refused by `functions/hybrid/scan.py:42` until RFC 0005 lands, so it comes with series 4 and 5.
+- Item 1's second line cannot hold as written. `takes.py` bounds each text by the text's own shape (`takes.frame(model)` is `model["shape"]` [up: `functions/exact/takes.py:28-29`]), not by the planner shape `WIDE`. Once §1 lifts the cap, every hybrid text may have up to 64 layers; hidden-bf16 stays at 48 through its own text's `private depth <= 48` [up: `examples/hidden-bf16.model:15`]. Item 5's regression covers what that line meant.
+
 ## Alternatives considered
 
 1. **Merge two Ultra blocks into fewer FlashProve layers** (`M` + `ME` → one layer). Both mixers in a layer read the same normed input [up: `spec/MIXED.md:8`], and two sequential blocks don't. Rejected ([research/03 §4](../docs/research/03-limits-and-gaps.md#4-splitting-tricks-and-why-they-were-rejected)).

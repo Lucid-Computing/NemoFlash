@@ -19,7 +19,10 @@ Start with [docs/SPEC.md](docs/SPEC.md), then [rfcs/README.md](rfcs/README.md).
 | `rfcs/` | How: one design per RFC, with front matter and an index | Anyone, by the process in rfcs/README.md |
 | `docs/research/` | Evidence notes: model survey, system map, limits, resource model | Anyone; every claim tagged and cited |
 | `configs/` | Pinned Hugging Face `config.json` files; `ultra-checkpoint.sha256` (shard pin); `flashprove-limits.json` (upstream's size bounds, located) | Only when a pin moves, with the source |
-| `tools/` | Dependency-free Python: parameter model, HBM estimate, docs linter, checkpoint pin | Anyone; with tests |
+| `tools/` | Dependency-free Python: parameter model, HBM estimate, docs linter, checkpoint pin, source texts (`nemotron_source.py`), run manifests (`manifest.py`), the fork's queue (`fork.py`) | Anyone; with tests |
+| `texts/` | FlashProve source texts: `nemotron-ultra.model` (SPEC §6.2) and the mini-Ultra toys (RFC 0014) | Anyone; `tests/test_source.py` and `tests/test_toys.py` check them |
+| `fork/` | The fork's patch queue (`patches/`, RFC 0002) until the fork repository exists, and the proposed UltraWide bounds | Through `tools/fork.py` only; see `fork/README.md` |
+| `schemas/` | `manifest.schema.json`, RFC 0016 §3's block | Only with RFC 0016 |
 | `tests/` | `python3 -m unittest discover -s tests -v` | Anyone |
 | `.claude/skills/` | Project skills (procedures) | Anyone; keep them short and true |
 | `.claude/agents/` | Reviewer subagents | Anyone |
@@ -34,9 +37,14 @@ python3 tools/check_docs.py                                         # RFC front 
 python3 tools/nemotron_params.py configs/nemotron-3-ultra.json      # params, pattern, bounds verdicts
 python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json         # per-card slots (estimate)
 python3 tools/pin_checkpoint.py --help                              # re-pin a checkpoint (network; only when a pin moves)
+python3 tools/nemotron_params.py configs/nemotron-3-ultra.json --overlay fork/ultrawide-limits.json   # verdicts under the proposed bounds
+python3 tools/nemotron_source.py text configs/nemotron-3-ultra.json --start-token 10                 # the source text, as upstream's writer would print it
+python3 tools/nemotron_source.py same texts/nemotron-ultra.model <other.model>                       # same model?
+python3 tools/fork.py check                                         # replay the patch queue on the pin and lint it (network)
+python3 tools/manifest.py validate out/runs/<id>/MANIFEST.json      # RFC 0016
 ```
 
-All of them are pure Python 3.10+ with no dependencies; only the pin tool uses the network. Run the first two before every commit; CI runs them too.
+All of them are pure Python 3.10+ with no dependencies; only the pin tool and `fork.py` (which fetches the pin) use the network. Run the first two before every commit; CI runs them too.
 
 ## Upstream FlashProve: how to read it
 
@@ -97,7 +105,7 @@ Planning, Lean keep, commits and proofs run for minutes to hours. Run them in th
 nohup <command> > out/logs/<name>.log 2>&1 ; echo "exit code $?" >> out/logs/<name>.log
 ```
 
-Each run gets a manifest, `out/runs/<id>/MANIFEST.json`, made by RFC 0016's procedure. It records:
+Each run gets a manifest, `out/runs/<id>/MANIFEST.json`, made by RFC 0016's procedure with `tools/manifest.py` (`id`, `begin`, `watch --pid $!`, `end`). It records:
 - the fork commit and upstream pin;
 - the model revision;
 - the hardware;

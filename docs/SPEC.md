@@ -16,6 +16,7 @@ Every claim is tagged by its source:
 - **[hf]** read from Hugging Face files of the pinned revision;
 - **[ours]** computed by a tool in this repository (reproducible, tested);
 - **[est]** our extrapolation, with its assumptions stated.
+- **[web]** a secondary public source (press, blog), used only where no primary source exists.
 
 Nothing here is measured on Ultra yet.
 
@@ -32,9 +33,14 @@ FlashProve proves, for each reply that a provider serves, a **score**: how far t
 
 Compared with Maverick, Ultra is **1.37×** in total parameters and **3.2×** in active parameters. Compared with Super it is **4.5×** in both [ours: `tools/nemotron_params.py`].
 
-The gap is size, not kind. Ultra exceeds **six bounds** of FlashProve's bf16 hybrid shape:
-- three are Python-level, where only engineering is needed;
-- three are Lean-level, where definitions change and proofs must be redone.
+The gap is size, not kind. Ultra exceeds **five bounds** of FlashProve's bf16 hybrid shape (§5.2):
+- depth, 60 layers against 48, checked in Python only;
+- Mamba width: d_inner is exactly 2^14, and the bound is strict. **Lean re-proof**;
+- Mamba heads a group, 32 against 16: a GPU kernel's tiling;
+- shared expert, 10240 against 2^13. **Lean re-proof**;
+- the expert table, a planner and kernel capacity.
+
+Reading the proofs suggests both re-proofs are light.
 
 It also exceeds the **memory envelope** of the reference machine: no 8K slot fits on an 80 GB H100, and host RAM runs near 2 TB.
 
@@ -90,7 +96,7 @@ What follows is a condensed map. [research/02-flashprove-system-map.md](research
 | S2 | The verifier key is kept by Lean (`klv keep` and seals pass), and every widened Lean predicate is re-proved: `lean/tools/check.sh` passes | RFC 0011 |
 | S3 | Prover throughput ≥ 80 tokens/s per GPU at 1K (floor); goal 150 | RFC 0015 protocol |
 | S4 | Batch proofs ≤ 64 MiB (expected 25–35 MB); client verification ≤ 10 s on one core without Lean | RFC 0015 |
-| S5 | Honest pass rates measured on ≥ 5 languages and ≥ 3 temperatures; detection measured against ≥ 4 dishonest servers (NVFP4, FP8, Super-as-Ultra, a light fine-tune) | RFC 0013 |
+| S5 | Honest pass rates measured on ≥ 5 languages at the two temperatures upstream judges (0 and 1), plus group pass rates at 0.6; detection measured against ≥ 4 dishonest servers (NVFP4, FP8, Super-as-Ultra, a light fine-tune) | RFC 0013 |
 | S6 | An 8K key (`ultra-bf16-8K`) passes S1 and S2 | RFC 0010 |
 | S7 | Every number in docs/ cites a run, a file or a tool; CI is green | `tools/check_docs.py`, tests |
 
@@ -169,7 +175,7 @@ layers = 4 * [3 * [m, e], m, a, e, 2 * [m, e], m, a, e, 3 * [m, e], m, a, e] + 4
 |---|---|---|
 | What it proves | bf16 arithmetic, exact sums | 12-bit integer forms fitted by converters |
 | Bounds Ultra meets | d_model, attention, experts, top-k, latent, expert hidden | almost none: d_model ≤ 5,120; latent ≡ 1024; experts ≤ 512; top-k ≤ 24; groups ≤ 8; Lean `NemBase` fixed at d = 4096 |
-| Bounds Ultra breaks | 6 (§5.2) | ≥ 9, most at protocol level |
+| Bounds Ultra breaks | 5 (§5.2): two need Lean re-proofs | ≥ 9, most at protocol level |
 | Speed on Super | 627 tok/s/H100 (hidden-bf16) | 2,260 tok/s/H100 (hidden) |
 | Context | ≤ 8K | to 128K (class far) |
 | **Decision** | **Phase 1** | Phase 2+ (RFC 0017) |
@@ -180,14 +186,27 @@ The bf16 route is chosen: it is the one where Ultra's distance from what has alr
 
 These come from `python3 tools/nemotron_params.py configs/nemotron-3-ultra.json`, using the table `configs/flashprove-limits.json`. Super passes every bound in that table, which is the table's own check.
 
-| # | Size | Ultra | Bound | Level | Where | RFC |
+Each bound has a **level**, defined in `configs/flashprove-limits.json`:
+- `python` — a refusal in Python;
+- `lean` — a predicate that Lean's theorems use, which must be re-proved;
+- `lean-check` — a check in Lean's text walk that, by upstream's own comment, "no theorem reads" [up: `lean/KL/Walk.lean:34`]. It records a planner or kernel capacity;
+- `kernel` — a GPU kernel's layout.
+
+| # | Size | Ultra | Bound | Levels | Where | RFC |
 |---|---|---|---|---|---|---|
-| B1 | FlashProve layers | 60 | ≤ 48 (Lean: ≤ 96) | python | `functions/hybrid/takes.py:33`; `spec/TAKEN.md:42` | 0007 |
-| B2 | Mamba heads | 256 | ≤ 248 (python), < 256 (Lean) | **lean** | `functions/hybrid/takes.py:15`; `lean/KL/MixScanRules.lean:22`; `MixScanTop.lean:45` | 0005 |
-| B3 | Mamba heads per group | 32 | ≤ 16 | **lean** | `functions/hybrid/takes.py:31`; `lean/KL/DslWalkFloats.lean:109` | 0005 |
-| B4 | Shared expert hidden | 10240 | ≤ 8192 (2^13) | **lean** | `functions/hybrid/takes.py:14`; `lean/KL/MixExperts.lean:14` | 0006 |
-| B5 | experts × max(hidden, latent) | 2,621,440 | ≤ 2^21 | python | `functions/hybrid/takes.py:32`; `spec/TAKEN.md:42` | 0006 |
-| B6 | Mamba d_inner | 16384 | ≤ 16384 in a range lemma | lean (at the edge) | `lean/KL/MixScanSizes.lean:77` | 0005 |
+| B1 | FlashProve layers | 60 | ≤ 48 (Lean allows 96) | python | `functions/hybrid/takes.py:33`; `spec/TAKEN.md:42` | 0007 |
+| B2 | Mamba heads, i.e. d_inner = 64 · heads | 256, d_inner = 2^14 exactly | heads ≤ 248 (python) and < 256 (Lean); 64 · heads < 2^14 (both) | python, **lean** | `functions/hybrid/takes.py:15`; `functions/hybrid/scan.py:42`; `lean/KL/MixScanRules.lean:22` (`Scan.ok`); `lean/KL/MixScanTop.lean:15` (`wide`) | 0005 |
+| B3 | Mamba heads a group | 32 | ≤ 16 | python, lean-check, **kernel** | `functions/hybrid/takes.py:31`; `lean/KL/DslWalkFloats.lean:109`; `functions/hybrid/scan_folds.cu:12,56` (`addStates` tiling) | 0005 |
+| B4 | Shared expert hidden | 10240 | ≤ 2^13 | python, **lean** | `functions/hybrid/takes.py:14`; `lean/KL/MixExperts.lean:14` (`Experts.ok`) | 0006 |
+| B5 | Expert table: experts × max(hidden, latent), and experts / 8 × hidden | 2,621,440 and 327,680 | ≤ 2^21 and ≤ 2^18 | python, lean-check | `functions/hybrid/takes.py:32`; `lean/KL/DslWalkFloats.lean:110`; `spec/TAKEN.md:42` | 0006 |
+
+What the research behind RFCs 0005 and 0006 found in upstream's Lean [research/03](research/03-limits-and-gaps.md):
+- **B2 is strict and Ultra sits exactly on it.** It is one bound seen two ways: 64 · heads < 2^14. The theorems need d_inner ≤ 2^14 and fewer than 256 heads a group. Moving `Scan.ok` to `heads ≤ 256` should re-prove two lemmas.
+- **B3 is a kernel's tiling, not a proof limit.** The scan theorems allow up to 255 heads a group.
+- **B4 is load-bearing in one size bound only** (`MixExpertsTotal`). It is a minor term there, about 2^227 against a dominant 2^267 under a 2^272 limit.
+- **B5's purpose in the planner and prover is not yet traced.** RFC 0006 gives it a one-week spike.
+
+So **two Lean re-proofs, both expected to be light (B2, B4), and two kernel/capacity items (B3, B5)**, beside the depth work of B1.
 
 Bounds Ultra meets, some at the edge:
 - latent 2048, exactly the Lean maximum 2^11;
@@ -199,7 +218,7 @@ Bounds Ultra meets, some at the edge:
 - vocab 2^17.
 
 Splitting tricks that would avoid B2 to B4 were considered and **rejected**; [research/03-limits-and-gaps.md](research/03-limits-and-gaps.md) gives the reasons.
-- **16 groups of 16 heads instead of 8 groups of 32**, with B/C duplicated. This is exact for the scan but changes the gated group-RMSNorm, whose width is tied to the group.
+- **16 groups of 16 heads instead of 8 groups of 32**, with B/C duplicated. It still has 256 heads, so it does not touch B2. It is exact for the scan but changes the gated group-RMSNorm, whose width is tied to the group, unless Lean's norm frame is reworked.
 - **Splitting the shared expert in two.** The shape has a single squared shared slot.
 - **Two Mamba blocks in one layer.** Mixers in a layer read the same input [up: `spec/MIXED.md:8`].
 
@@ -209,10 +228,10 @@ Splitting tricks that would avoid B2 to B4 were considered and **rejected**; [re
 |---|---|---|---|
 | Per-card HBM at 8K | needs ~119 GB at one slot per card; an H100's room is 88e9 | [est] `tools/hbm_estimate.py` (upstream formula, `spec/TAKEN.md:50`) | 0003, 0009 |
 | Per-card key > 70e9 bytes | likely | "not run" in bf16 [up: `spec/TAKEN.md:46`] | 0009 |
-| Host RAM | prover ≈ 1.1 TB weights + 0.25 TB; sleeping vLLM ≈ 0.6 TB; ≈ 1.95 TB total | [est] from [up: `run/ROOMS.md:72,160`, `run/README.md:237`] | 0003, 0009, 0012 |
+| Host RAM | prover ≈ 1.1 TB weights + 0.25 TB; sleeping vLLM ≈ 0.65 TB with its KV cache capped; ≈ 2.2 TB total | [est] from [up: `run/ROOMS.md:72,160`, `run/README.md:237`] | 0003, 0009, 0012 |
 | vLLM writer at FP8 on 8×H100 | ≈ 585 GB > 8 × 80 × 0.85 = 544 GB | [est] from `run/write.py` settings | 0012 |
 | Disk | ≈ 4.5–5 TB at 1K keys, 6–7 TB with 8K and links | [est] from `run/setup.py:92-97` | 0009 |
-| Converters and readers | Ultra's `layers_block_type` config form is unread | `statement/source.py:85-106` | 0004 |
+| Converters and readers | Ultra's `layers_block_type` config form is unread; the own-model guide offers no "Mamba outside Super's type and sizes of heads" | `statement/source.py:85-106`; `guide/your-model.md:19` | 0004, 0005 |
 | Numerics fitted on Super | relu² floor 2^-20 / clamp 2^15, gains, 8-octave bucket, dt clamp | [up: `spec/MIXED.md:52`, `THIRD_PARTY.md:18`] | 0008 |
 
 ---
@@ -232,10 +251,10 @@ Splitting tricks that would avoid B2 to B4 were considered and **rejected**; [re
 
 - **Pin.**
   - Checkpoint: `nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16` at `77df655d…`; total size 1,121,049,257,984 bytes [hf].
-  - Converter: SHA-256 of every shard, listed in the fork's `run/convert.py` LISTED.
+  - Shards: the SHA-256 of every shard, from Hugging Face's per-file hashes, in `configs/ultra-checkpoint.sha256`, checked before conversion. Upstream's `run/convert.py` LISTED holds digests of *converted* files, which RFC 0004 adds after the first conversion.
 - **Config reader.** `statement/source.py` and `functions/menu/look.py` must accept both NemotronH config forms (`hybrid_override_pattern` and `layers_block_type`). We also accept the in-memory renames `linear_attention`/`full_attention`. A unit test feeds both forms of Super's config and asserts identical results; `tests/test_tools.py` holds the same test for our own reader.
-- **Fixed words.** Ultra's config matches every word that `statement/source.py:38` fixes: relu2, `n_group = topk_group = n_shared_experts = 1`, `use_conv_bias`, `time_step_min = 0.001`, no biases.
-- **Router dtype.** The router weights and correction bias are FP32 in the checkpoint. `functions/super/released.py:106` accepts BF16/F32; RFC 0004 decides how the bf16 shape's `sigmoid_lut` router consumes FP32 weights and states the rounding.
+- **Fixed words.** Ultra's config matches every word that `statement/source.py:38-39` fixes (checked against `configs/nemotron-3-ultra.json`): relu2, `n_group = topk_group = n_shared_experts = 1`, `use_conv_bias`, `time_step_min = 0.001`, no biases.
+- **Router dtype.** In the checkpoint the router weight is BF16, and only `e_score_correction_bias` is F32 [hf: shard headers]. The FP32 router that transformers shows is an in-memory upcast (`_keep_in_fp32_modules_strict`). `functions/super/released.py:106` accepts BF16/F32; RFC 0004 states how the bias enters the bf16 shape's `sigmoid_lut` router.
 - **MTP excluded.** `mtp.*` tensors are left out of the commitment. vLLM runs with speculative decoding **off** in phase 1 (RFC 0012).
 - **Source text.** `examples/nemotron-ultra.model` (a source, `numerics = real`):
 
@@ -269,13 +288,13 @@ Changes by bound:
 
 | Bound | Change | Kind of work |
 |---|---|---|
-| B1 depth | Lift Python's cap to 64. Tenant bits are 2 per layer and only where a layer has both kinds; a public text has **none** (each layer's kinds are fixed) [up: `spec/MIXED.md` §2]. Planner, frame stacking and file counts (≤ 56 files, frame ≤ 2^26 words) are re-checked at 60 layers | engineering + first run past 48 |
-| B2/B3 Mamba | Lean: `Scan.ok` to `heads ≤ 512`, members ≤ 32; `DslWalkFloats` line 109 to 32 a group. Re-prove `MixScan*` (the `seat` variable, `members < 256`, range lemmas). Python `takes.py` to match. Check that scan kernels have no 16-member layout assumption | **Lean re-proof** + kernel audit |
-| B4 shared | Lean `Experts.ok`: `shared ≤ 2^14`. Re-prove the dependent range bounds (squared sums' floor/clamp, `NORMED_TOP`) | **Lean re-proof** |
-| B5 table | Python bound `pool · max(picked, latent) ≤ 2^22`. Expert tables re-tiled per card (512 / 8 = 64 experts per card × 5120 × 2048) | engineering |
-| B6 d_inner | Confirm that 16384 is inclusive in `MixScanSizes`; if so no change, else widen | Lean read |
+| B1 depth | Lift Python's cap to 64. Tenant bits are 2 a layer, and only where a layer has both kinds of its pair; a public text fixes each layer's kinds, so it has **none** [up: `spec/MIXED.md` §2]. Several upstream sites read `num_hidden_layers` or `hybrid_override_pattern` directly (RFC 0004). Planner, frame stacking and file counts (≤ 56 files, frame ≤ 2^26 words) are re-checked at 60 layers | engineering, plus the first run past 48 |
+| B2 Mamba width | Lean: `Scan.ok` from `heads < 256` to `heads ≤ 256` with `members < 256`; `MixScanTop.wide` from `< 2^14` to `≤ 2^14`. Re-prove the dependent lemmas. Python: `scan.py:42` to `≤ 2**14`, and `takes.py` SIZES to 256. **Not** beyond 256: that would break the d_inner ≤ 2^14 budget the theorems need | **Lean re-proof** (expected light) |
+| B3 heads a group | Re-tile `addStates` (`OWN = 4, TEAMS = 4`, static shared memory just under 48 KiB) for 32 members, or loop over two half-groups. Lift the Python check and the Lean `cards` check, which no theorem reads. CPU = GPU byte equality on toys at 32 a group | **kernel**, no re-proof |
+| B4 shared | Lean `Experts.ok`: `shared ≤ 2^14`. Re-close the size bound in `MixExpertsTotal` (arithmetic, `norm_num`). Python `takes.py` to match | **Lean re-proof** (expected light) |
+| B5 expert table | Find what `pool / 8 · picked ≤ 2^18` and `pool · max ≤ 2^21` protect in planner and prover (a one-week spike), then raise them to 2^19 and 2^22, or split each card's experts into two tables | engineering, maybe kernel |
 
-**Invariant.** Every widened predicate is re-proved and `lean/tools/check.sh` passes (134 min, 38 GB [up: `lean/README.md:46`]). No `sorry`, no new axioms. `lean/tools` already enforces the axiom list.
+**Invariant.** Every widened predicate is re-proved and `lean/tools/check.sh` passes (134 min, 38 GB [up: `lean/RUNS.md:222`]; the build alone is 68 min on 46 threads [up: `lean/README.md:46`]). No `sorry`, no new axioms. `lean/tools` already enforces the axiom list.
 
 ### 6.4 Numerics and calibration (RFC 0008)
 
@@ -296,12 +315,12 @@ Its outputs are new gains and, if needed, a widened clamp. A widened clamp is a 
 ### 6.5 Specs and keys (RFC 0010)
 
 - **Specs.** `ultra-bf16` (1K) and `ultra-bf16-8K`. Each is a public-architecture text in `numerics = bf16`: a class of one, with exact sizes, the Ultra layer line, and only the kinds Ultra uses.
-  - `eps`, `gain`, `shared_gain` and Mamba's norm `eps` stay **private**, both because the language requires it beside Mamba-2 or latent experts [up: `spec/TAKEN.md:42`] and because hiding with Mamba-2's numbers public fails `index --hiding` [up: `spec/TAKEN.md:44`].
-  - Texts are generated by `./fp lower examples/nemotron-ultra.model --numerics bf16 --context 8192`, then reviewed against the draft in RFC 0010.
+  - `gain`, `shared_gain` and Mamba-2's norm `eps` are **private in place**, as the language requires beside Mamba-2 or latent experts [up: `spec/TAKEN.md:42`]; the top-level norm `eps` stays as lowering writes it. Whether this bf16 text passes `index --hiding` is **unknown**: the upstream text that fails it "with public numbers of Mamba2" is the integer-route test `tests/unseen/hybrid` [up: `spec/TAKEN.md:44`], and the bf16 test `tests/unseen/mixed.model` was kept but never run with `--hiding` [up: `spec/TAKEN.md:46`]. RFC 0010 makes it a toy test in M1.
+  - Texts are generated by `./fp lower examples/nemotron-ultra.model OUT --numerics bf16 --context 8192`, then reviewed against the draft in RFC 0010.
 - **Constraints.** Taken from `examples/hidden-bf16.constraints` (`Scored(unit_bits = 10, clip = 2816, …)`), with the start token re-derived.
 - **Parameters.**
   - Modelled on `examples/hidden-bf16.par`: `prime128_binary128`, Reed–Solomon, BLAKE2b, security 128, work 23.
-  - Slots come from the HBM model on H200: **15 / 7 / 3 / 1 slots per card** at 1K / 2K / 4K / 8K, i.e. 120 / 56 / 24 / 8 requests a batch [est: `tools/hbm_estimate.py`]. These are confirmed by `run/kit.py make`'s own fit, and the planner decides.
+  - Slots come from the HBM model on H200: **14 / 7 / 3 / 1 slots per card** at 1K / 2K / 4K / 8K, i.e. 112 / 56 / 24 / 8 requests a batch [est: `tools/hbm_estimate.py`]. At 1K, 15 slots need 154.0 GB against a room of 153–155 GB depending on how the H100 room is carried over (RFC 0009), so 14 is planned and 15 is taken only if M1's measured fit leaves ≥ 3 GB spare. `run/kit.py make`'s own fit decides.
 - **Planning budget** [est]: 1.5–2.5 h and 150–300 GB RAM per key, against hidden-bf16's 55 min and 110 GB [up: `run/README.md:27-30`].
 
 ### 6.6 Hardware (RFC 0003) and memory plan (RFC 0009)
@@ -318,7 +337,7 @@ Its outputs are new gains and, if needed, a widened clamp. A widened clamp is a 
 - Same sm_90 instruction set, so the prover's Hopper-only CUTLASS kernels run unchanged.
 - HBM rises from 80 to 141 GB per card, which gives an 8K slot and a full 1K batch.
 - The 8-card single-node model of the protocol is kept.
-- vLLM serves Ultra BF16 or FP8 on 8×H200 [hf: model card; vLLM blog].
+- vLLM serves Ultra on 8×H200 with FP8 experts (~585 GB). BF16 does not fit: 1.099 TB of weights against 8 × 141 × 0.85 ≈ 959 GB [ours, est]. The writer's tokens are scored, not proved, so an FP8 writer is what upstream already does for Super [up: `run/write.py:191-201`].
 
 **Why not B200.** More than 100 of the ~1,450 kernels compile to traps on Blackwell [up: `spec/LIMITS.md` "Machines"]. Moving there is a port.
 
@@ -335,19 +354,19 @@ Its outputs are new gains and, if needed, a widened clamp. A widened clamp is a 
 |---|---|
 | Converted weights in page cache | ~1.1 TB |
 | Prover overhead | ~0.25 TB |
-| Sleeping vLLM (FP8 experts + BF16 rest) | ~0.6 TB |
+| Sleeping vLLM (FP8 experts + BF16 rest), with its KV cache capped at 8 GiB a card (RFC 0012; uncapped it pins ~0.9 TB) | ~0.65 TB |
 | OS and slack | ~0.2 TB |
-| **Total** | **≈ 2.15 TB** |
+| **Total** | **≈ 2.2 TB** |
 
-4 TB gives 1.85× headroom. **Degraded mode** on a 2 TB host: vLLM does not sleep; it restarts and reloads each turn, as long keys already do [up: `run/ROOMS.md`]. It is documented, not supported.
+4 TB gives ~1.8× headroom. **Degraded mode** on a 2 TB host: vLLM does not sleep; it restarts and reloads each turn, as long keys already do [up: `run/ROOMS.md`]. It is documented, not supported.
 
 ### 6.7 Serving (RFC 0012)
 
-- **Writer.** The upstream writer (vLLM 0.32.0, torch 2.13.0, flashinfer 0.7.0.post1 [up: `run/writer.txt`]) with Ultra's config. vLLM has supported Ultra since 0.22.
+- **Writer.** The upstream writer (vLLM 0.32.0, torch 2.13.0, flashinfer 0.7.0.post1 [up: `run/writer.txt`]) with Ultra's config. vLLM serves Ultra since 0.22 [web: vLLM blog, 2026-06-04], but NVIDIA's recipe uses `--trust-remote-code`, which the upstream writer forbids (`trust_remote_code=False` [up: `run/write.py:231`]). Whether vLLM 0.32 reads Ultra's `layers_block_type` config natively is check V1 of RFC 0012; the fallback is `hf_overrides`, never remote code. The writer environment pins its own transformers (5.19.0 [up: `run/writer.txt:183`]) apart from the 4.57 of every other step.
 - **Settings.**
   - TP = 8 (`cards`); online FP8 per-channel MoE, as for Super [up: `run/write.py:191-201`].
   - `mamba_ssm_cache_dtype float16`, as upstream sets for Super.
-  - `max_num_seqs` re-fitted to HBM: Ultra's Mamba state is ~408 MB per sequence.
+  - `max_num_seqs` re-fitted to HBM: Ultra's Mamba state is ~206 MB per sequence in the writer's float16 cache [up: `run/write.py:196`] (~408 MB in the config's float32), which does not bind on H200.
   - MTP speculative decoding **off**.
 - **Why off.** The proof scores tokens and never sees how they were drafted. Rejection-sampled MTP preserves the distribution, but it changes bf16 rounding paths, and so the pass rates we must calibrate. We turn it on only after RFC 0013 measures it.
 
@@ -362,6 +381,7 @@ Its outputs are new gains and, if needed, a widened clamp. A widened clamp is a 
 - **Listing.** Clients refuse unlisted keys unless they keep them with Lean themselves (20–150 min, 20–200 GB per key [up: `run/README.md:156`]) or pass `--unkept`. Our fork **lists our own keys** by the upstream procedure:
   - `client/kits.txt`, `plan/pinned.py`, `run/plans.sums`, `run/lean.sums`;
   - the three lists `plan/compiled.txt`, `plan/written.txt`, `client/src/road/labelled.txt`;
+  - `client/src/road/edges.txt`, without which a text has score bars only up to 1,024 tokens [up: `client/src/road/main.rs:416-417`, `guide/scores.md:9`], so the 8K key needs a line backed by RFC 0013's calibration;
   - `readable/` emit [up: `ARCHITECTURE.md:61-65`].
 
   A client built from our fork then trusts our list exactly as an upstream client trusts Anthropic's. The trust statement is printed in our client README.
@@ -370,7 +390,7 @@ Its outputs are new gains and, if needed, a widened clamp. A widened clamp is a 
 ### 6.9 Evaluation (RFC 0013)
 
 Upstream's calibration was measured on Maverick and Super only. We re-measure on Ultra:
-- **Honest pass rates.** Groups of 30 replies; 8 languages (English, Japanese, Polish, plus 5 thin languages); temperatures {0, 0.6, 1.0}; 1K and 8K.
+- **Honest pass rates.** Groups of 30 replies; 8 languages (English, Japanese, Polish, plus 5 thin languages); temperatures 0 and 1, the only ones at which upstream judges inexact replies [up: `guide/scores.md:77`], plus group pass rates at 0.6; 1K and 8K.
 - **Dishonest servers:**
   - Ultra NVFP4 (the official 4-bit checkpoint);
   - Ultra with an FP8 KV cache;
@@ -404,7 +424,7 @@ Upstream's calibration was measured on Maverick and Super only. We re-measure on
 | Key listing | Anthropic's list | Our fork's list | Clients trust our list; documented |
 | Planner | Tested; ~10 known faults [up: `spec/LIMITS.md:93`] | Same planner, at new sizes | Lean keep makes the planner untrusted for soundness in the ROM [up: `lean/GAPS.md:32`] |
 | GPU prover | Tested | Tested at new sizes; kernels launch larger than checked [up: `spec/LIMITS.md:126-127`] | Completeness and hiding risk, not soundness |
-| Hiding | Weights hidden; partly proved | Same claim for `ultra-bf16`: weights, not model kind | `index --hiding` must pass (§6.5) |
+| Hiding | Weights hidden; partly proved | Same claim for `ultra-bf16`: weights, not model kind | `index --hiding` outcome unknown until M1's toy test (§6.5) |
 | Weights vouching | A trusted party sees the commit | Same | Named in our release |
 | Swap/ECC | No swap, ECC on | Same, checked by `start.py` | none |
 
@@ -419,14 +439,14 @@ The threat model is upstream's [up: `spec/SECURITY.md`, `guide/known-limits.md`]
 | Backbone params / active | 400B / 17B | 120.7B / 12.2B | 549.3B / 55.0B [ours] |
 | BF16 weights | ~0.80 TB | 0.24 TB | 1.10 TB [ours] |
 | hidden-bf16-style prover tok/s per GPU, 1K | 738 (H100) | 627 (H100) | 100–170 per H200 [est] |
-| Requests per 1K batch | 104 | 104 | 120 (H200) [est] |
-| Batch time, 1K | 17.5 s | 20.6 s | 60–110 s [est] |
+| Requests per 1K batch | 104 | 104 | 112, perhaps 120 (H200) [est] |
+| Batch time, 1K | 17.5 s | 20.6 s | 80–150 s [est] (112–120 requests × ~1K tokens at 8 × 100–170 tok/s) |
 | Proof size | 24.7 MB | 24.7 MB | 25–35 MB [est] |
 | Planning per key | 55 min, 110 GB | (class) | 1.5–2.5 h, 150–300 GB [est] |
 | Lean keep per key | 1,710 s, 52 GiB (class) | (class) | ≤ 3 h, ≤ 200 GiB [est] |
 | Commit | 36 min (bf16) | — | ~50 min [est] |
 | Disk at 1K / with 8K | ~2.2 TB | ~1.5 TB | ~5 TB / ~7 TB [est] |
-| Host RAM peak | ~1.6 TB | — | ~2.15 TB [est] |
+| Host RAM, prover + sleeping vLLM | ~1.36 TB (prover pins 0.79, vLLM asleep 0.57) [up: `run/README.md:237`] | — | ~2.2 TB [est] (RFC 0009) |
 
 The tok/s estimate takes Super's 627 and scales it two ways: by the active-parameter ratio (12.23 / 54.99), and by the weight-streaming cost of ~137 GB per card per batch. H200's HBM bandwidth (4.8 vs 3.35 TB/s) helps the memory-bound parts. [research/04-resource-model.md](research/04-resource-model.md) shows the arithmetic.
 
@@ -437,14 +457,14 @@ The tok/s estimate takes Super's 627 and scales it two ways: by the active-param
 | M | Name | Exit gate | Main RFCs | Est. effort | GPU use |
 |---|---|---|---|---|---|
 | **M0** | Foundations | Repo, CI, fork and submodule pinned. Upstream routes 1–4 reproduced; route 5 on **Super hidden-bf16** at 1K on P1, with throughput within 15% of upstream's 627 tok/s/H100 scaled to H200 | 0001–0003, 0014, 0016 | 3 pw | 1 week P1 |
-| **M1** | Ultra on paper | Ultra source text lowers; `./fp check` passes with Python bounds lifted; `start.py member` reads Ultra; HBM and disk plan accepted; mini-Ultra toys at 2–7 layers CPU = GPU | 0004, 0007, 0009 | 4 pw | P3 |
-| **M2** | Proofs widened | Lean predicates B2–B4 (B6) widened and re-proved; `lean/tools/check.sh` green; toys at bound edges kept by Lean | 0005, 0006, 0011 | 6–10 pw (critical path) | P2 |
+| **M1** | Ultra on paper | Ultra source text lowers; `./fp check` passes with Python bounds lifted; `start.py member` reads Ultra; HBM and disk plan accepted; mini-Ultra toys at 2–7 layers CPU = GPU | 0004, 0007, 0009 | 4 pw | P3; 0.5 week P1 (float32 calibration pass) |
+| **M2** | Proofs widened | Lean predicates B2 and B4 widened and re-proved; B3 kernel re-tiled; B5 capacity raised; `lean/tools/check.sh` green; toys at bound edges kept by Lean | 0005, 0006, 0011 | 5–8 pw (critical path) | P2 |
 | **M3** | First light (1K) | S1, S2 at 1K; calibration (RFC 0008) done | 0008, 0010, 0012 | 5 pw | 2–3 weeks P1 |
 | **M4** | Measure | S3, S4, S5 | 0013, 0015 | 4 pw | 2 weeks P1 |
 | **M5** | 8K | S6 | 0010, 0009 | 3 pw | 1 week P1 |
-| **M6** | Release | Fork tagged; listed keys; client builds reproducible; docs complete; S7 | 0011, 0016 | 2 pw | — |
+| **M6** | Release | Fork tagged; listed keys; client builds reproducible; docs complete; S7 | 0011, 0016 | 2 pw | 0.5 week P1 (release rehearsal) |
 
-pw = person-weeks. The critical path is M2: Lean re-proofs for the Mamba bounds. M1 and M2 run in parallel once M0 is done. Total ≈ 27–31 pw, or ~4–5 months for a team of three (proof-systems/Lean, GPU, ML infra) working with agents.
+pw = person-weeks. GPU time is budgeted in RFC 0003 (~9,400–11,400 P1 GPU-hours plus 25% contingency [est]). The critical path is M2: the Mamba lifts (Lean for B2, a kernel for B3). M1 and M2 run in parallel once M0 is done. Total ≈ 26–29 pw, or ~4–5 months for a team of three (proof-systems/Lean, GPU, ML infra) working with agents.
 
 ---
 
@@ -452,14 +472,14 @@ pw = person-weeks. The critical path is M2: Lean re-proofs for the Mamba bounds.
 
 | ID | Risk | L | I | Mitigation |
 |---|---|---|---|---|
-| R1 | The Mamba bound lift (B2/B3) is deep: head/member indices spelled in 8 bits, kernel layouts at 16 members | M | H | RFC 0005 spike, 2 weeks, before committing to M2's estimate. Fallback: prove that a 16-group layout with duplicated B/C and a **norm-width word decoupled from the group** is the same function (a smaller Lean change) |
+| R1 | The Mamba lifts are harder than reading suggests: B2's re-proof touches more lemmas than the two found, or B3's re-tiled `addStates` cannot keep its shared memory under the static limit | M | H | RFC 0005's 2-week spike before M2's estimate is committed; B3 can fall back to two passes of half-groups. (The 16-group rewrite was examined and rejected: it does not touch B2, and it changes the group norm) |
 | R2 | Ultra's activations break the relu² clamp 2^15 or the floors; the converter refuses | M | H | Calibration first in M1 (it needs only CPUs and a float32 forward on P1); a clamp change rides with RFC 0006's Lean work |
 | R3 | Per-card keys > 70e9 bytes have never run in bf16; `fit.py` places buffers on the host and slows batches | H | M | H200 room; measure in M1 with `run/long/fit.py` on toys at full width |
 | R4 | Depth 60 exposes planner or audit faults never seen at 48 | M | M | Toys at 60 layers in M1; Lean keep makes faults visible (refusal, not unsoundness) |
 | R5 | Upstream releases a new version mid-project and keys break | M | M | Pin; rebase only at milestone boundaries; patch queue per RFC |
 | R6 | 8×H200 with 4 TB RAM not available | M | H | P1 spec accepts 3 TB with degraded serving; cloud fallback list in RFC 0003 |
 | R7 | Honest Ultra fails pass rates in thin languages more than Super does | M | M | Pre-registered evaluation; publish, don't tune bars post hoc |
-| R8 | Hiding check (`index --hiding`) refuses the public Ultra text | M | M | Private numerics as in hidden-bf16; else ship without the hiding claim, and say so |
+| R8 | Hiding check (`index --hiding`) refuses the public Ultra text (upstream's bf16 analogue was never run with `--hiding`) | M | M | Toy test in M1 (RFC 0010); private numerics as the language requires; else ship without the hiding claim, and say so |
 | R9 | Proofs exceed 64 MiB at 60 layers | L | M | Byte price in `.par`; measured in M1 on toys at full depth |
 | R10 | Licensing (OpenMDW-1.1 attribution; upstream's exceptions) | L | M | RFC 0002 review; attribution in texts and NOTICE |
 
@@ -468,9 +488,9 @@ pw = person-weeks. The critical path is M2: Lean re-proofs for the Mamba bounds.
 ## 11. Open questions
 
 Each is tracked in its RFC:
-1. Is `heads < 256` in `MixScanRules` a representation limit (8-bit seats) or a convenience? (0005)
-2. Does any scan kernel assume ≤ 16 members a group? (0005)
-3. Where else does 2^13 (shared) enter: `NORMED_TOP`, Squared tables? (0006)
+1. Why Python's `scan.py:42` check is strict (`< 2**14`) when the theorems need only `≤ 2^14`, and whether a planner layout relies on it. (0005)
+2. Can `addStates` hold 32 members a group in its shared memory, or does it take two passes? (0005)
+3. What `pool / 8 · picked ≤ 2^18` protects in planner and prover. (0006)
 4. Does vLLM 0.32's NemotronH path round the Mamba and router stores the way upstream fitted for Super [up: `THIRD_PARTY.md:44`]? (0012)
 5. Which `start_token` does Ultra's chat template make unused? (0004)
 6. Can the prover run with vLLM's sleeping copy in 4 TB, or should serving and proving alternate by reload? (0009, 0012)
@@ -506,5 +526,5 @@ Upstream's glossary is `upstream:GLOSSARY.md`. Terms specific to this project:
 | FlashProve layer | One mixer (Mamba-2 or attention) and optionally one half (MoE or MLP) that reads its output. Super's 88 blocks are 48 layers; Ultra's 108 are 60 |
 | UltraWide | The new bounded shape of `functions/hybrid` sized for Ultra (§6.3) |
 | P1 / P2 / P3 | Reference machines (§6.6) |
-| B1–B6 | The bounds Ultra exceeds (§5.2) |
+| B1–B5 | The bounds Ultra exceeds (§5.2) |
 | [up] [hf] [ours] [est] | Evidence tags (top of this document) |

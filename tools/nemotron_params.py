@@ -208,8 +208,7 @@ def check_limits(report: dict, limits: dict) -> list[dict]:
     values["flashprove_layers"] = report["flashprove_layers"]
     values["largest_layer_params"] = report["largest_layer_params"]
     values["experts_x_max_hidden_latent"] = values["experts"] * max(values["expert_hidden"], values["latent"])
-    values["experts_over_8_x_max_hidden_latent"] = values["experts"] // 8 * max(values["expert_hidden"],
-                                                                                values["latent"])
+    values["experts_over_8_x_expert_hidden"] = values["experts"] // 8 * values["expert_hidden"]
     for lim in limits["limits"]:
         val = values.get(lim["key"])
         if val is None:

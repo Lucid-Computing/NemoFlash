@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import check_docs  # noqa: E402
 import hbm_estimate  # noqa: E402
 import nemotron_params  # noqa: E402
+import pin_checkpoint  # noqa: E402
 
 
 def load(name):
@@ -56,13 +57,17 @@ class ParamModel(unittest.TestCase):
         ult = nemotron_params.check_limits(nemotron_params.count(load("ultra")), limits)
         over = sorted({(v["key"], v["level"]) for v in ult if not v["ok"]})
         self.assertEqual(over, [
-            ("experts_x_max_hidden_latent", "python"),
-            ("flashprove_layers", "python"),
-            ("mamba_heads", "lean"),
+            ("experts_over_8_x_expert_hidden", "lean-check"),  # B5
+            ("experts_x_max_hidden_latent", "python"),         # B5
+            ("flashprove_layers", "python"),                   # B1
+            ("mamba_d_inner", "lean"),                         # B2 (d_inner = 2^14 exactly)
+            ("mamba_d_inner", "python"),
+            ("mamba_heads", "lean"),                           # B2
             ("mamba_heads", "python"),
-            ("mamba_heads_per_group", "lean"),
+            ("mamba_heads_per_group", "kernel"),               # B3
+            ("mamba_heads_per_group", "lean-check"),
             ("mamba_heads_per_group", "python"),
-            ("shared_hidden", "lean"),
+            ("shared_hidden", "lean"),                         # B4
         ])
 
     def test_both_config_forms(self):
@@ -118,6 +123,47 @@ class DocsLinter(unittest.TestCase):
             self.assertIn("unknown RFC 0009", text)
             self.assertIn("listed 0 times", text)
             self.assertIn("broken link missing.md", text)
+
+
+class PinCheckpoint(unittest.TestCase):
+    REV = "a" * 40
+
+    def record(self, shards):
+        return {"sha": self.REV, "siblings": [
+            {"rfilename": n, "lfs": {"sha256": f"{i:064x}", "size": 10}} for i, n in enumerate(shards)]}
+
+    def small(self, shards):
+        index = json.dumps({"weight_map": {f"w{i}": n for i, n in enumerate(shards)}}).encode()
+        out = {n: b"x" for n in pin_checkpoint.SMALL_FILES}
+        out["model.safetensors.index.json"] = index
+        return out
+
+    def test_builds_sorted_checkable_file(self):
+        shards = ["model-00002.safetensors", "model-00001.safetensors"]
+        rows = pin_checkpoint.build("r", self.REV, self.record(shards), self.small(shards), 2)
+        self.assertEqual(len(rows), 2 + len(pin_checkpoint.SMALL_FILES))
+        text = pin_checkpoint.render("r", self.REV, rows, "2026-12-20")
+        body = [l for l in text.splitlines() if not l.startswith("#")]
+        self.assertEqual(body, sorted(body, key=lambda l: l.split("  ", 1)[1]))
+
+    def test_refuses_mismatches(self):
+        shards = ["a.safetensors", "b.safetensors"]
+        small = self.small(shards[:1])                     # index names only one shard
+        with self.assertRaises(pin_checkpoint.PinError):
+            pin_checkpoint.build("r", self.REV, self.record(shards), small, None)
+        with self.assertRaises(pin_checkpoint.PinError):   # wrong count
+            pin_checkpoint.build("r", self.REV, self.record(shards), self.small(shards), 3)
+        with self.assertRaises(pin_checkpoint.PinError):   # record for another revision
+            pin_checkpoint.build("r", "b" * 40, self.record(shards), self.small(shards), 2)
+
+    def test_committed_pin_covers_committed_config(self):
+        pin = (ROOT / "configs" / "ultra-checkpoint.sha256").read_text()
+        rows = dict(reversed(l.split("  ", 1)) for l in pin.splitlines() if not l.startswith("#"))
+        self.assertEqual(sum(n.endswith(".safetensors") for n in rows), 225)
+        self.assertEqual(len(rows), 232)
+        import hashlib
+        cfg = hashlib.sha256((ROOT / "configs" / "nemotron-3-ultra.json").read_bytes()).hexdigest()
+        self.assertEqual(rows["config.json"], cfg)
 
 
 class Cli(unittest.TestCase):

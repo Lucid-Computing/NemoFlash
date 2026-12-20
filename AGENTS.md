@@ -18,8 +18,8 @@ Start with [docs/SPEC.md](docs/SPEC.md), then [rfcs/README.md](rfcs/README.md).
 | `docs/SPEC.md` | The single source of truth: what and why | Maintainers; agents only when an accepted RFC moves a decision |
 | `rfcs/` | How: one design per RFC, with front matter and an index | Anyone, by the process in rfcs/README.md |
 | `docs/research/` | Evidence notes: model survey, system map, limits, resource model | Anyone; every claim tagged and cited |
-| `configs/` | Pinned Hugging Face `config.json` files; `flashprove-limits.json` (upstream's size bounds, located) | Only when a pin moves, with the source |
-| `tools/` | Dependency-free Python: parameter model, HBM estimate, docs linter | Anyone; with tests |
+| `configs/` | Pinned Hugging Face `config.json` files; `ultra-checkpoint.sha256` (shard pin); `flashprove-limits.json` (upstream's size bounds, located) | Only when a pin moves, with the source |
+| `tools/` | Dependency-free Python: parameter model, HBM estimate, docs linter, checkpoint pin | Anyone; with tests |
 | `tests/` | `python3 -m unittest discover -s tests -v` | Anyone |
 | `.claude/skills/` | Project skills (procedures) | Anyone; keep them short and true |
 | `.claude/agents/` | Reviewer subagents | Anyone |
@@ -33,9 +33,10 @@ python3 -m unittest discover -s tests -v                            # all tests,
 python3 tools/check_docs.py                                         # RFC front matter, index, links
 python3 tools/nemotron_params.py configs/nemotron-3-ultra.json      # params, pattern, bounds verdicts
 python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json         # per-card slots (estimate)
+python3 tools/pin_checkpoint.py --help                              # re-pin a checkpoint (network; only when a pin moves)
 ```
 
-All of them are pure Python 3.10+ with no dependencies. Run the first two before every commit; CI runs them too.
+All of them are pure Python 3.10+ with no dependencies; only the pin tool uses the network. Run the first two before every commit; CI runs them too.
 
 ## Upstream FlashProve: how to read it
 
@@ -58,8 +59,9 @@ Every factual claim in `docs/` and `rfcs/` carries one tag:
 | `[up]` | Documented upstream at the pin, with path:line | `functions/hybrid/takes.py:33` caps depth at 48 |
 | `[hf]` | Read from a Hugging Face file of the pinned revision | Ultra has 256 Mamba heads |
 | `[ours]` | Computed by a tool or test in this repo | 549,308,968,960 backbone params |
-| `[est]` | Our extrapolation; its assumptions are written beside it | ~120 requests a 1K batch on H200 |
+| `[est]` | Our extrapolation; its assumptions are written beside it | ~112 requests a 1K batch on H200 |
 | `[measured]` | From a run we made; the run ID and log path go with it | (none yet) |
+| `[web]` | A secondary public source (press, blog) with its URL and access date; weakest tag, never for sizes | Nemotron 4 announced 2026-12-01 |
 
 Rules:
 - An `[est]` never turns into a fact by being repeated. Upgrade it only with a run.

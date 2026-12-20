@@ -13,12 +13,19 @@ studies, fetched from Hugging Face on 2026-12-20. They hold sizes only, no weigh
 FlashProve's bf16 hybrid route (`functions/hybrid`) and int_hybrid route
 (`functions/super` in `menu`) that a NemotronH model must fit, each with:
 - its location at the pinned upstream commit;
-- its level: `python` (a check in Python), `lean` (a predicate that Lean's
-  definitions and theorems use), `text` (the listed class text) or `memory`
-  (a sizing rule).
+- its level: `python` (a refusal in Python), `lean` (a predicate that Lean's
+  theorems use), `lean-check` (a check in Lean's text walk that no theorem
+  reads), `kernel` (a GPU kernel's layout or capacity) or `memory` (a sizing
+  rule). The file's `levels` key defines each.
 
 `tools/nemotron_params.py` reads both kinds of file.
 
 Ultra's config has no `hybrid_override_pattern` and no `num_hidden_layers`.
 It lists its 108 blocks in `layers_block_type`, and its MTP head in
 `mtp_layers_block_type`. Any converter must accept both forms (RFC 0004).
+
+`ultra-checkpoint.sha256` pins the Ultra checkpoint at revision
+`77df655d5e9f8362164ed14dd8b48f8bce657498`: 225 safetensors shards (SHA-256
+from Hugging Face's LFS records) and 7 small files (SHA-256 of the bytes we
+downloaded), in `sha256sum -c` format. `tools/pin_checkpoint.py` made it
+(RFC 0004, section 1). Its `config.json` line matches `nemotron-3-ultra.json`.

@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 tools/nemotron_params.py:*)",
+      "Bash(python3 tools/hbm_estimate.py:*)",
+      "Bash(python3 tools/check_docs.py:*)",
+      "Bash(python3 -m unittest:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(ls:*)",
+      "Bash(grep:*)",
+      "Bash(wc:*)"
+    ],
+    "deny": [
+      "Bash(sudo:*)",
+      "Bash(git push --force:*)",
+      "Read(./**/SITE/private/**)",
+      "Read(./**/site/private/**)"
+    ]
+  }
+}

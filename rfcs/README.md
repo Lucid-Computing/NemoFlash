@@ -6,7 +6,7 @@ An RFC says **how** NemoFlash implements one part of [the spec](../docs/SPEC.md)
 
 1. **Draft.** Copy [0000-template.md](0000-template.md) to `NNNN-kebab-title.md` with the next free number. Fill in every section; "None" needs a reason. Add a row to the index below.
 2. **Evidence.** Each claim carries its tag: `[up]` cites upstream FlashProve as `upstream:path:line` at the commit in `upstream-pin`; `[hf]` a Hugging Face file of the pinned revision; `[ours]` a tool or test here; `[est]` an estimate whose assumptions are written down. An estimate is never written as a fact.
-3. **Review.** Set `status: review`. Every RFC that touches soundness, hiding, a Lean predicate or the protocol needs a review by someone who has read the cited upstream lines. The `rfc-review` workflow (`.claude/workflows/rfc-review.js`) gives an independent, multi-lens agent review. Its findings are input, not approval.
+3. **Review.** Set `status: review`. Every RFC that touches soundness, hiding, a Lean predicate or the protocol needs a review by someone who has read the cited upstream lines. The `rfc-review` workflow (`.claude/workflows/rfc-review.js`; run it by name with the RFC's path as `args`) gives an independent, multi-lens agent review. Its findings are input, not approval.
 4. **Accept.** A human maintainer sets `status: accepted`, and updates the spec if a decision moved.
 5. **Implement.** Code lands in the FlashProve fork as the patch series named in the RFC. When its acceptance plan passes, set `status: implemented` and link the run logs.
 6. **Supersede.** Never delete an RFC. Set `superseded`, and name the successor in its `supersedes` field.

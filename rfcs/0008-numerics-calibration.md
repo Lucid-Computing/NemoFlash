@@ -164,7 +164,7 @@ Applied per range, over all layers. The thresholds are ours. They copy the conve
 
 | Range | Accept | Data change | Lean change (RFC 0005/0006) |
 |---|---|---|---|
-| E2 clamp | headroom ≥ 2 octaves in every layer, and 0 hits | headroom 0–2 octaves, or hits on stress texts only: choose `gain_bits_by_layer` one or two powers lower for those layers (§7), and re-measure | hits on non-stress texts after the gain shift, or headroom < 0 with no exponent that clears both E1 and E2 |
+| E2 clamp | headroom ≥ 2 octaves in every layer, and 0 hits | headroom 0–2 octaves, or hits on stress texts only: choose `gain_bits_by_layer` one or two powers higher for those layers, which stores a smaller gain (§7), and re-measure | hits on non-stress texts after the gain shift, or headroom < 0 with no exponent that clears both E1 and E2 |
 | E1 floor | faint share ≤ 2^-12 of usual in every layer | faint share in (2^-12, 2^-10]: shift the gain up, if E2 allows | faint share > 2^-10 after shifts |
 | E3 gains | the converter's own choice satisfies E1 and E2 | an override is needed (§7) | — |
 | E4/E6 router | top-22 agreement ≥ 99.9% of tokens; every disagreement within the stated error band | — | agreement < 99% |
@@ -239,6 +239,17 @@ All under `calibration/ultra/<hf-revision>/` in this repository. Each is small (
 3. **Super-fitted M4 (8-octave bucket).** Ultra's 32 heads a group may change decay spectra. If M4 fails at 8K, 8K keys (M5) slip behind a Lean change. Owner: RFC 0005.
 4. **Open.** The source requires `time_step_min = 0.001` and the function drops it (M2). Does the GPU writer apply it? RFC 0012's V4 dumps settle this. If it does, M2's effect is also a writer-versus-prover gap in RFC 0013.
 5. **Open.** Do upstream's Super gain exponents come from `frexp` alone, or were some given? The control (test 2) settles it.
+
+## Implementation status
+
+Written, not run.
+- Converter: series 7, `[rfc0008 1/1]` in `fork/patches/`: `run/setup.py --gains FILE` reads `{"gain_bits_by_layer": [[p, q], ...], "reasons": [...]}`, one entry per MoE block, and maps it onto upstream's per-layer list (`functions/hybrid/gains.py`). Its checks are unit-tested in isolation [ours]; no conversion has run.
+- Tools: `tools/calibrate/` holds §1's ranges with their citations, mergeable statistics, §6's rules and §7's files [ours: `tests/test_calibrate.py`]. It writes `gains.json` in exactly the form `--gains` takes, which the fork's `gains.py` reads for Ultra's 108 blocks as 60 layer entries, 48 of them MoE [ours]. The float32 torch driver is written, not run; its first run is test plan 1's Nano test on P3. No range has been measured.
+- Found while implementing:
+  - §6 E2 had the direction wrong (fixed above): the converter's clamp check is `sizes·reach < 2^e·2^15` [up: `functions/hybrid/experts_frame.py:66`], so relieving it needs a higher exponent.
+  - §7's pairs are per MoE block, but upstream indexes `gain_bits_by_layer` by frame layer [up: `functions/hybrid/experts_frame.py:126`; `functions/hybrid/frame.py:105`]: 60 entries for Ultra, not 48. `gains.py` maps one to the other.
+  - §6 has no rule for E5, E7, M8, or E1 when a shift leaves the faint share in (2^-12, 2^-10]; the tool calls these "review".
+  - Nano has no `moe_latent_size`, so its E3 is partly unmeasured.
 
 ## References
 

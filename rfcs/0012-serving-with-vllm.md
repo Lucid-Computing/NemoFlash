@@ -222,6 +222,12 @@ Writing a 1K batch of 120 replies: memory-bound decode streams ≈ 72.9 GB per c
 - **Q4.** `docs/SPEC.md` §11 Q6, sleep against reload. Settled by V3 and V7 together with RFC 0009.
 - **R1.** NVIDIA's model card targets vLLM 0.22 [hf: `README.md:280`]; regressions in 0.32's NemotronH path would be upstream vLLM bugs we cannot patch without leaving "stock vLLM".
 
+## Implementation status
+
+Written, not run.
+- Series 8, `[rfc0012 1/1]` in `fork/patches/`: `run/write.py` bounds the KV cache to 8 GiB a card for NemotronH configs 8192 wide or more, and leaves Super's and Nano's settings unchanged [ours: `tests/ultra_writer.py` in isolation]. No `hf_overrides` fallback is written before V1 runs.
+- `tools/writer_v1.py` runs V1 offline with `trust_remote_code=False` and compares the block kinds that transformers and vLLM resolve with the pinned 108-block pattern. Only its plumbing is tested, against fake libraries [ours: `tests/test_writer_v1.py`]. Here it ends `V1: MISSING`, exit 3; vLLM has not run.
+
 ## References
 
 - [docs/SPEC.md](../docs/SPEC.md) §6.6, §6.7, §11

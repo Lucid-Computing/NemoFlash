@@ -239,6 +239,17 @@ Decision rules:
 4. **Page-cache eviction under pressure.** If vLLM wakes while the prover pins, the kernel may evict unpinned pages. Mitigation: `--pin`, and RFC 0012's turn order (vLLM sleeps before the prover's batch). Owner: serving.
 5. **Open.** Does depth 60 add live buffers past one layer's (M-3)? Upstream's formula has no depth term beyond weights.
 
+## Implementation status
+
+Written, not run.
+- Series 6 is `[rfc0009 1/4]` to `[rfc0009 4/4]` in `fork/patches/`: `NEMOFLASH_CARD_BYTES` grows the planner's `ROOMY` and `ROOM`, setup's `--room` values and the prover's default room by `CARD − 84.9e9`. Unset or 84.9e9, each is upstream's to the byte [ours: `tests/ultra_card.py` in isolation; a standalone g++ copy of the C++ expression]. `start.py` takes H200s; `fit.py` falls back to the site's card; `kept_gib` grows past 2^34 in bf16.
+- `tools/hbm_estimate.py --room-rule additive` gives 14/7/3/1 slots a card at 141 GB [ours: `tests/test_hbm.py`]; CARD stays [est] until RFC 0003's A1 measures it.
+- The PK-digest test (Super's keys unchanged with the variable unset) has not run.
+- Found while implementing:
+  - Two `--room` sites missing from §1's table: `run/long/setup.py:357` and the class line `run/setup.py:1305` [up].
+  - §5's "raise the cap to the next power of two" would halve the ask, since `most` is both cap and divisor [up: `run/setup.py:348`]; 4/4 drops the cap and keeps upstream's slope.
+  - Setup has no model-keyed disk kind for §5's `ultra: 1100` [up: `run/setup.py:1297,1299`]; none is added.
+
 ## References
 
 - [docs/SPEC.md](../docs/SPEC.md) §5.3, §6.6, §8

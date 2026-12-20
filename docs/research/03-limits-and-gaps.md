@@ -33,7 +33,7 @@ The spec's "lean" level ([SPEC §5.2](../SPEC.md#52-bounds-ultra-exceeds-on-the-
 | attention heads | 64 | 32 | 40 | ≤ 248, % 8 | python `takes.py:9` | ok |
 | Mamba heads | 256 | 128 | — | ≤ 248, % 8 | python `takes.py:15` | **OVER (B2)** |
 | | | | | < 256 | lean-proved `MixScanRules.lean:22` | **OVER (B2)** |
-| Mamba d_inner = heads × 64 | 16384 | 8192 | — | < 2^14 | python `scan.py:42`; lean-proved `MixScanTop.lean:15` | **OVER (B2)** |
+| Mamba d_inner = heads × 64 | 16384 | 8192 | — | < 2^14 | python `scan.py:43`; lean-proved `MixScanTop.lean:15` | **OVER (B2)** |
 | heads a group | 32 | 16 | — | ≤ 16 | python `takes.py:31`; kernel `scan_folds.cu:12,137`; lean-checked `DslWalkFloats.lean:109` | **OVER (B3)** |
 | groups | 8 | 8 | — | ≤ 32 | lean-checked `DslWalkFloats.lean:109` | ok |
 | experts | 512 | 512 | 128 | ≤ 1024 | lean-proved `MixExperts.lean:14` | ok |
@@ -86,7 +86,7 @@ The walk checks it as `(mix (·.scan.ok), "Mamba2", "heads under 256, a multiple
 ```python
             and c["scan_heads"] * CHANNELS < 2**14
 ```
-[up: `functions/hybrid/scan.py:42`, with `CHANNELS = 64`]
+[up: `functions/hybrid/scan.py:43`, with `CHANNELS = 64`]
 
 Python also refuses at 248, `("Mamba2.heads", 8, 8, 248)` [up: `functions/hybrid/takes.py:15`].
 
@@ -113,7 +113,7 @@ Here `frame.width = members × 64`, "A group's channels, for its norm" [up: `lea
 
 The theorems therefore need d_inner ≤ 2^14 and members < 256. They do not need heads < 256. Replacing the predicate by `heads ≤ 256 ∧ members < 256` keeps `wide.2.1` true: at heads = 256 with one group the norm would be 2^14 wide, and `members < 256` excludes exactly that case. The change looks mechanical. Its first test is the [RFC 0005](../../rfcs/0005-mamba2-wide-heads.md) spike. Going past 256 heads would break `wide.2.2` and the 547-point size budget of `total`, a much larger change.
 
-Python has the same strict form (`scan.py:42`). Why Python's bound is strict is not documented. One possible reason is a channel index that also needs a sentinel value. The spike must find it (RFC 0005, R2).
+Python has the same strict form (`scan.py:43`). Why Python's bound is strict is not documented. One possible reason is a channel index that also needs a sentinel value. The spike must find it (RFC 0005, R2).
 
 ### 3.3 B3: 32 heads a group against 16
 
@@ -267,7 +267,7 @@ These findings were applied to [SPEC.md](../SPEC.md) and `configs/flashprove-lim
 
 1. **A sixth blocker, "B6", was dropped.**
    - An earlier SPEC listed d_inner "≤ 16384 in a range lemma, lean (at the edge), `MixScanSizes.lean:77`", with "Confirm 16384 is inclusive … if so no change".
-   - The cited line bounds a 14-bit mantissa. The real bound is d_inner < 2^14 (strict), at `scan.py:42` and `MixScanTop.lean:15`. Ultra fails it, and it is the same bound as B2, which now covers it.
+   - The cited line bounds a 14-bit mantissa. The real bound is d_inner < 2^14 (strict), at `scan.py:43` and `MixScanTop.lean:15`. Ultra fails it, and it is the same bound as B2, which now covers it.
    - `configs/flashprove-limits.json` now reads `max_exclusive: 16384` at the python and lean levels, citing those two lines.
 2. **`Scan.ok` "to heads ≤ 512" became `heads ≤ 256 ∧ members < 256`.** 512 heads would break `wide.2.2` (d_inner ≤ 2^14) and the `total` size budget; 256 is enough for Ultra.
 3. **B3's level.** It was labelled "Lean re-proof". The 16 is a kernel tile plus a lean-checked line that no theorem reads (§3.3); SPEC now says kernel re-tiling.

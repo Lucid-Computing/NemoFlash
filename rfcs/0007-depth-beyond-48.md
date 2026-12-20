@@ -140,7 +140,7 @@ Ultra's widths dominate the totals: d_model 2×, experts 3.8× per token. [RFC 0
 **Done when** 1–3 pass at M1, and 4 and 5 at M2, with logs.
 
 **Status (2026-12-20).** §1's Python cap is written as series 3 of the queue (`fork/patches/0005`): `functions/hybrid/takes.py:33` to 64, `spec/TAKEN.md:42`, and item 1's pair in `tests/takes.py`. It is not run. Two departures from §1, found in writing it:
-- `ULTRA_WIDE` is not in series 3. Its 256 Mamba heads are refused by `functions/hybrid/scan.py:42` until RFC 0005 lands, so it comes with series 4 and 5.
+- `ULTRA_WIDE` is not in series 3. Its 256 Mamba heads are refused by `functions/hybrid/scan.py:43` until RFC 0005 lands, so it comes with series 4 and 5.
 - Item 1's second line cannot hold as written. `takes.py` bounds each text by the text's own shape (`takes.frame(model)` is `model["shape"]` [up: `functions/exact/takes.py:28-29`]), not by the planner shape `WIDE`. Once §1 lifts the cap, every hybrid text may have up to 64 layers; hidden-bf16 stays at 48 through its own text's `private depth <= 48` [up: `examples/hidden-bf16.model:15`]. Item 5's regression covers what that line meant.
 
 ## Alternatives considered
@@ -155,6 +155,10 @@ Ultra's widths dominate the totals: d_model 2×, experts 3.8× per token. [RFC 0
 2. **R2. Frame words over 2^26** if the bf16 frame scales faster than linearly. *Action:* test item 2. Mitigation: `--padding skip`, as hybrid already uses [up: `run/setup.py:90`].
 3. **R3. Keep time and RAM at Ultra width × 60 layers** exceed the host's budget. *Action:* RFC 0011 measures; [RFC 0003](0003-hardware-platform.md) sizes the host at 4 TB.
 4. **R4. Bits drop below the floor RFC 0010 sets.** *Action:* read keep's bits on the toy (test item 3) and on Ultra's key.
+
+## Implementation status
+
+Written, not run. Series 3, `[rfc0007 1/1]`, lifts Python's depth cap to 64; `ULTRA_WIDE` came with series 5, as §1 now requires. `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The planner dry run (#24) and `mu-60` (#25) are not run.
 
 ## References
 

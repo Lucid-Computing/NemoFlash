@@ -198,6 +198,18 @@ On P2, per key [est]: build 3 h (once); keep + klq ≈ 4–6 h; emit 2–4 h; sp
 - **Q3.** Can bars past 1K be listed for our 8K text from our own calibration, or only exact replies pass at 8K? This depends on RFC 0013's sample sizes.
 - **R.** Upstream changes the list formats in a version bump; the `upstream-sync` workflow catches it.
 
+## Implementation status
+
+Tools written, not run on a key.
+- `tools/release.py` builds `RELEASE.json` (`schemas/release.schema.json`) from §2's gate manifests. It refuses a key whose keep, klq, keep with records or make run is missing, failed, or of another pin or model.
+- It prints each list file's lines in upstream's format at the pin, and `check-lists` checks that a fork's list files are upstream's bytes followed by exactly ours [ours: `tests/test_release.py`].
+- `sign` and `verify` wrap `ssh-keygen -Y`; ssh-keygen was absent here, so they have not run.
+- Found while implementing:
+  - `client/kits.txt` lists `published.folder_sum`, a BLAKE2b-tagged sum, not a SHA-256 of the VK [up: `run/kit.py:181`].
+  - A comment line would break upstream's own tests in `plan/written.txt` and `client/src/road/labelled.txt` [up: `tests/labels.py:9-10,16`], so those two files get no marker.
+  - §3 omits `proved/programs.sums`, which clients need for a verdict under a key they do not keep [up: `spec/PROTOCOL.md:168`]; the tool supports it.
+  - `run/lean.sums` is tied to one klv build [up: `run/lean.py:122`]. Since series 4 and 5 change `lean/`, our lines need our build named; this is undecided.
+
 ## References
 
 - [docs/SPEC.md](../docs/SPEC.md) §6.8, §7

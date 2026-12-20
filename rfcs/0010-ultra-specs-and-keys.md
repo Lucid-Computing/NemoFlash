@@ -279,6 +279,17 @@ Planning runs on P2. The 8K set is four plans plus the shared commit programs, s
 4. **Open.** `start_token` and `Question.length` for Ultra's tokenizer and template: RFC 0004 and RFC 0012.
 5. **Open.** Whether lowering a 108-block source writes the 60-layer line of §2 or another valid grouping. The diff in §1 step 3 settles it.
 
+## Implementation status
+
+Written, not run. Series 9 is `[rfc0010 1/2]` to `[rfc0010 2/2]` in `fork/patches/`, with copies in `texts/ultra-bf16/` that `tests/test_texts.py` holds equal to the queue and to the source's 108 blocks [ours].
+- The texts: eps `1511157236343242752` by upstream's rule [up: `statement/sources.py:279-280`]; `used_tokens` left at its default `all`; slots 112/56/24/8.
+- Rung 5 (`tests/unseen/ultra.*`): two layers at Ultra's widths with private sizes; it needs P1.
+- No `./fp lower`, `./fp check`, planning or key has met them.
+- Found while implementing:
+  - The series must land after series 4 and 5: upstream's quick `tests/host.py` reads every `examples/*.par` and would refuse these texts until the bounds widen.
+  - `./fp lower` writes the canonical form, with blocks inlined, so §1 step 3 compares digests, not text.
+  - The `.par` slot check of the regression plan lives in `tests/test_hbm.py` (`check_par_slots`); it compares with 8 × the additive estimate until M-2's fits exist.
+
 ## References
 
 - [docs/SPEC.md](../docs/SPEC.md) §5.2, §6.2, §6.5, §8

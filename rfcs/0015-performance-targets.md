@@ -217,6 +217,16 @@ None from measurement. Optimisations O1, O3 and O7 produce new keys. Each must b
 - **Q2.** Layout B needs a search with no definite end ("A faster one may exist" [up: `guide/performance.md:20`]). We time-box it to 1 day.
 - **R1.** If the weight term forces host streaming, the 1K rate may land under the floor. The fallback is O1 and O7 first, then a degraded-target decision recorded in `docs/SPEC.md`.
 
+## Implementation status
+
+Tools written, no run measured.
+- `tools/perf.py` reads the prover's batch line with one regex, writes §7's records from a done manifest, tabulates `perf/RESULTS.md` and checks §2's floors without rounding [ours: `tests/test_perf.py`, synthetic logs including upstream's Super arithmetic].
+- Found while implementing:
+  - The prover prints milliseconds, not seconds [up: `prover/main.cpp:624-625`].
+  - It numbers batches from 0 [up: `prover/main.cpp:739,747`]; the tool reads "batches 1 to 9" as printed numbers 1 to 9, unconfirmed until a run.
+  - Upstream's 20.6 s comes from requests of 995 tokens [up: `guide/performance.md:16`], while 996 is the hidden maximum [up: `guide/performance.md:27`].
+  - The prover refuses to start with `LD_PRELOAD`, `NSYS_`, `CUPTI` and most `CUDA_*` variables [up: `prover/main.cpp:795-801,829`], so §4's Nsight plan will likely be refused; `--profile` may be the route. Unverified.
+
 ## References
 
 - [docs/SPEC.md](../docs/SPEC.md) §3.3, §8, §10

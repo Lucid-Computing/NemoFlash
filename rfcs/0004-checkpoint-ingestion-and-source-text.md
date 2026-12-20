@@ -119,7 +119,7 @@ The block words are those of Ultra's `config.json` (`mamba`, `attention`, `moe`)
 | `functions/exact/frame.py:51`, `:79` (`Model(…, json.loads(…config.json…))`; `hybrid/frame.py:69` reads `self.model.config`) | `read_config(checkpoint)` |
 | `statement/weights.py:96` (`own = json.loads(…)` for family `hybrid`, mapped by `HYBRID` `:14-20`) and `:140` (`held`) | `read_config(folder)` |
 | `run/setup.py:1291` (`config = json.loads(…)`, `inner` feeds `probed()` `:223`) | `read_config(o.checkpoint)` |
-| `run/setup.py:694` (`same_checkpoint`), `run/long/setup.py:550`, `run/text.py:273` | unchanged: they compare raw files or read token ids only |
+| `run/setup.py:694` (`same_checkpoint`), `run/text.py:273` | unchanged: they compare raw files or read token ids only (`run/long/setup.py:550` was here; see Implementation status) |
 | `run/write.py:135,188` (vLLM writer) | unchanged: vLLM reads the native form |
 
 Sites that already go through `words_of` are fixed by the normaliser alone:
@@ -261,6 +261,19 @@ Here, [tests/test_tools.py](../tests/test_tools.py) already checks our own reade
 2. **The start token.** If `formed` takes another token, for example because of a template difference in the system turn (`run/text.py:328`), the text changes. *Action:* test 2.
 3. **Upstream adopts the list form itself.** *Action:* `upstream-sync` watches `known.py` and `source.py`. Drop our patch if upstream lands an equivalent.
 4. **Hugging Face revision rewrites.** *Action:* we pin by commit, and the SHA-256 list detects any change.
+
+## Implementation status
+
+Written, not run. Series 2 is `[rfc0004 1/5]` to `[rfc0004 5/5]` in `fork/patches/`; `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours].
+- 1/5 to 3/5: `normalized()` and `read_config()`, the readers, `examples/nemotron-ultra.model` and its test, as designed.
+- 4/5: `run/setup.py --pinned FILE`, also taken by `run/long/setup.py`, refuses a checkpoint that differs from its SHA-256 list and names the missing and altered files. Its parser reads all 232 lines of `configs/ultra-checkpoint.sha256` [ours].
+- 5/5: tests 5 to 7 in `tests/ultra_config.py`, on safetensors headers built from `shapes.tensors()` with no tensor bytes.
+- No upstream code has run on these commits; the `--pinned` logic and its unit test ran in isolation [ours]. Test 8 (the pin on a real download) is manual and not done.
+- Found while implementing:
+  - `run/long/setup.py` cannot stay unchanged (§2's table). Its raw config becomes `inner` and reaches `probed()` [up: `run/long/setup.py:550,656`; `run/setup.py:226-228`], which reads `hybrid_override_pattern` or `num_hidden_layers`, so an Ultra length key would raise `KeyError`. 2/5 reads it through `read_config`.
+  - `tests/spec.py` reads every `examples/*.model` as a spec except upstream's own sources [up: `tests/spec.py:162`], and `spec.read` refuses real numerics [up: `statement/spec.py:30-31`]. 3/5 adds `nemotron-ultra` to that list.
+  - `functions/hybrid/frame.py` does not fall through silently on the list form: `about` has no `"rotary"` key, so it raises `KeyError` [up: `functions/hybrid/frame.py:36,77`]. Loud, but far from the cause; the fix is the same.
+  - Test 5's "headers of shards 1 and 5" cannot pass `check_floats` alone, which ends with `agreed()` over every tensor [up: `functions/menu/look.py:315`]; the test builds headers for all tensors.
 
 ## References
 

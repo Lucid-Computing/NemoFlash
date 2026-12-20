@@ -195,7 +195,7 @@ Each bound has a **level**, defined in `configs/flashprove-limits.json`:
 | # | Size | Ultra | Bound | Levels | Where | RFC |
 |---|---|---|---|---|---|---|
 | B1 | FlashProve layers | 60 | ≤ 48 (Lean allows 96) | python | `functions/hybrid/takes.py:33`; `spec/TAKEN.md:42` | 0007 |
-| B2 | Mamba heads, i.e. d_inner = 64 · heads | 256, d_inner = 2^14 exactly | heads ≤ 248 (python) and < 256 (Lean); 64 · heads < 2^14 (both) | python, **lean** | `functions/hybrid/takes.py:15`; `functions/hybrid/scan.py:42`; `lean/KL/MixScanRules.lean:22` (`Scan.ok`); `lean/KL/MixScanTop.lean:15` (`wide`) | 0005 |
+| B2 | Mamba heads, i.e. d_inner = 64 · heads | 256, d_inner = 2^14 exactly | heads ≤ 248 (python) and < 256 (Lean); 64 · heads < 2^14 (both) | python, **lean** | `functions/hybrid/takes.py:15`; `functions/hybrid/scan.py:43`; `lean/KL/MixScanRules.lean:22` (`Scan.ok`); `lean/KL/MixScanTop.lean:15` (`wide`) | 0005 |
 | B3 | Mamba heads a group | 32 | ≤ 16 | python, lean-check, **kernel** | `functions/hybrid/takes.py:31`; `lean/KL/DslWalkFloats.lean:109`; `functions/hybrid/scan_folds.cu:12,56` (`addStates` tiling) | 0005 |
 | B4 | Shared expert hidden | 10240 | ≤ 2^13 | python, **lean** | `functions/hybrid/takes.py:14`; `lean/KL/MixExperts.lean:14` (`Experts.ok`) | 0006 |
 | B5 | Expert table: experts × max(hidden, latent), and experts / 8 × hidden | 2,621,440 and 327,680 | ≤ 2^21 and ≤ 2^18 | python, lean-check | `functions/hybrid/takes.py:32`; `lean/KL/DslWalkFloats.lean:110`; `spec/TAKEN.md:42` | 0006 |
@@ -289,7 +289,7 @@ Changes by bound:
 | Bound | Change | Kind of work |
 |---|---|---|
 | B1 depth | Lift Python's cap to 64. Tenant bits are 2 a layer, and only where a layer has both kinds of its pair; a public text fixes each layer's kinds, so it has **none** [up: `spec/MIXED.md` §2]. Several upstream sites read `num_hidden_layers` or `hybrid_override_pattern` directly (RFC 0004). Planner, frame stacking and file counts (≤ 56 files, frame ≤ 2^26 words) are re-checked at 60 layers | engineering, plus the first run past 48 |
-| B2 Mamba width | Lean: `Scan.ok` from `heads < 256` to `heads ≤ 256` with `members < 256`; `MixScanTop.wide` from `< 2^14` to `≤ 2^14`. Re-prove the dependent lemmas. Python: `scan.py:42` to `≤ 2**14`, and `takes.py` SIZES to 256. **Not** beyond 256: that would break the d_inner ≤ 2^14 budget the theorems need | **Lean re-proof** (expected light) |
+| B2 Mamba width | Lean: `Scan.ok` from `heads < 256` to `heads ≤ 256` with `members < 256`; `MixScanTop.wide` from `< 2^14` to `≤ 2^14`. Re-prove the dependent lemmas. Python: `scan.py:43` to `≤ 2**14`, and `takes.py` SIZES to 256. **Not** beyond 256: that would break the d_inner ≤ 2^14 budget the theorems need | **Lean re-proof** (expected light) |
 | B3 heads a group | Re-tile `addStates` (`OWN = 4, TEAMS = 4`, static shared memory just under 48 KiB) for 32 members, or loop over two half-groups. Lift the Python check and the Lean `cards` check, which no theorem reads. CPU = GPU byte equality on toys at 32 a group | **kernel**, no re-proof |
 | B4 shared | Lean `Experts.ok`: `shared ≤ 2^14`. Re-close the size bound in `MixExpertsTotal` (arithmetic, `norm_num`). Python `takes.py` to match | **Lean re-proof** (expected light) |
 | B5 expert table | Find what `pool / 8 · picked ≤ 2^18` and `pool · max ≤ 2^21` protect in planner and prover (a one-week spike), then raise them to 2^19 and 2^22, or split each card's experts into two tables | engineering, maybe kernel |
@@ -488,7 +488,7 @@ pw = person-weeks. GPU time is budgeted in RFC 0003 (~9,400–11,400 P1 GPU-hour
 ## 11. Open questions
 
 Each is tracked in its RFC:
-1. Why Python's `scan.py:42` check is strict (`< 2**14`) when the theorems need only `≤ 2^14`, and whether a planner layout relies on it. (0005)
+1. Why Python's `scan.py:43` check is strict (`< 2**14`) when the theorems need only `≤ 2^14`, and whether a planner layout relies on it. (0005)
 2. Can `addStates` hold 32 members a group in its shared memory, or does it take two passes? (0005)
 3. What `pool / 8 · picked ≤ 2^18` protects in planner and prover. (0006)
 4. Does vLLM 0.32's NemotronH path round the Mamba and router stores the way upstream fitted for Super [up: `THIRD_PARTY.md:44`]? (0012)

@@ -49,6 +49,7 @@ python3 tools/manifest.py validate out/runs/<id>/MANIFEST.json      # RFC 0016
 python3 tools/pipeline.py status --target m3                        # which steps are done, ready or blocked, from manifests
 python3 tools/pipeline.py runbooks > ops/RUNBOOKS.md                # after any change to the step table
 python3 tools/fork.py submodule                                     # the mounted fork's commit and merge base (MISSING until it exists)
+python3 tools/fork.py compile FORK --pin PIN                        # compile the queue's .cu/.cpp changes by upstream's Makefile; ptxas registers and shared memory, warnings against the pin (nvcc 13.4+, g++ 13)
 python3 tools/m1.py predict                                         # the bounds B1-B5 each text breaks, from the limits table
 python3 tools/m1.py all --fork FORK --pin PIN                       # upstream's ./fp lower and ./fp check on Ultra and the toys; needs numpy and an unprivileged account
 python3 tools/calibrate/__main__.py run --dry configs/nemotron-3-ultra.json   # RFC 0008's plan; the run itself needs torch and a GPU

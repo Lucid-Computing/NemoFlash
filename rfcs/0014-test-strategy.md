@@ -266,6 +266,8 @@ Rung 3 at the text level, and rung 4 item 1's `./fp check`, have run on CPU [our
 - Each mini-Ultra member, lowered by the queue, passes `./fp check` there. Lowered by the pin and brought in one bound at a time, each is refused for exactly B2, B3 and B4, plus B1 for `mu-60`, and nothing else. That is upstream's own verdict for what `tests/test_toys.py` predicts from the limits table.
 - The rest of rung 4 (draws, CPU = GPU, Lean on the reference, keep, the suite) has not run.
 
+M2's `check.sh` gate is partly met, off P2. All of the fork's `lean/` builds with series 4 and 5, its axioms walk passes, and the changed modules replay, but `check.sh` itself refused to start on a 15 GB container [ours, 2026-12-21; RFC 0005's implementation status]. The queue's C++ and CUDA changes compile for sm_90a; none is linked or run [ours, same day].
+
 Of rung 2, only the CPU-only Python tests that the queue touches have run (`takes`, `spec`, `members`, `host`, the `ultra_*` tests), and they pass; `tests/keys.py` needs the built client [ours, 2026-12-20]. The repo's own suite is `python3 -m unittest discover -s tests` [ours]. The fork's `quick`, `slow`, `lean` and `gpu` workflows are written (series 1) and have not run.
 
 ## References

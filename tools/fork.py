@@ -22,12 +22,21 @@ source of truth; until a maintainer creates it, this folder is the queue, and
       commit this repository records, its merge base with the pin is the pin, and its queue passes
       check's lint. Absent, it says MISSING and exits 3.
 
-Exit codes follow upstream's tests: 0 ok, 1 FAIL, 3 MISSING (git or the network).
+  python3 tools/fork.py compile DIR [--pin PIN] [--build BUILD]
+      compile, by upstream's own Makefile rules (sm_90a), each C++ and CUDA file the queue changes
+      in DIR, with ptxas's resource report; with --pin, the same files in a tree of the pin, and
+      a FAIL if the queue adds a warning or a kernel's static shared memory passes 48 KiB. Needs
+      nvcc 13.4 or a newer 13 on PATH, g++ 13 and CUTLASS (CUTLASS, CUDA as upstream's Makefile
+      reads them; upstream's README takes CUTLASS out of a hash-pinned wheel). Objects are not
+      linked and nothing runs on a GPU: "compiles" says only that.
+
+Exit codes follow upstream's tests: 0 ok, 1 FAIL, 3 MISSING (git, the network, or a compiler).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -155,7 +164,8 @@ def export(folder: Path) -> int:
     for p in PATCHES.glob("*.patch"):
         p.unlink()
     PATCHES.mkdir(parents=True, exist_ok=True)
-    git("format-patch", "-q", "--zero-commit", "--no-signature", "-o", str(PATCHES), f"{PIN}..HEAD", cwd=folder)
+    git("-c", "core.abbrev=8", "format-patch", "-q", "--zero-commit", "--no-signature",  # fixed width: exports compare across clones
+         "-o", str(PATCHES), f"{PIN}..HEAD", cwd=folder)
     print(f"{len(list(PATCHES.glob('*.patch')))} patches in {PATCHES.relative_to(ROOT)}")
     return 0
 
@@ -179,6 +189,105 @@ def check_submodule(folder: Path) -> int:
     return 1 if errors else 0
 
 
+PTXAS_ENTRY = re.compile(r"ptxas info\s*: Compiling entry function '([^']+)' for '(sm_\w+)'")
+PTXAS_USED = re.compile(r"ptxas info\s*: Used (\d+) registers(?:, used (\d+) barriers)?(?:, (\d+) bytes smem)?")
+WARNING = re.compile(r"^(\S+?):\d+:\d+: warning: (.*)$|^(\S+?)\(\d+\): warning #\d+-D: (.*)$")
+SMEM_LIMIT = 48 * 1024  # static shared memory a block may hold without opting in
+
+
+def changed_sources(folder: Path) -> list[str]:
+    """The .cu and .cpp files the queue changes past the pin, which make compiles one by one (headers ride along)."""
+    out = git("diff", "--name-only", f"{PIN}..HEAD", cwd=folder)
+    return sorted(f for f in out.split() if f.endswith((".cu", ".cpp")) and (folder / f).is_file())
+
+
+def ptxas_report(log: str) -> list[dict]:
+    """[{kernel (mangled), arch, registers, barriers, smem}] from nvcc's -Xptxas -v lines, in order."""
+    kernels, current = [], None
+    for line in log.splitlines():
+        m = PTXAS_ENTRY.search(line)
+        if m:
+            current = {"kernel": m.group(1), "arch": m.group(2)}
+            continue
+        m = PTXAS_USED.search(line)
+        if m and current is not None:
+            current.update(registers=int(m.group(1)), barriers=int(m.group(2) or 0), smem=int(m.group(3) or 0))
+            kernels.append(current)
+            current = None
+    return kernels
+
+
+def warnings_of(log: str) -> list[str]:
+    """Each compiler warning as 'file: text', without line numbers, so that two trees compare."""
+    out = []
+    for line in log.splitlines():
+        m = WARNING.match(line.strip())
+        if m:
+            out.append(f"{m.group(1) or m.group(3)}: {m.group(2) or m.group(4)}")
+    return out
+
+
+def short(mangled: str) -> str:
+    """A kernel's demangled name without its arguments, if c++filt is at hand; else the mangled name."""
+    if shutil.which("c++filt"):
+        name = subprocess.run(["c++filt", mangled], capture_output=True, text=True).stdout.strip()
+        if name and name != mangled:
+            return re.sub(r"\(anonymous namespace\)::", "", name).split("(", 1)[0]
+    return mangled
+
+
+def compile_one(tree: Path, source: str, build: Path) -> tuple[int, str]:
+    """make BUILD/SOURCE.o with -Xptxas -v; (exit code, the whole output)."""
+    env = {k: v for k, v in os.environ.items() if k not in ("FLAGS", "SKIP", "CXX", "CHECKED")}
+    cmd = ["make", "--no-print-directory", f"BUILD={build}", 'FLAGS=-Xptxas -v', f"{build}/{source}.o"]
+    for var in ("CUTLASS", "CUDA"):
+        if env.get(var):
+            cmd.insert(2, f"{var}={env[var]}")
+    r = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+
+def compile_queue(folder: Path, pin: Path | None, build: Path) -> int:
+    for tool in ("nvcc", "g++"):
+        if not shutil.which(tool):
+            print(f"MISSING: {tool}")
+            return 3
+    nv = subprocess.run(["nvcc", "--version"], capture_output=True, text=True).stdout
+    gxx = subprocess.run(["g++", "-dumpversion"], capture_output=True, text=True).stdout.strip()
+    if not re.search(r"release 13\.[4-9]", nv) or gxx.split(".")[0] != "13":
+        print(f"MISSING: upstream's Makefile needs CUDA 13.4 or a newer 13 and g++ 13 (nvcc says "
+              f"{(re.findall(r'release [0-9.]+', nv) or ['nothing'])[0]}, g++ {gxx})")
+        return 3
+    sources = changed_sources(folder)
+    errors = []
+    for src in sources:
+        trees = [("queue", folder)] + ([("pin", pin)] if pin and (pin / src).is_file() else [])
+        seen = {}
+        for name, tree in trees:
+            code, log = compile_one(tree, src, build / name)
+            seen[name] = (code, warnings_of(log), ptxas_report(log))
+            kernels = seen[name][2]
+            top = max((k["smem"] for k in kernels), default=0)
+            print(f"{name:5s} {src}: exit code {code}; {len(seen[name][1])} warning(s); {len(kernels)} kernel(s)"
+                  + (f", most static shared memory {top} bytes" if kernels else ""))
+            for k in kernels:
+                print(f"        {short(k['kernel'])[:80]}: {k['registers']} registers, {k['barriers']} barriers, {k['smem']} bytes smem")
+            if code:
+                errors.append(f"{name} {src}: exit code {code}: {log.strip().splitlines()[-1][:200] if log.strip() else ''}")
+        q = seen["queue"]
+        if any(k["smem"] > SMEM_LIMIT for k in q[2]):
+            errors.append(f"{src}: a kernel holds more than {SMEM_LIMIT} bytes of static shared memory")
+        if "pin" in seen:
+            added = [w for w in q[1] if w not in seen["pin"][1]]
+            if added:
+                errors.append(f"{src}: the queue adds warnings: {'; '.join(added)[:300]}")
+    for line in errors:
+        print(f"FAIL: {line}")
+    print(f"fork compile: {len(sources)} changed source(s), {len(errors)} problem(s)" + ("" if errors else "; ok")
+          + " (compiled only: not linked, not run)")
+    return 1 if errors else 0
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -190,6 +299,10 @@ def main(argv: list[str]) -> int:
     c.add_argument("--upstream", default=UPSTREAM)
     e = sub.add_parser("export")
     e.add_argument("dir", type=Path)
+    k = sub.add_parser("compile")
+    k.add_argument("dir", type=Path)
+    k.add_argument("--pin", type=Path, help="a tree of the pin, to compare warnings and kernels")
+    k.add_argument("--build", type=Path, default=ROOT / "out" / "fork-compile", help="object folders (git-ignored)")
     s = sub.add_parser("submodule")
     s.add_argument("--path", type=Path, default=SUBMODULE, help="the fork's checkout (default third_party/flashprove)")
     a = ap.parse_args(argv)
@@ -198,6 +311,12 @@ def main(argv: list[str]) -> int:
         return 3
     if a.cmd == "submodule":
         return check_submodule(a.path)
+    if a.cmd == "compile":
+        try:
+            return compile_queue(a.dir.resolve(), a.pin.resolve() if a.pin else None, a.build.resolve())
+        except Failed as e:
+            print(f"FAIL: {e}")
+            return 1
     try:
         if a.cmd == "materialize":
             materialize(a.dir, a.upstream)

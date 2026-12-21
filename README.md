@@ -13,11 +13,13 @@ What separates it from FlashProve is size, not kind.
 
 ## Status
 
-**Phase 1: the MVP is written on paper.** The specification and RFCs are drafts for review. No run has been made on Ultra's weights. Of the fork's code, two things have run on CPU, and both pass:
+**Phase 1: the MVP is written on paper.** The specification and RFCs are drafts for review. No run has been made on Ultra's weights. Of the fork's code, four things have run without a GPU, and all pass:
 - upstream's CPU-only Python tests that the queue touches;
-- M1's texts check (`tools/m1.py`, RFC 0010). The fork lowers Ultra's source to the very model of `texts/ultra-bf16/` (same digest), and `./fp check` takes its 1K and 8K texts on H200 cards. The pin refuses them for B1–B5 and memory alone, exactly as our limits table predicts, and refuses each mini-Ultra toy for exactly its predicted bounds.
+- M1's texts check (`tools/m1.py`, RFC 0010). The fork lowers Ultra's source to the very model of `texts/ultra-bf16/` (same digest), and `./fp check` takes its 1K and 8K texts on H200 cards. The pin refuses them for B1–B5 and memory alone, exactly as our limits table predicts, and refuses each mini-Ultra toy for exactly its predicted bounds;
+- the Lean re-proofs of B2 and B4. All of the fork's `lean/` builds (22,731 jobs, no `sorry`); `check.sh`'s axioms walk passes by hand; the 11 changed modules replay in Lean's kernel;
+- the CUDA and C++ changes compile for sm_90a (`tools/fork.py compile`), with `addStates`'s shared memory as at the pin.
 
-No full Lean check, no CUDA or C++ compile, no full test suite and no GPU run exists.
+`check.sh` itself has not passed: it needs 16 GB free, and the container that ran these had 15 GB. No CUDA code has been linked or run, no full test suite has run, and nothing has run on a GPU.
 
 The plan is tracked as GitHub issues, epic #3, with one epic per milestone; [docs/ROADMAP.md](docs/ROADMAP.md) mirrors it, with what each task waits on.
 
@@ -80,6 +82,7 @@ python3 tools/pin_checkpoint.py --help                            # SHA-256 pin 
 python3 tools/nemotron_source.py text configs/nemotron-3-ultra.json --start-token 10   # FlashProve source text
 python3 tools/manifest.py --help                                  # run manifests (RFC 0016)
 python3 tools/fork.py check                                       # the fork's patch queue, replayed on the pin (network)
+python3 tools/fork.py compile FORK --pin PIN                      # compile the queue's C++/CUDA changes by upstream's Makefile (nvcc 13.4+, g++ 13)
 python3 tools/pipeline.py plan --target m3                        # every step to first light, in order, with its command
 python3 tools/m1.py all --fork FORK --pin PIN                      # M1: upstream's ./fp lower and ./fp check on Ultra and the toys (numpy, not root)
 python3 tools/release.py --help; python3 tools/perf.py --help     # RFC 0011 release lines; RFC 0015 perf records

@@ -229,5 +229,67 @@ class Queue(unittest.TestCase):
             self.assertIn(line.split("  #")[0], patch)
 
 
+class Compile(unittest.TestCase):
+    """tools/fork.py compile's parsing, on lines from a real run (nvcc 13.4.92, g++ 13.3, 2026-12-21)."""
+
+    LOG = """nvcc -gencode arch=compute_90a,code=sm_90a -std=c++20 -O3 -c functions/hybrid/scan_folds.cu
+ptxas info    : 12960 bytes gmem
+ptxas info    : Compiling entry function '_ZN6hybrid52_GLOBAL__N__03b858c3_13_scan_folds_cu_21354a5f_122638addReachENS_9ScanShapeENS_9ScanListsEPK2FePS3_' for 'sm_90a'
+ptxas info    : Function properties for _ZN6hybrid52_GLOBAL__N__03b858c3_13_scan_folds_cu_21354a5f_122638addReachENS_9ScanShapeENS_9ScanListsEPK2FePS3_
+ptxas info    : Used 64 registers, used 0 barriers
+ptxas info    : Compile time = 56.870 ms
+ptxas info    : Compiling entry function '_Z9addStatesv' for 'sm_90a'
+ptxas info    : Used 132 registers, used 1 barriers, 45056 bytes smem
+prover/program.cpp:1101:22: warning: unused variable ‘once’ [-Wunused-variable]
+functions/hybrid/scan.cu(12): warning #177-D: variable "x" was declared but never referenced
+"""
+
+    def test_ptxas(self):
+        ks = fork.ptxas_report(self.LOG)
+        self.assertEqual([(k["registers"], k["barriers"], k["smem"], k["arch"]) for k in ks],
+                         [(64, 0, 0, "sm_90a"), (132, 1, 45056, "sm_90a")])
+        self.assertTrue(ks[0]["kernel"].startswith("_ZN6hybrid"))
+        self.assertLess(max(k["smem"] for k in ks), fork.SMEM_LIMIT)
+
+    def test_warnings_drop_line_numbers(self):
+        self.assertEqual(fork.warnings_of(self.LOG), [
+            "prover/program.cpp: unused variable ‘once’ [-Wunused-variable]",
+            'functions/hybrid/scan.cu: variable "x" was declared but never referenced'])
+        moved = self.LOG.replace("1101:22", "1203:9")
+        self.assertEqual(fork.warnings_of(moved), fork.warnings_of(self.LOG))
+
+    def test_short_name(self):
+        if not shutil.which("c++filt"):
+            self.skipTest("no c++filt")
+        self.assertEqual(fork.short("_ZN6hybrid52_GLOBAL__N__03b858c3_13_scan_folds_cu_21354a5f_122638addReachENS_9ScanShapeENS_9ScanListsEPK2FePS3_"),
+                         "hybrid::addReach")
+
+    def test_changed_sources(self):
+        # The queue changes two kernels and two prover files: the files RFC 0005 and 0009 touch.
+        if not (PATCHES := ROOT / "fork" / "patches").is_dir():
+            self.skipTest("no queue")
+        named = set()
+        for patch in PATCHES.glob("*.patch"):
+            named |= set(re.findall(r"^diff --git a/(\S+\.(?:cu|cpp)) ", patch.read_text(), re.M))
+        self.assertEqual(named, {"functions/hybrid/scan_folds.cu", "functions/hybrid/scan_steps.cu",
+                                 "prover/main.cpp", "prover/program.cpp"})
+
+    def test_missing_compiler(self):
+        with mock_path(""), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(fork.compile_queue(ROOT, None, ROOT / "out" / "x"), 3)
+        self.assertIn("MISSING", out.getvalue())
+
+
+@contextlib.contextmanager
+def mock_path(value):
+    import os
+    old = os.environ.get("PATH")
+    os.environ["PATH"] = value
+    try:
+        yield
+    finally:
+        os.environ["PATH"] = old
+
+
 if __name__ == "__main__":
     unittest.main()

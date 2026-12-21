@@ -6,6 +6,7 @@ Pure Python 3.10+, standard library only. Nothing here touches GPUs, weights or 
     python3 eval/analyze.py report SCORES.jsonl --prereg eval/PREREG.md > eval/REPORT.md
     python3 eval/analyze.py report SCORES.jsonl --prereg eval/PREREG.md --draft --set redrawn_groups=500
     python3 eval/analyze.py coverage --sims 1000          # RFC 0013 test plan item 1
+    python3 eval/analyze.py power --bar 0.90               # RFC 0013 §4's sample sizes
     python3 eval/analyze.py prereg eval/PREREG.md         # parse and print the parameters
 
 `report` refuses a PREREG.md whose parameters still say TO FILL, unless --draft; a draft
@@ -33,11 +34,16 @@ SCORES.jsonl: one JSON object per line, one reply each:
 Definitions (fixed here, before any score is read):
 - A group is `size` replies to distinct prompts of one cell, judged by eval/rule.py's
   `group` with PREREG's salt and no --line-alarm. Passed is code 0; alarm is code 4.
-- Redrawn estimator (RFC 0013 §4.1): `redrawn_groups` groups drawn without replacement;
-  the rate is the share that pass. Its interval is the percentile interval of
-  `bootstrap_resamples` resamples of the cell's prompts; within each resample the rate is
-  redrawn with `bootstrap_inner_groups` groups (Monte Carlo noise only widens it). Copies
-  of a prompt in a resample count as distinct prompts and seeds (Request.copy).
+- Redrawn estimator (RFC 0013 §4.1): `redrawn_groups` (B) independent groups, each of
+  `group_size` distinct prompts; the rate is the share that pass. Its interval is
+  u_bounds: a one-sided Clopper-Pearson bound on the B groups brackets the rate's limit U,
+  a U-statistic of order 30, and a Chernoff bound for U-statistics over m = floor(n / 30)
+  (Hoeffding 1963) goes from U to the population's rate. Valid for any rule. The decision
+  rules read its one-sided bounds at `decision_level`.
+- Percentile interval (description only): `bootstrap_resamples` resamples of the cell's
+  prompts, each redrawn with `bootstrap_inner_groups` groups. Copies of a prompt in a
+  resample count as distinct prompts and seeds (Request.copy). It under-covers; 0
+  resamples leave it out.
 - Disjoint estimator (§4.2): a seeded shuffle into floor(n / size) groups; x of m pass;
   Clopper-Pearson exact interval.
 - Units per token of a reply: G / n, in 2^-10 nats (the group bar 7.75/256 nats is 31).
@@ -48,11 +54,15 @@ Definitions (fixed here, before any score is read):
 - Words: exact, consistent, too short to tell; "np" is every other word. Shown at T 0 and 1
   only (guide/scores.md:77: inexact replies at other temperatures aren't judged).
 - At limit: n >= limit.
-- A "lower bound" or "upper bound" is an end of the reported two-sided interval at `level`.
-- Coverage (`coverage`, RFC 0013 test plan item 1) on synthetic rules: the disjoint
-  Clopper-Pearson interval holds >= 94% at every rate tried; the redrawn percentile interval
-  does not (0.81-0.935 at 1,000 simulations when a group tolerates 2 misses of 30; far less
-  near 1 when it tolerates 0 or 1). Which interval decides is PREREG.md's to fix.
+- A "lower bound" or "upper bound" in a decision is the redrawn rate's one-sided u_bounds
+  end at `decision_level`. A decision that needs every cell to clear its bar is an
+  intersection-union test: no adjustment for the number of cells.
+- Coverage (`coverage`, RFC 0013 test plan item 1) on synthetic rules: u_bounds and the
+  disjoint Clopper-Pearson interval hold >= 94% at every rate tried, also near 1 and when
+  one miss fails a group; the percentile interval does not (0.81-0.935 at 1,000
+  simulations when a group tolerates 2 misses of 30; far less near 1 when it tolerates 0).
+- Power (`power`): the chance that a cell's one-sided bound clears a bar, on the same
+  synthetic rule; RFC 0013 §4's sample sizes come from it.
 - Bonferroni: headline cells get intervals at 1 - (1 - level) / k, k = number of headline
   conditions.
 """
@@ -86,6 +96,7 @@ DEFAULTS = {
     "reference": "H", "headline": "A1, A2, A3, A4", "mixes": "",
     "d8_en_lower": "0.90", "d8_ja_pl_lower": "0.75", "d8_a3_upper": "0.10",
     "accept_languages": "en, ja, pl, es", "accept_temperatures": "0, 1", "accept_lower": "0.90",
+    "decision_level": "0.95",
 }
 REQUIRED_KEYS = ("tag", "analysis_commit", "fork_commit", "upstream_pin", "model_revision", "a1_mode",
                  *DEFAULTS)
@@ -150,6 +161,99 @@ def clopper_pearson(x: int, n: int, level: float = 0.95, sides: int = 2) -> tupl
     lo = 0.0 if x == 0 else beta_ppf(tail, x, n - x + 1)
     hi = 1.0 if x == n else beta_ppf(1 - tail, x + 1, n - x)
     return lo, hi
+
+
+def kl_bern(a: float, b: float) -> float:
+    """KL(Bernoulli(a) || Bernoulli(b)) in nats; infinite where b is 0 or 1 and a is not."""
+    def term(x, y):
+        if x <= 0:
+            return 0.0
+        return math.inf if y <= 0 else x * math.log(x / y)
+    return term(a, b) + term(1 - a, 1 - b)
+
+
+def chernoff_lower(u: float, m: int, alpha: float) -> float:
+    """The least p <= u with m * KL(u || p) <= ln(1 / alpha); 0 if u = 0.
+
+    A one-sided lower confidence bound at 1 - alpha for the mean p of a U-statistic of order
+    k with a kernel in [0, 1] on n iid units, with m = floor(n / k) (Hoeffding 1963, §5: U is
+    an average over permutations of means of m independent blocks, so by Jensen its moment
+    generating function is at most that of a Binomial(m, p) / m, and the Chernoff bound
+    P(U >= p + t) <= exp(-m KL(p + t || p)) holds for U). The redrawn pass rate's B -> infinity
+    limit is such a U, with the group rule as kernel.
+    """
+    if not (m >= 1 and 0 < alpha < 1 and 0 <= u <= 1):
+        raise ValueError("need m >= 1, 0 < alpha < 1, 0 <= u <= 1")
+    if u <= 0:
+        return 0.0
+    c = math.log(1 / alpha) / m
+    lo, hi = 0.0, u          # m KL(u || p) falls from +inf at p = 0 to 0 at p = u
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if kl_bern(u, mid) > c:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < 1e-15:
+            break
+    return hi
+
+
+def chernoff_upper(u: float, m: int, alpha: float) -> float:
+    """The greatest p >= u with m * KL(u || p) <= ln(1 / alpha): chernoff_lower mirrored."""
+    return 1.0 - chernoff_lower(1.0 - u, m, alpha)
+
+
+def u_bounds(passes: int, draws: int, m: int, level: float, sides: int = 2,
+             mc_share: float = 0.1) -> tuple[float, float]:
+    """RFC 0013 §4.1's interval for the redrawn rate: passes of `draws` random groups, m = floor(n / size).
+
+    Two steps, each a one-sided bound, joined by a union bound. Of each tail's error alpha
+    (sides=2: (1 - level) / 2; sides=1: 1 - level), mc_share goes to the Monte Carlo step: given
+    the replies, the passes of `draws` independent random groups are Binomial(draws, U), so a
+    one-sided Clopper-Pearson bound brackets U. The rest goes to chernoff_lower or
+    chernoff_upper, from U to the population's rate. Both maps are monotone, so the error of
+    each end is at most alpha. Valid for any rule and any n >= size, without a model of
+    which replies fail.
+    """
+    if not (0 <= passes <= draws and draws >= 1 and m >= 1):
+        raise ValueError("need 0 <= passes <= draws, draws >= 1, m >= 1")
+    alpha = (1 - level) / (2 if sides == 2 else 1)
+    a_mc, a_kl = alpha * mc_share, alpha * (1 - mc_share)
+    u_lo = 0.0 if passes == 0 else beta_ppf(a_mc, passes, draws - passes + 1)
+    u_hi = 1.0 if passes == draws else beta_ppf(1 - a_mc, passes + 1, draws - passes)
+    return chernoff_lower(u_lo, m, a_kl), chernoff_upper(u_hi, m, a_kl)
+
+
+def u_needed_m(bar: float, level: float, draws: int, sides: int = 1, mc_share: float = 0.1,
+               lower: bool = True) -> int:
+    """The least m at which u_bounds can clear `bar` at all: every group passes (lower), or none (upper).
+
+    A cell needs m * size prompts. Lower: the lower bound reaches `bar` only from this m on,
+    even if every redrawn group passes; upper: the upper bound falls to `bar` only from this m.
+    """
+    for m in range(1, 100000):
+        lo, hi = u_bounds(draws if lower else 0, draws, m, level, sides, mc_share)
+        if (lo >= bar) if lower else (hi <= bar):
+            return m
+    raise ValueError("no m below 100,000 clears the bar")
+
+
+def binomial(rng: random.Random, n: int, p: float) -> int:
+    """An exact Binomial(n, p) draw, by geometric gaps between the rarer outcome: O(n min(p, 1 - p))."""
+    if p <= 0 or n <= 0:
+        return 0
+    if p >= 1:
+        return n
+    q, flip = (p, False) if p <= 0.5 else (1 - p, True)
+    log1q = math.log1p(-q)
+    count, at = 0, -1
+    while True:
+        at += 1 + int(math.log(1.0 - rng.random()) / log1q)
+        if at >= n:
+            break
+        count += 1
+    return n - count if flip else count
 
 
 def binom_cdf(k: int, n: int, p: float) -> float:
@@ -261,16 +365,24 @@ def judge(reqs: list, salt: str) -> int:
     return rule.group(reqs, salt, False)[1]
 
 
-def redrawn(units: list, rng: random.Random, groups: int, size: int, salt: str, build=plain_builder):
-    """(pass rate, alarm rate) over `groups` groups of `size` distinct units, or (None, None)."""
+def redrawn_counts(units: list, rng: random.Random, groups: int, size: int, salt: str, build=plain_builder):
+    """(passes, alarms) over `groups` independent groups of `size` distinct units, or None if n < size."""
     if len(units) < size or groups < 1:
-        return None, None
+        return None
     passed = alarms = 0
     for _ in range(groups):
         code = judge(build(rng, rng.sample(units, size), size), salt)
         passed += code == rule.CODE_PASSED
         alarms += code == rule.CODE_ALARM
-    return passed / groups, alarms / groups
+    return passed, alarms
+
+
+def redrawn(units: list, rng: random.Random, groups: int, size: int, salt: str, build=plain_builder):
+    """(pass rate, alarm rate) over `groups` groups of `size` distinct units, or (None, None)."""
+    counts = redrawn_counts(units, rng, groups, size, salt, build)
+    if counts is None:
+        return None, None
+    return counts[0] / groups, counts[1] / groups
 
 
 def disjoint(units: list, rng: random.Random, size: int, salt: str, build=plain_builder):
@@ -308,15 +420,30 @@ class Copies:
 
 
 def redrawn_with_interval(units, rng, p: "Params", build=plain_builder, levels=(0.95,)):
-    """Point estimate (B groups) and percentile intervals (bootstrap of prompts) at each level."""
-    rate, alarm = redrawn(units, rng, p.redrawn_groups, p.group_size, p.rule_salt, build)
-    if rate is None:
+    """The redrawn rate (B groups) with RFC 0013 §4.1's intervals.
+
+    - ci: u_bounds, two-sided at each level: the reported interval, valid for any rule.
+    - decide: u_bounds one-sided at decision_level: (lower bound, upper bound), each on its own;
+      the decision rules of §5 read these.
+    - pct: the percentile interval of a bootstrap of prompts, at each level; descriptive only,
+      since it under-covers (`coverage`). Left out when bootstrap_resamples is 0.
+    """
+    counts = redrawn_counts(units, rng, p.redrawn_groups, p.group_size, p.rule_salt, build)
+    if counts is None:
         return None
-    copies = Copies(units)
-    dist = bootstrap(len(units), lambda idx: redrawn(copies.take(idx), rng, p.bootstrap_inner_groups,
-                                                     p.group_size, p.rule_salt, build)[0],
-                     p.bootstrap_resamples, rng)
-    return {"rate": rate, "alarm": alarm, "ci": {lv: interval(dist, lv) for lv in levels}}
+    passed, alarms = counts
+    m = len(units) // p.group_size
+    out = {"rate": passed / p.redrawn_groups, "alarm": alarms / p.redrawn_groups,
+           "passes": passed, "groups": p.redrawn_groups, "m": m,
+           "ci": {lv: u_bounds(passed, p.redrawn_groups, m, lv) for lv in levels},
+           "decide": u_bounds(passed, p.redrawn_groups, m, p.decision_level, sides=1), "pct": None}
+    if p.bootstrap_resamples > 0:
+        copies = Copies(units)
+        dist = bootstrap(len(units), lambda idx: redrawn(copies.take(idx), rng, p.bootstrap_inner_groups,
+                                                         p.group_size, p.rule_salt, build)[0],
+                         p.bootstrap_resamples, rng)
+        out["pct"] = {lv: interval(dist, lv) for lv in levels}
+    return out
 
 
 # ====================================================================== records and cells
@@ -406,6 +533,7 @@ class Params:
     accept_languages: list
     accept_temperatures: list
     accept_lower: float
+    decision_level: float
     draft: bool = False
     overrides: dict = field(default_factory=dict)
 
@@ -472,7 +600,7 @@ def params_from(raw: dict, draft: bool, overrides: dict) -> Params:
         d8_en_lower=float(v["d8_en_lower"]), d8_ja_pl_lower=float(v["d8_ja_pl_lower"]),
         d8_a3_upper=float(v["d8_a3_upper"]), accept_languages=items(v["accept_languages"]),
         accept_temperatures=items(v["accept_temperatures"]), accept_lower=float(v["accept_lower"]),
-        draft=draft, overrides=overrides)
+        decision_level=float(v["decision_level"]), draft=draft, overrides=overrides)
 
 
 def cell_rng(p: Params, key: tuple, purpose: str) -> random.Random:
@@ -527,10 +655,20 @@ def _cell_job(args):
 
 
 # ====================================================================== decisions (§5)
-def _bounds(res: dict | None, level: float):
+def _bounds(res: dict | None):
+    """(lower, upper): the redrawn rate's one-sided bounds at decision_level (u_bounds), or None."""
     if res is None or res.get("redrawn") is None:
         return None
-    return res["redrawn"]["ci"][level]
+    return res["redrawn"]["decide"]
+
+
+def _too_small(res: dict, bar: float, p: Params, lower: bool) -> str:
+    """A note when the cell has too few groups for its bound to clear `bar` even at a rate of 1 (or 0)."""
+    rd = res["redrawn"]
+    need = u_needed_m(bar, p.decision_level, rd["groups"], lower=lower)
+    if rd["m"] >= need:
+        return ""
+    return f" (m = {rd['m']}: no result clears it below m = {need}, {need * p.group_size} prompts)"
 
 
 def rule_d8(results: dict, p: Params) -> tuple[str, list[str]]:
@@ -539,6 +677,9 @@ def rule_d8(results: dict, p: Params) -> tuple[str, list[str]]:
     Lists only if, at 8K, H's redrawn lower bound is >= d8_en_lower in English and
     >= d8_ja_pl_lower in Japanese and Polish, at every temperature measured there, and A3's
     redrawn upper bound at 8K is <= d8_a3_upper in every A3 8K cell. A missing cell fails.
+    Bounds are one-sided at decision_level (u_bounds). The rule lists only if every condition
+    holds, an intersection-union test, so each bound at decision_level keeps the chance of
+    listing wrongly at most 1 - decision_level, with no adjustment for the number of cells.
     """
     reasons, ok = [], True
     for lang, bar in (("en", p.d8_en_lower), ("ja", p.d8_ja_pl_lower), ("pl", p.d8_ja_pl_lower)):
@@ -547,13 +688,14 @@ def rule_d8(results: dict, p: Params) -> tuple[str, list[str]]:
             ok = False
             reasons.append(f"{p.reference} {lang} 8K: no cell")
         for k in cells:
-            b = _bounds(results[k], p.level)
+            b = _bounds(results[k])
             if b is None:
                 ok = False
                 reasons.append(f"{p.reference} {lang} T={k[2]} 8K: no redrawn rate (n < {p.group_size})")
             elif b[0] < bar:
                 ok = False
-                reasons.append(f"{p.reference} {lang} T={k[2]} 8K: lower bound {b[0]:.3f} < {bar:.2f}")
+                reasons.append(f"{p.reference} {lang} T={k[2]} 8K: lower bound {b[0]:.3f} < {bar:.2f}"
+                               + _too_small(results[k], bar, p, True))
             else:
                 reasons.append(f"{p.reference} {lang} T={k[2]} 8K: lower bound {b[0]:.3f} >= {bar:.2f}")
     a3 = sorted(k for k in results if k[0] == "A3" and k[3] == "8K")
@@ -561,10 +703,11 @@ def rule_d8(results: dict, p: Params) -> tuple[str, list[str]]:
         ok = False
         reasons.append("A3 8K: no cell (RFC 0013 §4's table plans none; D8 cannot list without one)")
     for k in a3:
-        b = _bounds(results[k], p.level)
+        b = _bounds(results[k])
         if b is None or b[1] > p.d8_a3_upper:
             ok = False
-            reasons.append(f"A3 {k[1]} T={k[2]} 8K: upper bound {'none' if b is None else f'{b[1]:.3f}'} > {p.d8_a3_upper:.2f}")
+            reasons.append(f"A3 {k[1]} T={k[2]} 8K: upper bound {'none' if b is None else f'{b[1]:.3f}'} > {p.d8_a3_upper:.2f}"
+                           + ("" if b is None else _too_small(results[k], p.d8_a3_upper, p, False)))
         else:
             reasons.append(f"A3 {k[1]} T={k[2]} 8K: upper bound {b[1]:.3f} <= {p.d8_a3_upper:.2f}")
     decision = ("list bars to 8,192 for ultra-bf16-8K" if ok
@@ -573,18 +716,22 @@ def rule_d8(results: dict, p: Params) -> tuple[str, list[str]]:
 
 
 def honest_acceptance(results: dict, p: Params) -> tuple[bool, list[str]]:
-    """RFC 0013 §5: H's redrawn lower bound >= accept_lower in each accepted language and T, at 1K."""
+    """RFC 0013 §5: H's redrawn lower bound >= accept_lower in each accepted language and T, at 1K.
+
+    One-sided at decision_level (u_bounds); an intersection-union test, as rule_d8.
+    """
     ok, reasons = True, []
     for lang in p.accept_languages:
         for t in p.accept_temperatures:
             key = (p.reference, lang, t, "1K")
-            b = _bounds(results.get(key), p.level)
+            b = _bounds(results.get(key))
             if b is None:
                 ok = False
                 reasons.append(f"{p.reference} {lang} T={t} 1K: missing")
             elif b[0] < p.accept_lower:
                 ok = False
-                reasons.append(f"{p.reference} {lang} T={t} 1K: lower bound {b[0]:.3f} < {p.accept_lower:.2f}")
+                reasons.append(f"{p.reference} {lang} T={t} 1K: lower bound {b[0]:.3f} < {p.accept_lower:.2f}"
+                               + _too_small(results[key], p.accept_lower, p, True))
             else:
                 reasons.append(f"{p.reference} {lang} T={t} 1K: lower bound {b[0]:.3f} >= {p.accept_lower:.2f}")
     return ok, reasons
@@ -675,7 +822,8 @@ def build_report(records: list[Record], problems: list[str], p: Params, prereg_p
         f"- Fork commit: `{raw.get('fork_commit')}`; upstream pin: `{raw.get('upstream_pin')}`; model revision: `{raw.get('model_revision')}`",
         f"- A1 served: {raw.get('a1_mode')} (native NVFP4, or *simulated*: NVFP4 dequantized and served as FP8)",
         f"- Parameters: seed `{p.seed}`, salt `{p.rule_salt}`, groups of {p.group_size}, B = {p.redrawn_groups}, "
-        f"{p.bootstrap_resamples} resamples x {p.bootstrap_inner_groups} inner groups, level {p.level}",
+        f"{p.bootstrap_resamples} resamples x {p.bootstrap_inner_groups} inner groups, level {p.level}, "
+        f"decision level {p.decision_level} (one-sided)",
     ]
     if p.overrides:
         lines.append(f"- Overrides (draft only): {', '.join(f'{k}={v}' for k, v in sorted(p.overrides.items()))}")
@@ -685,15 +833,18 @@ def build_report(records: list[Record], problems: list[str], p: Params, prereg_p
     all_runs = sorted({x for v in runs.values() for x in v})
     lines.append(f"- Manifest IDs (RFC 0016): {', '.join(all_runs) if all_runs else 'none in the scores'}")
     lines += ["", "Units: G in 2^-10 nats (upstream spec/ENDS.md:44); units/tok is G / n; the group bar of 7.75/256 nats a token is 31 units.",
-              "Rates in percent. Intervals two-sided at the level above; disjoint intervals are Clopper-Pearson.", "",
+              "Rates in percent. Intervals two-sided at the level above. Redrawn intervals are RFC 0013 §4.1's "
+              "U-statistic Chernoff bounds (eval/analyze.py u_bounds); disjoint intervals are Clopper-Pearson. "
+              "The decisions read the redrawn bounds one-sided at the decision level.", "",
               "| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
     order = sorted(results, key=sort_key)
     for key in order:
         lines.append(report_row(results[key], p.level, runs.get(key, [])))
 
     lines += ["", "## Other metrics per cell", "",
-              "| cond | lang | T | len | mean units/tok | at limit % | unproved | AUC by group mean [HM] | AUC reply [Hanley-McNeil] |",
-              "|---|---|---|---|---|---|---|---|---|"]
+              "| cond | lang | T | len | mean units/tok | at limit % | unproved | AUC by group mean [HM] | AUC reply [Hanley-McNeil] "
+              "| redrawn, percentile of resampled prompts (descriptive; under-covers) | redrawn, one-sided bounds at the decision level |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for key in order:
         r = results[key]
         ag = r["auc_group"]
@@ -701,7 +852,11 @@ def build_report(records: list[Record], problems: list[str], p: Params, prereg_p
         lines.append("| " + " | ".join([*key, "—" if r["upt_mean"] is None else f"{r['upt_mean']:.2f}", pct(r["at_limit"]),
                                         str(r["unproved"]),
                                         "—" if ag is None else f"{ag['auc']:.3f} [{ag['hm'][p.level][0]:.3f}, {ag['hm'][p.level][1]:.3f}] (m={ag['m']})",
-                                        "—" if a is None else f"{a['auc']:.3f} [{a['hm'][p.level][0]:.3f}, {a['hm'][p.level][1]:.3f}]"]) + " |")
+                                        "—" if a is None else f"{a['auc']:.3f} [{a['hm'][p.level][0]:.3f}, {a['hm'][p.level][1]:.3f}]",
+                                        "—" if not (r["redrawn"] and r["redrawn"]["pct"]) else
+                                        f"[{100 * r['redrawn']['pct'][p.level][0]:.1f}, {100 * r['redrawn']['pct'][p.level][1]:.1f}]",
+                                        "—" if not r["redrawn"] else
+                                        f">= {100 * r['redrawn']['decide'][0]:.1f}, <= {100 * r['redrawn']['decide'][1]:.1f}"]) + " |")
     if head_level:
         lines += ["", f"## Headline claims, Bonferroni-adjusted (k = {k_head}, each at {100 * head_level:.2f}%)", "",
                   "| cond | lang | T | len | pass (redrawn) | pass (disjoint, CP) | AUC vs H (paired bootstrap) |", "|---|---|---|---|---|---|---|"]
@@ -741,23 +896,29 @@ def q_for_rate(target: float, size: int, allowed: int) -> float:
 
 def coverage(sims: int, n_boot: int, seed: int = 1, targets=(0.5, 0.9), pool: int = 300, size: int = 30,
              allowed: int = 2, level: float = 0.95, auc_deltas=(1.0, 1.8), auc_n: int = 300,
-             candidates: bool = True) -> dict:
+             candidates: bool = True, draws: int = 10000, decision_level: float = 0.95) -> dict:
     """Share of simulations whose interval holds the truth, per estimator and scenario.
 
     Synthetic rule: a reply misses with probability q; a group passes if at most `allowed` of
     its `size` replies miss, so the true pass rate is BinomCDF(allowed; size, q). Prompts are
-    iid, so a pool of `pool` is a sample of the population the rate is defined on.
-    - redrawn: the B -> infinity limit of the redrawn rate of a pool with K misses is
-      HypergeomCDF(allowed; pool, K, size); the bootstrap resamples prompts as in a report.
-      (At B = 10,000 the Monte Carlo sd is at most 0.5 points; test_eval checks that the
-      Monte Carlo path converges to this limit.)
-    - redrawn-KG: not the RFC's; korn_graubard on the same resamples, reported as a candidate.
+    iid, so a pool of `pool` is a sample of the population the rate is defined on. allowed = 0
+    is the hardest case for any interval near 1: one rare reply fails every group it is in.
+    - redrawn-U: u_bounds, two-sided at `level`, the reported interval (RFC 0013 §4.1). The
+      redrawn rate of a pool with K misses tends to U = HypergeomCDF(allowed; pool, K, size)
+      as B grows; the simulation draws its `draws` groups' passes as Binomial(draws, U), which
+      is exactly how B random groups pass given the pool.
+    - redrawn-U lower / upper: each one-sided bound of u_bounds at `decision_level` alone,
+      as rule D8 and the honest acceptance read them.
+    - redrawn (percentile): RFC 0013's first interval, a bootstrap of prompts; descriptive
+      only, since it under-covers. Skipped when n_boot is 0.
+    - redrawn-KG: korn_graubard on the same resamples, a candidate that was tried.
     - disjoint: floor(pool / size) groups, Clopper-Pearson.
     - AUC: N(0,1) honest against N(delta,1) dishonest, auc_n each, true AUC Phi(delta / sqrt 2),
       Hanley-McNeil interval.
     """
     rng = random.Random(seed)
     out = {}
+    m = pool // size
     for target in targets:
         q = q_for_rate(target, size, allowed)
         truth = binom_cdf(allowed, size, q)
@@ -768,24 +929,35 @@ def coverage(sims: int, n_boot: int, seed: int = 1, targets=(0.5, 0.9), pool: in
                 memo[k] = hypergeom_cdf(allowed, pool, k, size)
             return memo[k]
 
-        hit_r = hit_k = hit_d = 0
+        hit_r = hit_k = hit_d = hit_u = hit_lo = hit_hi = 0
         for _ in range(sims):
             miss = [1 if rng.random() < q else 0 for _ in range(pool)]
-            dist = bootstrap(pool, lambda idx: rate(sum(miss[i] for i in idx)), n_boot, rng)
-            lo, hi = interval(dist, level)
-            hit_r += lo <= truth <= hi
-            if candidates:
-                lo, hi = korn_graubard(rate(sum(miss)), sd(dist), pool, level)
-                hit_k += lo <= truth <= hi
+            u = rate(sum(miss))
+            passes = binomial(rng, draws, u)
+            lo, hi = u_bounds(passes, draws, m, level)
+            hit_u += lo <= truth <= hi
+            lo, hi = u_bounds(passes, draws, m, decision_level, sides=1)
+            hit_lo += lo <= truth
+            hit_hi += truth <= hi
+            if n_boot:
+                dist = bootstrap(pool, lambda idx: rate(sum(miss[i] for i in idx)), n_boot, rng)
+                lo, hi = interval(dist, level)
+                hit_r += lo <= truth <= hi
+                if candidates:
+                    lo, hi = korn_graubard(u, sd(dist), pool, level)
+                    hit_k += lo <= truth <= hi
             order = miss[:]
             rng.shuffle(order)
-            m = pool // size
             x = sum(sum(order[g * size:(g + 1) * size]) <= allowed for g in range(m))
             lo, hi = clopper_pearson(x, m, level)
             hit_d += lo <= truth <= hi
-        out[f"redrawn p={target}"] = hit_r / sims
-        if candidates:
-            out[f"redrawn-KG p={target}"] = hit_k / sims
+        out[f"redrawn-U p={target}"] = hit_u / sims
+        out[f"redrawn-U lower p={target}"] = hit_lo / sims
+        out[f"redrawn-U upper p={target}"] = hit_hi / sims
+        if n_boot:
+            out[f"redrawn p={target}"] = hit_r / sims
+            if candidates:
+                out[f"redrawn-KG p={target}"] = hit_k / sims
         out[f"disjoint p={target}"] = hit_d / sims
     nd = NormalDist()
     for delta in auc_deltas:
@@ -799,6 +971,27 @@ def coverage(sims: int, n_boot: int, seed: int = 1, targets=(0.5, 0.9), pool: in
             hit += lo <= truth <= hi
         out[f"AUC={truth:.3f}"] = hit / sims
     return out
+
+
+def power(rate: float, prompts: int, bar: float, sims: int = 1000, seed: int = 1, size: int = 30,
+          allowed: int = 2, draws: int = 10000, decision_level: float = 0.95, lower: bool = True) -> float:
+    """P(a cell's one-sided u_bounds clears `bar`) at a true pass rate `rate`, on the synthetic rule of `coverage`.
+
+    lower: the share of cells whose lower bound is >= bar (honest acceptance, D8's H cells);
+    else the share whose upper bound is <= bar (D8's A3 cell).
+    """
+    rng = random.Random(seed)
+    q = q_for_rate(rate, size, allowed)
+    m = prompts // size
+    memo: dict = {}
+    hits = 0
+    for _ in range(sims):
+        k = sum(rng.random() < q for _ in range(prompts))
+        if k not in memo:
+            memo[k] = hypergeom_cdf(allowed, prompts, k, size)
+        lo, hi = u_bounds(binomial(rng, draws, memo[k]), draws, m, decision_level, sides=1)
+        hits += (lo >= bar) if lower else (hi <= bar)
+    return hits / sims
 
 
 def coverage_floor(sims: int, nominal_floor: float = 0.94, alpha: float = 0.01) -> float:
@@ -830,6 +1023,14 @@ def main(argv=None) -> int:
     cp.add_argument("--seed", type=int, default=1)
     cp.add_argument("--targets", default="0.5,0.8,0.9,0.95")
     cp.add_argument("--allowed", type=int, default=2, help="misses a passing group may hold (synthetic rule)")
+    wp = sub.add_parser("power", help="chance that a cell's decision bound clears a bar (RFC 0013 §4)")
+    wp.add_argument("--rates", default="0.95,0.98,0.99,0.995,1.0", help="true pass rates")
+    wp.add_argument("--prompts", default="300,900,1200,1500,1800", help="prompts per cell")
+    wp.add_argument("--bar", type=float, default=0.90)
+    wp.add_argument("--upper", action="store_true", help="the upper bound must fall to the bar (A3)")
+    wp.add_argument("--allowed", type=int, default=2)
+    wp.add_argument("--sims", type=int, default=400)
+    wp.add_argument("--seed", type=int, default=1)
     pp = sub.add_parser("prereg", help="parse PREREG.md and print its parameters")
     pp.add_argument("path")
     a = ap.parse_args(argv)
@@ -839,9 +1040,25 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "coverage":
         res = coverage(a.sims, a.boot, a.seed, tuple(float(x) for x in a.targets.split(",")), allowed=a.allowed)
+        valid = {k: v for k, v in res.items() if not k.startswith(("redrawn p=", "redrawn-KG"))}
         for k, v in res.items():
-            print(f"{k:24s} {v:.3f}  {'ok' if v >= 0.94 else 'UNDER 0.94'}")
-        return 0 if all(v >= 0.94 for v in res.values()) else 1
+            note = "descriptive" if k not in valid else ("ok" if v >= 0.94 else "UNDER 0.94")
+            print(f"{k:28s} {v:.3f}  {note}")
+        return 0 if all(v >= 0.94 for v in valid.values()) else 1
+    if a.cmd == "power":
+        rates = [float(x) for x in a.rates.split(",")]
+        sizes = [int(x) for x in a.prompts.split(",")]
+        side = "upper <=" if a.upper else "lower >="
+        print(f"P(one-sided 95% {side} {a.bar}) by true pass rate (rows) and prompts per cell (columns); "
+              f"groups of 30 tolerating {a.allowed} misses; B = 10,000; {a.sims} simulations")
+        print("| rate | " + " | ".join(f"{n} (m = {n // 30})" for n in sizes) + " |")
+        print("|---|" + "---|" * len(sizes))
+        for r in rates:
+            print(f"| {r} | " + " | ".join(f"{power(r, n, a.bar, a.sims, a.seed, allowed=a.allowed, lower=not a.upper):.2f}"
+                                          for n in sizes) + " |")
+        need = u_needed_m(a.bar, 0.95, 10000, lower=not a.upper)
+        print(f"least m that can clear the bar at all: {need} ({need * 30} prompts)")
+        return 0
     prereg = Path(a.prereg)
     overrides = dict(s.split("=", 1) for s in a.set)
     try:

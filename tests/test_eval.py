@@ -288,6 +288,74 @@ class Exact(unittest.TestCase):
         self.assertEqual(A.bonferroni_level(0.95, 1), 0.95)
 
 
+class UBound(unittest.TestCase):
+    """RFC 0013 §4.1: the redrawn rate's interval, a U-statistic Chernoff bound (eval/analyze.py u_bounds)."""
+
+    def test_kl(self):
+        self.assertEqual(A.kl_bern(0.3, 0.3), 0.0)
+        self.assertAlmostEqual(A.kl_bern(1.0, 0.9), -math.log(0.9), places=12)
+        self.assertAlmostEqual(A.kl_bern(0.5, 0.25), 0.5 * math.log(2) + 0.5 * math.log(2 / 3), places=12)
+        self.assertEqual(A.kl_bern(0.5, 0.0), math.inf)
+
+    def test_chernoff_closed_forms(self):
+        # At u = 1, m KL(1 || p) = -m ln p, so the lower bound is alpha^(1/m): Clopper-Pearson's m of m.
+        for m in (10, 30, 60):
+            self.assertAlmostEqual(A.chernoff_lower(1.0, m, 0.05), 0.05 ** (1 / m), places=10)
+            self.assertAlmostEqual(A.chernoff_lower(1.0, m, 0.05), A.clopper_pearson(m, m, sides=1)[0], places=10)
+            self.assertAlmostEqual(A.chernoff_upper(0.0, m, 0.05), 1 - 0.05 ** (1 / m), places=10)
+        self.assertEqual(A.chernoff_lower(0.0, 10, 0.05), 0.0)
+        self.assertEqual(A.chernoff_upper(1.0, 10, 0.05), 1.0)
+        lo = A.chernoff_lower(0.7, 20, 0.05)
+        self.assertAlmostEqual(20 * A.kl_bern(0.7, lo), math.log(20), places=9)
+        self.assertLess(lo, 0.7)
+
+    def test_chernoff_is_no_tighter_than_clopper_pearson(self):
+        # The KL-Chernoff bound for a binomial is valid but looser than the exact one.
+        for x, m in ((9, 10), (25, 30), (50, 60), (3, 10)):
+            self.assertLessEqual(A.chernoff_lower(x / m, m, 0.05), A.clopper_pearson(x, m, sides=1)[0] + 1e-12)
+
+    def test_monotone_and_ordered(self):
+        prev = -1.0
+        for passes in range(0, 10001, 500):
+            lo, hi = A.u_bounds(passes, 10000, 30, 0.95)
+            self.assertLessEqual(lo, passes / 10000)
+            self.assertGreaterEqual(hi, passes / 10000)
+            self.assertGreaterEqual(lo, prev)
+            prev = lo
+        one = A.u_bounds(9000, 10000, 30, 0.95, sides=1)
+        two = A.u_bounds(9000, 10000, 30, 0.95, sides=2)
+        self.assertGreater(one[0], two[0])
+        self.assertLess(one[1], two[1])
+
+    def test_needed_m(self):
+        # One-sided 95%, B = 10,000: a lower bound of 0.90 needs m = 31 (930 prompts) even if every
+        # group passes; 0.75 needs m = 11; an upper bound of 0.10 needs 31 groups that all fail.
+        self.assertEqual(A.u_needed_m(0.90, 0.95, 10000), 31)
+        self.assertEqual(A.u_needed_m(0.75, 0.95, 10000), 11)
+        self.assertEqual(A.u_needed_m(0.10, 0.95, 10000, lower=False), 31)
+        lo30 = A.u_bounds(10000, 10000, 30, 0.95, sides=1)[0]
+        lo31 = A.u_bounds(10000, 10000, 31, 0.95, sides=1)[0]
+        self.assertLess(lo30, 0.90)
+        self.assertGreaterEqual(lo31, 0.90)
+
+    def test_binomial_sampler(self):
+        rng = random.Random(3)
+        for n, p in ((10000, 0.999), (10000, 0.5), (500, 0.02), (7, 0.0), (7, 1.0)):
+            xs = [A.binomial(rng, n, p) for _ in range(400)]
+            mean = sum(xs) / len(xs)
+            self.assertLessEqual(abs(mean - n * p), 5 * math.sqrt(max(n * p * (1 - p), 1e-12) / len(xs)) + 1e-9)
+            self.assertTrue(all(0 <= x <= n for x in xs))
+
+    def test_holds_on_the_rule(self):
+        # The bound brackets the B -> infinity redrawn rate of a real pool judged by eval/rule.py.
+        units = doubted_pool(120, 12)
+        truth = A.hypergeom_cdf(3, 120, 12, 30)
+        passes, _ = A.redrawn_counts(units, random.Random(5), 2000, 30, "s")
+        lo, hi = A.u_bounds(passes, 2000, 120 // 30, 0.95)
+        self.assertLessEqual(lo, truth)
+        self.assertLessEqual(truth, hi)
+
+
 class Auc(unittest.TestCase):
     def test_simple(self):
         self.assertEqual(A.auc([1, 2, 3], [4, 5, 6]), 1.0)
@@ -349,42 +417,52 @@ class Estimators(unittest.TestCase):
 
 # ---------------------------------------------------------------- coverage (test plan item 1)
 class Coverage(unittest.TestCase):
-    """RFC 0013 test plan item 1: each estimator's 95% interval holds the true pass rate in
-    >= 94% of 1,000 simulations (eval/analyze.py, `coverage`, has the synthetic rule).
+    """RFC 0013 test plan item 1: each reported interval holds the true pass rate in >= 94% of
+    1,000 simulations (eval/analyze.py, `coverage`, has the synthetic rule).
 
     Tolerance: observed hits ~ Binomial(S, c). With S = 1,000 (NEMOFLASH_COVERAGE_SIMS=1000,
     2,000 resamples) a test asks for 0.94 itself, as RFC 0013 does. With the default S = 200
-    (500 resamples) it fails only if the run rejects c >= 0.94 one-sidedly at 1%, i.e. below
+    it fails only if the run rejects c >= 0.94 one-sidedly at 1%, i.e. below
     A.coverage_floor(200) = 0.900.
 
-    Disjoint groups (Clopper-Pearson) and the AUC's Hanley-McNeil interval pass. The redrawn
-    estimator's percentile interval, as RFC 0013 §4 specifies it, does not: at 1,000
-    simulations it held 0.935, 0.929, 0.920, 0.915, 0.908, 0.835 at true rates 0.5, 0.8, 0.9,
-    0.95, 0.98, 0.99 (a group tolerating 2 misses of 30), and 0.16 at 0.98 when one miss fails
-    a group (400 simulations). Its test is skipped by default with that reason, and runs, and
-    fails, under NEMOFLASH_COVERAGE_SIMS.
+    The redrawn rate's U-statistic Chernoff interval (two-sided, and each one-sided bound the
+    decisions read), disjoint groups (Clopper-Pearson) and the AUC's Hanley-McNeil interval
+    pass, also near 1 and when one rare reply fails a group (allowed = 0). The percentile
+    interval of RFC 0013's first draft does not: at 1,000 simulations it held 0.935, 0.929,
+    0.920, 0.915, 0.908, 0.835 at true rates 0.5, 0.8, 0.9, 0.95, 0.98, 0.99 (a group
+    tolerating 2 misses of 30), and 0.16 at 0.98 when one miss fails a group (400
+    simulations). It is reported as descriptive only; its test runs, and fails, under
+    NEMOFLASH_COVERAGE_SIMS.
     """
 
-    def run_coverage(self):
+    def sims(self):
         sims = int(os.environ.get("NEMOFLASH_COVERAGE_SIMS", "200"))
-        boot = 2000 if sims >= 1000 else 500
-        floor = 0.94 if sims >= 1000 else A.coverage_floor(sims)
-        return A.coverage(sims, boot, seed=11, targets=(0.5, 0.9), candidates=False), floor, sims
+        return sims, (0.94 if sims >= 1000 else A.coverage_floor(sims))
 
-    def test_disjoint_and_auc(self):
-        res, floor, sims = self.run_coverage()
-        for name, cov in res.items():
-            if name.startswith("redrawn"):
-                continue
-            self.assertGreaterEqual(cov, floor, f"{name}: {cov:.3f} < {floor:.3f} over {sims} simulations")
+    def test_valid_intervals(self):
+        sims, floor = self.sims()
+        for allowed, targets in ((2, (0.5, 0.9, 0.99)), (0, (0.9, 0.98))):
+            res = A.coverage(sims, 0, seed=11 + allowed, targets=targets, allowed=allowed,
+                             auc_deltas=(1.0, 1.8) if allowed == 2 else ())
+            for name, cov in res.items():
+                self.assertGreaterEqual(cov, floor, f"allowed={allowed} {name}: {cov:.3f} < {floor:.3f} over {sims} simulations")
 
     def test_redrawn_percentile(self):
         if "NEMOFLASH_COVERAGE_SIMS" not in os.environ:
-            self.skipTest("RFC 0013's redrawn percentile interval fails test plan item 1 (0.835-0.935 at "
-                          "1,000 simulations); RFC 0013 must choose the decision interval")
-        res, floor, sims = self.run_coverage()
+            self.skipTest("the percentile interval fails test plan item 1 (0.835-0.935 at 1,000 simulations); "
+                          "RFC 0013 reports it as descriptive only")
+        sims, floor = self.sims()
+        res = A.coverage(sims, 2000, seed=11, targets=(0.5, 0.9), candidates=False)
         for name in ("redrawn p=0.5", "redrawn p=0.9"):
             self.assertGreaterEqual(res[name], floor, f"{name}: {res[name]:.3f} < {floor:.3f} over {sims} simulations")
+
+    def test_power(self):
+        # RFC 0013 §4's sample sizes: at a true rate of 1, 1,800 prompts clear 0.90 every time and
+        # 900 never can (m = 30 < 31); an A3 that never passes clears <= 0.10 at 1,200 prompts.
+        self.assertEqual(A.power(1.0, 1800, 0.90, sims=20), 1.0)
+        self.assertEqual(A.power(1.0, 900, 0.90, sims=20), 0.0)
+        self.assertEqual(A.power(0.0, 1200, 0.10, sims=20, lower=False), 1.0)
+        self.assertGreater(A.power(0.995, 1800, 0.90, sims=100), 0.9)
 
     def test_floor(self):
         self.assertAlmostEqual(A.coverage_floor(200), 0.900)
@@ -398,8 +476,10 @@ def draft_params(**over):
     return A.params_from(raw, True, {k: str(v) for k, v in over.items()})
 
 
-def fake(lo, hi, level=0.95):
-    return {"redrawn": {"rate": (lo + hi) / 2, "alarm": 0, "ci": {level: (lo, hi)}}}
+def fake(lo, hi, level=0.95, m=60):
+    """A cell whose one-sided decision bounds are (lo, hi)."""
+    return {"redrawn": {"rate": (lo + hi) / 2, "alarm": 0, "ci": {level: (lo, hi)}, "decide": (lo, hi),
+                        "m": m, "groups": 10000, "passes": 0, "pct": None}}
 
 
 class Decisions(unittest.TestCase):
@@ -431,6 +511,11 @@ class Decisions(unittest.TestCase):
         res[("H", "es", "1", "1K")] = fake(0.89, 1.0)
         ok, why = A.honest_acceptance(res, p)
         self.assertFalse(ok)
+        self.assertNotIn("no result clears it", " ".join(why))
+        res[("H", "es", "1", "1K")] = fake(0.88, 1.0, m=10)  # 300 prompts can never clear 0.90
+        ok, why = A.honest_acceptance(res, p)
+        self.assertFalse(ok)
+        self.assertIn("H es T=1 1K: lower bound 0.880 < 0.90 (m = 10: no result clears it below m = 31, 930 prompts)", why)
         del res[("H", "es", "1", "1K")]
         self.assertIn("H es T=1 1K: missing", A.honest_acceptance(res, p)[1])
 

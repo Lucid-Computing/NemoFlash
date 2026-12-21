@@ -91,8 +91,8 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 
 | Issue | Task | Kind | RFCs | Waits on | Status |
 |---|---|---|---|---|---|
-| [#56](https://github.com/AbdelStark/NemoFlash/issues/56) | RFC 0013: offline rule, estimators, AUC, rule D8 and report generator | paper | 0013 | - | written: `eval/`; redrawn coverage fails (RFC 0013) |
-| [#57](https://github.com/AbdelStark/NemoFlash/issues/57) | RFC 0013: PREREG.md template, pools and test_prereg.py | paper | 0013 | #56 | template written: `eval/PREREG.md` |
+| [#56](https://github.com/AbdelStark/NemoFlash/issues/56) | RFC 0013: offline rule, estimators, AUC, rule D8 and report generator | paper | 0013 | - | written: `eval/`; the decision interval settled, RFC 0013 §4.1's U-statistic bound, coverage ≥ 0.976 at 1,000 simulations |
+| [#57](https://github.com/AbdelStark/NemoFlash/issues/57) | RFC 0013: PREREG.md template, pools and test_prereg.py | paper | 0013 | #56 | template written: `eval/PREREG.md`, with §4's sample sizes (1,800 a gated cell) |
 | [#58](https://github.com/AbdelStark/NemoFlash/issues/58) | RFC 0013: honest and adversarial runs (H, A1-A9) and REPORT.md | run | 0013 | #55, #57 | - |
 | [#59](https://github.com/AbdelStark/NemoFlash/issues/59) | RFC 0015: perf tooling (results.jsonl, rate from batch logs, RESULTS.md) | paper | 0015 | - | written: `tools/perf.py` |
 | [#60](https://github.com/AbdelStark/NemoFlash/issues/60) | RFC 0015: timed runs, baselines and profiles; S3 and S4 | run | 0015 | #55, #59 | - |

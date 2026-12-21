@@ -4,7 +4,7 @@ title: Score calibration and adversarial evaluation
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0010, 0012]
 supersedes: []
 milestone: M4
@@ -111,15 +111,38 @@ A1, A2, A3 and A4 are S5's four dishonest servers. A5 through A9 are upstream's 
 **Unit of analysis.** A group of 30 replies, one per prompt, within one cell (condition × language × temperature × length). Each prompt in a pool gets one reply per condition, so conditions are **paired** on prompts.
 
 **Estimators.** Both are reported.
-1. **Redrawn groups (upstream's).** B = 10,000 groups of 30 drawn without replacement from the cell's replies. The pass rate is the share that pass. The 95% interval comes from 2,000 bootstrap resamples of the prompt pool, matching "95% ends over resampled prompts" [up: `run/RATES.md:6`].
+1. **Redrawn groups (upstream's).** B = 10,000 independent groups, each of 30 distinct replies of the cell. The pass rate is the share that pass. Its interval (§4.1) is a U-statistic Chernoff bound.
 2. **Disjoint groups (conservative).** ⌊n/30⌋ non-overlapping groups, with a Clopper–Pearson exact 95% interval.
 
-**Power (disjoint groups).**
-- *Detection.* If none of m disjoint groups pass, the 95% upper bound on the pass rate is 1 − 0.05^(1/m): 25.9% at m = 10, 13.9% at m = 20, 9.5% at m = 30, 4.9% at m = 60.
-- *Honest.* If all m pass, the lower bound is 0.05^(1/m), the same numbers mirrored.
+**4.1 The redrawn rate's interval.** As B grows, the redrawn rate tends to U, the share of all 30-subsets of the cell's replies that pass. U is a U-statistic of order 30 whose kernel is the rule. Hoeffding (1963, §5) writes U as an average, over orderings of the replies, of the means of m = ⌊n/30⌋ independent blocks. By Jensen, U's moment generating function is at most that of a Binomial(m, p)/m, so the Chernoff bound P(U ≥ p + t) ≤ exp(−m·KL(p + t ‖ p)) holds for U. The interval has two steps, each one-sided, joined by a union bound:
+- given the replies, the B groups' passes are Binomial(B, U), and a Clopper–Pearson bound at a tenth of the tail's error brackets U;
+- the Chernoff bound, at the rest of the error, goes from U to the population's rate p.
+
+It holds for any rule and any n ≥ 30, with no model of which replies fail [ours: `eval/analyze.py` `u_bounds`]. When every group passes it equals Clopper–Pearson's m-of-m bound, up to the Monte Carlo step. With misses spread over many groups it is tighter than the disjoint bound, because U averages over every grouping.
+
+This replaces the first draft's interval, the percentile interval of 2,000 bootstrap resamples of the prompts, matching "95% ends over resampled prompts" [up: `run/RATES.md:6`]. That interval covered 0.835 to 0.935 at 1,000 simulations, and 0.16 near 1 when one rare reply fails every group it is in [ours: `eval/analyze.py coverage`]. It is still reported, as description only.
+
+**No interval does much better near 1.** Suppose a share r of replies each fail every group that holds them. Then p = (1 − r)^30. A cell of n replies with none of them bounds r only to about 3/n (95%), and so bounds p from below only by about (1 − 3/n)^30 ≈ 0.05^(30/n). That is the m-of-m bound again. A lower bound of 0.90 therefore needs about 870 replies with no failure, under any interval [ours].
+
+**Power.** Decisions read one-sided 95% bounds (§5).
+- *Floor.* If every redrawn group passes, the lower bound is about 0.05^(1/m), as Clopper–Pearson's. At B = 10,000 a lower bound of 0.90 needs m ≥ 31 (930 prompts), 0.75 needs m ≥ 11, and an upper bound of 0.10 needs 31 groups that all fail [ours: `u_needed_m`].
+- *Gated cells.* The chance that H's lower bound clears 0.90, on a synthetic rule where a group passes with at most 2 misses of 30 (400 simulations each) [ours: `eval/analyze.py power`]:
+
+  | True rate | 900 prompts | 1,200 | 1,500 | 1,800 |
+  |---|---|---|---|---|
+  | 0.98 | 0.00 | 0.05 | 0.20 | 0.39 |
+  | 0.99 | 0.00 | 0.29 | 0.64 | 0.88 |
+  | 0.995 | 0.00 | 0.67 | 0.94 | 1.00 |
+  | 1.0 | 0.00 | 1.00 | 1.00 | 1.00 |
+
+  When one miss fails a group (`--allowed 0`), the gate passes about as often as a cell has no miss at all: 0.67 at 0.99 with 1,800 prompts.
 - *Choice.*
-  - A pool of 300 gives m = 10. That is enough to separate "≥ 90%" from "≤ 30%" at α = 0.05 with power > 0.95 (exact binomial).
-  - Headline cells (H, A1, A3 in English; H in the thin languages at T = 0) get 900 prompts (m = 30), which bounds a zero-pass condition under 10%.
+  - The eight gated honest cells (en, ja, pl, es × T ∈ {0, 1} at 1K) get 1,800 prompts (m = 60).
+  - D8's English cells at 8K get 1,800. Its Japanese and Polish cells (bar 0.75) get 900: the gate passes 0.81 of the time at a true 0.95 and 0.99 at 0.98 [ours].
+  - D8's A3 cells at 8K get 1,200 (m = 40). An A3 that never passes clears ≤ 0.10 every time; one that passes 1% of groups clears it 0.09 of the time [ours].
+  - Ungated cells keep 300 (m = 10). That still separates "≥ 90%" from "≤ 30%" at α = 0.05 with power > 0.95 on disjoint groups (exact binomial), and the redrawn upper bound is about 0.27 when no group passes.
+  - Headline cells (A1, A3 in English; H in the thin languages at T = 0) keep 900 prompts (m = 30).
+- The first draft's 300 prompts per gated cell, and 120 at 8K, could not pass the gates under any valid interval.
 
 **Power (AUC).** Upstream's honest and sibling means differ by several units per token [up: `guide/scores.md:29`]. At n = 300 per arm, a true AUC of 0.90 has a 95% interval half-width of ≈ 0.03 (Hanley–McNeil) [est].
 
@@ -127,16 +150,17 @@ A1, A2, A3 and A4 are S5's four dishonest servers. A5 through A9 are upstream's 
 
 | Block | Cells | Prompts per cell | Replies |
 |---|---|---|---|
-| H at 1K | 8 lang × 3 T | 300 (900 for 5 headline cells) | 10,200 |
-| H at 8K | 3 lang × 2 T | 120 | 720 |
+| H at 1K | 8 lang × 3 T | 1,800 in 8 gated cells; 900 in 4 thin-language cells at T = 0; else 300 | 21,600 |
+| H at 8K | 3 lang × 2 T | 1,800 (en), 900 (ja, pl) | 7,200 |
+| A3 at 8K | EN × {0, 1} | 1,200 | 2,400 |
 | A1–A4 at 1K | 4 × (EN, JA, PL, SO) × {0, 1} | 300 (900 for EN A1, A3) | 10,800 |
 | A5–A9 at 1K | 5 × (EN, JA, SO) × {0, 1} | 300 | 9,000 |
 | H-mtp | EN, JA × {0, 1} | 300 | 1,200 |
 | Blind (H, A1, A3) | 3 × 8 lang × T = 1 | 250 | 6,000 |
-| **Total** | | | **≈ 38,000** |
+| **Total** | | | **≈ 58,200** |
 
-- **1K.** Each request fills a 1,024-position slot [up: `guide/performance.md:33`]. ≈ 37k × 1,024 ≈ 38M slot-tokens. At 100–170 tok/s per H200 (`docs/SPEC.md` §8) that is ≈ 8–13 h of proving on P1, plus writing and turn changes, ≈ 1.5–2 P1-days.
-- **8K.** ≈ 6M slot-tokens at an expected 40–80 tok/s per card, ≈ 3–5 h.
+- **1K.** Each request fills a 1,024-position slot [up: `guide/performance.md:33`]. ≈ 48,600 × 1,024 ≈ 50M slot-tokens. At 100–170 tok/s per H200 (`docs/SPEC.md` §8) that is ≈ 10–17 h of proving on P1, plus writing and turn changes, ≈ 2–2.5 P1-days.
+- **8K.** 9,600 × 8,192 ≈ 79M slot-tokens at an expected 40–80 tok/s per card, ≈ 34–68 h, ≈ 1.5–3 P1-days. Measuring D8 at one temperature would halve it; §5 measures both.
 - **A4** training adds 1–2 P1-days.
 - **A1 on B200** is ≈ 1 rented node-day.
 - This fits M4's 2 weeks of P1 (`docs/SPEC.md` §9).
@@ -163,7 +187,9 @@ A1, A2, A3 and A4 are S5's four dishonest servers. A5 through A9 are upstream's 
 - 95% intervals by paired bootstrap over prompts.
 - Multiple claims are reported unadjusted, with a Bonferroni-adjusted interval for the headline claims (S5's four conditions).
 
-**8K.** The rule is applied offline with the 1K numbers (§1). The result decides RFC 0011's `edges.txt` line by **rule D8**: list bars to 8,192 for `ultra-bf16-8K` only if, at 8K, H's redrawn pass rate has a lower bound ≥ 90% in English and ≥ 75% in Japanese and Polish, and A3's upper bound is ≤ 10%. Otherwise only exact replies pass past 1K, as upstream does for unlisted lengths.
+**Decision bounds.** A lower or upper bound in a decision rule is the redrawn rate's one-sided 95% bound of §4.1 (`decision_level` in `PREREG.md`). Each rule passes only if every one of its cells clears its bar. That is an intersection-union test (Berger 1982): the chance of passing wrongly is at most 5% however many cells there are, so no adjustment is made.
+
+**8K.** The rule is applied offline with the 1K numbers (§1). The result decides RFC 0011's `edges.txt` line by **rule D8**: list bars to 8,192 for `ultra-bf16-8K` only if, at 8K and at each temperature measured, H's redrawn pass rate has a lower bound ≥ 90% in English and ≥ 75% in Japanese and Polish, and A3's upper bound is ≤ 10% in English. Otherwise only exact replies pass past 1K, as upstream does for unlisted lengths.
 
 **Honest acceptance (M4).** For English, Japanese, Polish and Spanish at T ∈ {0, 1}, H's redrawn pass-rate lower bound is ≥ 90%. Thin languages are reported, never gated. Upstream saw honest FP8 pass 100 in five thin languages on Nemotron [up: `guide/scores.md:44`], but other conversions moved single thin languages by up to 63 points [up: `run/RATES.md:44`].
 
@@ -198,11 +224,11 @@ Each report also includes:
 
 ## Resource impact
 
-[est] ≈ 3.5–5 P1-days (proving, writing, LoRA training), ≈ 1 B200 node-day for A1, ≈ 2 TB of disk for replies, proofs and scores, and ≈ 1 person-week of analysis. Within M4's budget (`docs/SPEC.md` §9).
+[est] ≈ 4.5–7.5 P1-days (proving, writing, LoRA training; §4's counts), ≈ 1 B200 node-day for A1, ≈ 2 TB of disk for replies, proofs and scores, and ≈ 1 person-week of analysis. Within M4's budget (`docs/SPEC.md` §9).
 
 ## Test and acceptance plan
 
-1. `eval/analyze.py` has unit tests on synthetic scores with known pass rates. Each estimator must recover them within its interval in ≥ 94% of 1,000 simulations (coverage check).
+1. `eval/analyze.py` has unit tests on synthetic scores with known pass rates. Each reported interval, and each one-sided decision bound, must recover them in ≥ 94% of 1,000 simulations, also near 1 and when one miss fails a group (coverage check). The percentile interval, shown as description only, is exempt.
 2. The offline scorer equals proofs on ≥ 1,000 replies, or is not used.
 3. A dry run on 60 replies per cell of H and A8 checks the pipeline end to end before the pre-registration tag. Its data are discarded.
 4. M4 passes when:
@@ -227,16 +253,14 @@ Each report also includes:
 ## Implementation status
 
 Analysis code written; no Ultra score has been read.
+- **The decision interval is settled (2026-12-21).** §4.1's U-statistic Chernoff bound replaces the percentile interval, and §4's sample sizes follow from its power. At 1,000 simulations each, every reported interval and decision bound covered 0.976 to 1.000. That held at true rates 0.5 to 0.99, with groups that pass at up to 2 misses, and with groups that one miss fails [ours: `eval/analyze.py coverage --boot 0 --sims 1000`, `--allowed 2` and `--allowed 0`].
 - `eval/rule.py` ports the client's rule (`client/src/road/rule.rs`) at the pin. It gives upstream's words on all 68 of upstream's own cases in `tests/rule.gz` [ours: `tests/test_eval.py`, run with `FLASHPROVE_ROOT` set].
 - `eval/analyze.py` implements §4 to §6: both estimators, the AUCs, Bonferroni, rule D8, the honest-acceptance check and the report row.
 - `eval/PREREG.md` is an unfilled template; `eval/analyze.py` refuses its TO FILL values unless `--draft`.
-- **Test plan item 1 fails for the redrawn interval.** At 1,000 simulations the percentile interval of §4 covers 0.835 to 0.935, against 0.95. It covers far less near 1 when one rare reply fails a group: 0.16 at a true rate of 0.98 [ours: `eval/analyze.py coverage`]. Disjoint groups with Clopper–Pearson cover 0.973 to 0.996.
-  - Honest acceptance and D8 decide near 1, so a redrawn interval would make them anti-conservative.
-  - A disjoint interval cannot reach 0.90 at m = 10 groups: at most 0.025^(1/10) = 0.69. It needs m ≥ 36 two-sided, or 29 one-sided [ours].
-  - §5's decision interval is therefore open, and `PREREG.md` leaves it TO FILL.
+- **The first draft's interval failed test plan item 1, which is why §4.1 was written.** The percentile interval covered 0.835 to 0.935 at 1,000 simulations, and 0.16 at a true rate of 0.98 when one rare reply fails a group [ours]. Honest acceptance and D8 decide near 1, so it would have made them anti-conservative. At the first draft's 300 prompts no valid interval could clear 0.90 (§4.1).
 - Found while implementing:
-  - D8 needs an A3 bound at 8K, which §4's table does not plan.
-  - §4's power figures are one-sided, while the reported intervals are two-sided (30.85% at m = 10).
+  - D8 needs an A3 bound at 8K, which the first draft's table did not plan; §4 now does.
+  - The first draft's power figures were one-sided, while decisions read two-sided intervals (30.85% at m = 10). Decisions now read one-sided bounds, and reports print two-sided intervals.
   - `run/README.md:36` describes a key's own question room (28 tokens in hidden, else 23), not a bound on user prompts [up]; it is not used as a filter.
   - The rule's group bars (≤ 1,024 tokens on average, open replies ≤ 5% of tokens, ≤ 80% far tokens, the cut and doubted limits) are missing from §1 and are in the port [up: `client/src/road/rule.rs:175-211`].
 

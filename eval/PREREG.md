@@ -20,10 +20,10 @@ Prompt pools, one file each under `eval/corpora/`, described in [corpora/SOURCES
 
 | pool | file | sha256 | prompts |
 |---|---|---|---|
-| en-cal | TO FILL | TO FILL | 300 (900 if a headline cell, §4) |
-| ja-cal | TO FILL | TO FILL | 300 |
-| pl-cal | TO FILL | TO FILL | 300 |
-| es-cal | TO FILL | TO FILL | 300 |
+| en-cal | TO FILL | TO FILL | 1,800 (gated cells, §4) |
+| ja-cal | TO FILL | TO FILL | 1,800 |
+| pl-cal | TO FILL | TO FILL | 1,800 |
+| es-cal | TO FILL | TO FILL | 1,800 |
 | wo-cal | TO FILL | TO FILL | 900 (headline at T = 0) |
 | so-cal | TO FILL | TO FILL | 900 (headline at T = 0) |
 | ha-cal | TO FILL | TO FILL | 900 (headline at T = 0) |
@@ -36,9 +36,9 @@ Prompt pools, one file each under `eval/corpora/`, described in [corpora/SOURCES
 | so-blind | TO FILL | TO FILL | 250 |
 | ha-blind | TO FILL | TO FILL | 250 |
 | zu-blind | TO FILL | TO FILL | 250 |
-| en-8k | TO FILL | TO FILL | 120 |
-| ja-8k | TO FILL | TO FILL | 120 |
-| pl-8k | TO FILL | TO FILL | 120 |
+| en-8k | TO FILL | TO FILL | 1,800 (H and A3) |
+| ja-8k | TO FILL | TO FILL | 900 |
+| pl-8k | TO FILL | TO FILL | 900 |
 
 ## Conditions
 
@@ -64,11 +64,11 @@ A cell is condition × language × temperature × length; each prompt gets one r
 
 | Block | Cells | Prompts per cell | Replies |
 |---|---|---|---|
-| H at 1K | 8 lang × T ∈ {0, 0.6, 1} | 300; 900 in five headline cells: wo, so, ha, zu at T = 0 and English at T = TO FILL | 10,200 |
-| H at 8K | en, ja, pl × T ∈ {0, 1} | 120 | 720 |
+| H at 1K | 8 lang × T ∈ {0, 0.6, 1} | 1,800 in the eight gated cells (en, ja, pl, es × T ∈ {0, 1}); 900 in wo, so, ha, zu at T = 0; else 300 | 21,600 |
+| H at 8K | en, ja, pl × T ∈ {0, 1} | 1,800 in English; 900 in ja and pl | 7,200 |
 | A1–A4 at 1K | 4 × (en, ja, pl, so) × T ∈ {0, 1} | 300; 900 for English A1 and A3 at T = TO FILL | 10,800 |
 | A5–A9 at 1K | 5 × (en, ja, so) × T ∈ {0, 1} | 300 (A5's three lines and A6's six mixes: TO FILL how they share these) | 9,000 |
-| A3 at 8K | TO FILL (rule D8 needs an A3 bound at 8K; RFC 0013 §4 plans no such cell) | TO FILL | TO FILL |
+| A3 at 8K | en × T ∈ {0, 1} | 1,200 (of en-8k) | 2,400 |
 | H-mtp | en, ja × T ∈ {0, 1} | 300 | 1,200 |
 | Blind (H, A1, A3) | 3 × 8 lang × T = 1 | 250 | 6,000 |
 
@@ -99,7 +99,7 @@ Which replies are proved and which are scored offline: all 1K replies of H, A1, 
 ## Metrics
 
 Per cell, as `eval/analyze.py` defines them in its docstring (RFC 0013 §5):
-- pass rate by redrawn groups, with a 95% percentile interval from resampled prompts, and by disjoint groups, with a Clopper–Pearson exact 95% interval;
+- pass rate by redrawn groups, with RFC 0013 §4.1's two-sided 95% interval (a U-statistic Chernoff bound, `u_bounds`) and, as description only, the percentile interval of resampled prompts; and by disjoint groups, with a Clopper–Pearson exact 95% interval;
 - alarm rate (share of redrawn groups whose code is 4, an ALARM of `rule::group`);
 - share of replies by word: exact, consistent, too short to tell, and every other word ("np"); at T = 0 and 1 only;
 - units per token G / n in 2^-10 nats: mean, 5th, 50th and 95th percentiles;
@@ -111,7 +111,7 @@ Per cell, as `eval/analyze.py` defines them in its docstring (RFC 0013 §5):
 
 1. **Honest acceptance (M4).** For en, ja, pl, es at T ∈ {0, 1}, at 1K, H's redrawn pass-rate lower bound is ≥ 0.90. Thin languages are reported, never gated. A missing cell fails.
 2. **Rule D8.** List bars to 8,192 for `ultra-bf16-8K` in `edges.txt` (RFC 0011) only if, at 8K, H's redrawn lower bound is ≥ 0.90 in English and ≥ 0.75 in Japanese and Polish, at each temperature measured, and A3's redrawn upper bound at 8K is ≤ 0.10. Otherwise only exact replies pass past 1K. A missing cell fails.
-3. **Bounds.** A lower or upper bound is an end of the two-sided interval at `level`. Which interval decides rules 1 and 2: TO FILL. RFC 0013 §4 names the redrawn estimator's percentile interval, but `eval/analyze.py coverage` measured it under 94% (0.835–0.935 at 1,000 simulations on a synthetic rule, and far less near 1 when one or two rare replies fail a group) [ours]. The disjoint Clopper–Pearson interval holds, but at m = 10 its two-sided lower bound is at most 0.025^(1/10) = 0.69, and it reaches 0.90 only from m = 36 (1,080 prompts) [ours].
+3. **Bounds.** A lower or upper bound in rules 1 and 2 is the redrawn rate's one-sided bound at `decision_level`, by `u_bounds` (RFC 0013 §4.1): a Clopper–Pearson bound on the B redrawn groups, then a Chernoff bound for a U-statistic over m = ⌊n/30⌋. It holds for any rule, also when one rare reply fails every group it is in [ours: `eval/analyze.py coverage`]. Each rule lists or accepts only if every cell clears its bar, an intersection-union test, so no adjustment for the number of cells is made. The percentile interval of RFC 0013's first draft is reported as description only: it covered 0.835–0.935 at 1,000 simulations [ours]. At B = 10,000 a lower bound of 0.90 needs m ≥ 31 (930 prompts) even when every group passes, a lower bound of 0.75 needs m ≥ 11, and an upper bound of 0.10 needs m ≥ 31 [ours: `u_needed_m`].
 4. **Headline claims.** S5's four conditions, A1–A4, are reported unadjusted and with Bonferroni intervals at 1 − 0.05 / 4.
 5. **Undecided before the tag** (each must be filled, or the rule above stands as written): TO FILL.
 
@@ -149,6 +149,7 @@ d8_a3_upper: 0.10
 accept_languages: en, ja, pl, es
 accept_temperatures: 0, 1
 accept_lower: 0.90
+decision_level: 0.95             # one-sided, for each bound the decision rules read
 ```
 
 ## Sign-off

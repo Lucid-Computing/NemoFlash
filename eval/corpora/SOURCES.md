@@ -27,16 +27,16 @@ One JSON object per line (UTF-8, `\n` line ends, no trailing blank line):
 
 | pool | file | lang | kind | prompts | brief or build script | status |
 |---|---|---|---|---|---|---|
-| en-cal | `en-cal.jsonl` | en | generated | 300 (900, §4) | TO FILL | empty |
-| ja-cal | `ja-cal.jsonl` | ja | generated | 300 | TO FILL | empty |
-| pl-cal | `pl-cal.jsonl` | pl | generated | 300 | TO FILL | empty |
-| es-cal | `es-cal.jsonl` | es | generated | 300 | TO FILL | empty |
+| en-cal | `en-cal.jsonl` | en | generated | 1,800 (§4) | TO FILL | empty |
+| ja-cal | `ja-cal.jsonl` | ja | generated | 1,800 | TO FILL | empty |
+| pl-cal | `pl-cal.jsonl` | pl | generated | 1,800 | TO FILL | empty |
+| es-cal | `es-cal.jsonl` | es | generated | 1,800 | TO FILL | empty |
 | wo-cal | `wo-cal.jsonl` | wo | generated | 900 | TO FILL | empty |
 | so-cal | `so-cal.jsonl` | so | generated | 900 | TO FILL | empty |
 | ha-cal | `ha-cal.jsonl` | ha | generated | 900 | TO FILL | empty |
 | zu-cal | `zu-cal.jsonl` | zu | generated | 900 | TO FILL | empty |
 | en-blind … zu-blind | `<lang>-blind.jsonl` | each | generated | 250 each | TO FILL | empty |
-| en-8k, ja-8k, pl-8k | `<lang>-8k.jsonl` | en, ja, pl | joined | 120 each | TO FILL | empty |
+| en-8k, ja-8k, pl-8k | `<lang>-8k.jsonl` | en, ja, pl | joined | 1,800 (en; H and A3), 900 (ja, pl) | TO FILL | empty |
 
 ## Third-party sources
 

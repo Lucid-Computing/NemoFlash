@@ -410,3 +410,25 @@ class Parity(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(PA.main(a), PA.MISSING_EXIT)
         self.assertTrue(out.getvalue().startswith("MISSING: "))
+
+
+class ParityCounts(unittest.TestCase):
+    def test_expected_counts(self):
+        cfg = PA.toy_config()
+        e = PA.expected_counts(NP.sizes(cfg), NP.pattern(cfg), [21, 40])
+        self.assertEqual(e[(-1, "text.positions")], 2)
+        self.assertEqual(e[(0, "mamba.step")], 61 * 8)
+        self.assertEqual(e[(0, "mamba.B_subunit_share")], 61 * 2)
+        self.assertEqual(e[(0, "mamba.g")], 61 * 64)
+        self.assertEqual(e[(1, "moe.routed_a")], 61 * 3 * 32)
+        self.assertEqual(e[(1, "moe.shared_a")], 61 * 48)
+        self.assertNotIn((3, "moe.router_logit"), e)          # block 3 is attention
+        self.assertEqual(len(e), 1 + 4 * 6 + 3 * 4)
+
+    def test_count_problems(self):
+        e = {(0, "mamba.step"): 10, (1, "moe.router_margin"): 5}
+        self.assertEqual(PA.count_problems(e, {(0, "mamba.step"): (10, 10, 0), (1, "moe.router_margin"): (5, 5, 0)}), [])
+        bad = PA.count_problems(e, {(0, "mamba.step"): (9, 10, 1)})
+        self.assertEqual(bad, ["histogram mamba.step of block 0: sums to 9 (count 10), 10 values fed",
+                               "histogram mamba.step of block 0: 1 non-finite values",
+                               "histogram moe.router_margin of block 1: missing, 5 values expected"])

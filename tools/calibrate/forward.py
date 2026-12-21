@@ -3,8 +3,9 @@
 STATUS: RUN ON CPU AT TOY SIZE (2026-12-21). `python3 -m tools.calibrate parity` (parity.py) runs
 this Driver against transformers 5.19.0's NemotronHForCausalLM on a tiny random model of Ultra's
 kinds. Each block's contribution and the logits agree to within about 2e-6 relative in float32,
-with transformers' 0.001 step floor off. RFC 0008 test plan 1 proper (Nano's weights on P3, bit for
-bit; histograms against token counts) has not run, and nothing has run at full width.
+with transformers' 0.001 step floor off, and each always-fed hook's histogram sums to the values fed.
+RFC 0008 test plan 1 proper (Nano's weights on P3, bit for bit) has not run, and nothing has run at
+full width.
 
 What it does (§3):
   * one block at a time ("layer-major"): load the block's bf16 weights from the safetensors

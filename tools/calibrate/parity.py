@@ -24,8 +24,11 @@ purpose, to measure M1 and M2 (RFC 0008 §3). By default the floor is switched o
 mixers, so that the two forwards compute the same function. `--floor` leaves it on; the comparison
 then differs exactly where steps fall under 0.001, and the report counts them.
 
-Exit 0 if every block and the logits are within --tol and every argmax agrees, 1 if not, 3 if torch,
-transformers or safetensors is missing.
+Test plan 1's other half is checked too: each always-fed hook's histogram must sum to exactly the
+number of values that the sizes and token counts say it sees, with none non-finite.
+
+Exit 0 if every block and the logits are within --tol, every argmax agrees and every histogram sums
+right; 1 if not; 3 if torch, transformers or safetensors is missing.
 """
 from __future__ import annotations
 
@@ -60,6 +63,39 @@ def toy_config(kinds: list[str] | None = None, **over) -> dict:
     return cfg
 
 
+def expected_counts(sizes: dict, kinds: str, lengths: list[int]) -> dict[tuple[int, str], int]:
+    """How many values each always-fed hook of forward.py sees: test plan 1's "histograms sum to token
+    counts". Keys (block, quantity); block -1 is the text-level hook. The conditional hooks
+    (mamba.step_low_decay, mamba.step_clamp_effect) are fed only when a step is out of range: not here."""
+    T, s = sum(lengths), sizes
+    H, G = s["mamba_heads"], s["mamba_groups"]
+    out: dict[tuple[int, str], int] = {(-1, "text.positions"): len(lengths)}
+    for b, kind in enumerate(kinds):
+        if kind == "M":
+            out |= {(b, "mamba.step"): T * H, (b, "mamba.decay"): T * H, (b, "mamba.dropped_share"): T * H,
+                    (b, "mamba.B_subunit_share"): T * G, (b, "mamba.C_subunit_share"): T * G,
+                    (b, "mamba.g"): T * H * s["mamba_head_dim"]}
+        elif kind == "E":
+            out |= {(b, "moe.router_logit"): T * s["experts"], (b, "moe.router_margin"): T,
+                    (b, "moe.routed_a"): T * s["top_k"] * s["expert_hidden"], (b, "moe.shared_a"): T * s["shared_hidden"]}
+    return out
+
+
+def count_problems(expected: dict[tuple[int, str], int], got: dict[tuple[int, str], tuple[int, int, int]]) -> list[str]:
+    """got: (block, quantity) -> (histogram total, count fed, non-finite). One line per problem."""
+    bad = []
+    for key, n in sorted(expected.items()):
+        if key not in got:
+            bad.append(f"histogram {key[1]} of block {key[0]}: missing, {n} values expected")
+            continue
+        total, count, nonfinite = got[key]
+        if total != n or count != n:
+            bad.append(f"histogram {key[1]} of block {key[0]}: sums to {total} (count {count}), {n} values fed")
+        if nonfinite:
+            bad.append(f"histogram {key[1]} of block {key[0]}: {nonfinite} non-finite values")
+    return bad
+
+
 def verdict(blocks: list[dict], logits: dict, tol: float) -> tuple[bool, list[str]]:
     """(passed, reasons) from per-block and logits comparisons ({'rel': float, ...})."""
     bad = [f"block {b['block']} ({b['kind']}): {b['rel']:.3g} > {tol:g}" for b in blocks if not b["rel"] <= tol]
@@ -82,6 +118,9 @@ def format_report(rep: dict) -> str:
     lg = rep["logits"]
     lines.append(f"  logits           {lg['max_abs']:.3e} of {lg['ref_max']:.3e} = {lg['rel']:.3e}; "
                  f"argmax {lg['argmax_agree']} of {lg['positions']}")
+    if "histograms" in rep:
+        lines.append(f"  histograms: {rep['histograms']} always-fed hooks, {rep['values']} values; each sums to what was fed"
+                     + ("" if not any(r.startswith("histogram") for r in rep["reasons"]) else ": NO"))
     lines += [f"FAIL: {r}" for r in rep["reasons"]]
     lines.append(f"parity: {'PASSED' if rep['passed'] else 'FAILED'} (tolerance {rep['tol']:g}, relative to each output's largest value)")
     return "\n".join(lines)
@@ -148,6 +187,7 @@ def run(upstream: Path, seed: int = 0, lengths=(21, 40), floor: bool = False, to
     import transformers
     from transformers import NemotronHConfig, NemotronHForCausalLM
     from . import forward as FW
+    from .stats import _unkey
 
     torch.manual_seed(seed)
     torch.set_float32_matmul_precision("highest")
@@ -216,10 +256,16 @@ def run(upstream: Path, seed: int = 0, lengths=(21, 40), floor: bool = False, to
     agree = sum(int((got[t["id"]].argmax(-1) == ref[t["id"]]["logits"].argmax(-1)).sum()) for t in texts)
     logits = max(lc, key=lambda x: x["rel"]) | {"argmax_agree": agree, "positions": sum(lengths)}
     passed, reasons = verdict(blocks, logits, tol)
+    expected = expected_counts(FW._params_module().sizes(cfg), "".join(kinds), list(lengths))
+    got = {(layer, q): (a.histogram_total, a.count, a.nonfinite)
+           for (layer, q, _), a in ((S, d.stats.acc[k]) for k in d.stats.acc for S in [_unkey(k)])}
+    counted = count_problems(expected, got)
+    passed, reasons = passed and not counted, reasons + counted
     all_steps = torch.cat([s.flatten() for s in steps]) if steps else torch.zeros(0)
     return {"transformers": transformers.__version__, "torch": torch.__version__, "seed": seed,
             "lengths": list(lengths), "floor": floor, "tol": tol, "blocks": blocks, "logits": logits,
             "under_floor": int((all_steps < FLOOR).sum()), "steps": int(all_steps.numel()),
+            "histograms": len(expected), "values": sum(expected.values()),
             "passed": passed, "reasons": reasons, "folder": str(folder)}
 
 

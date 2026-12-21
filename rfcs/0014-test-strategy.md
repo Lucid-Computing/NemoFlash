@@ -4,7 +4,7 @@ title: Test strategy and the test ladder
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0002]
 supersedes: []
 milestone: M0
@@ -259,7 +259,14 @@ It is implemented when the M2 gate is met.
 
 ## Implementation status
 
-Rung 5 (`tests/unseen/ultra.*`) is written in series 9 and not run; it needs P1. Of rung 2, only the CPU-only Python tests that the queue touches have run (`takes`, `spec`, `members`, `host`, the `ultra_*` tests), and they pass; `tests/keys.py` needs the built client [ours, 2026-12-20]. The repo's own suite is `python3 -m unittest discover -s tests` [ours]. The fork's `quick`, `slow`, `lean` and `gpu` workflows are written (series 1) and have not run.
+Rung 5 (`tests/unseen/ultra.*`) is written in series 9 and not run; it needs P1.
+
+Rung 3 at the text level, and rung 4 item 1's `./fp check`, have run on CPU [ours, 2026-12-21: `tools/m1.py all`, 26 checks, last line `m1: passed: 26 checks (lower, fork, edges, pin peel, toys)`, exit code 0; as an unprivileged account with numpy 2.3.5 on a 4-core cloud container, not P1]:
+- On the queue, each widened bound takes its edge and refuses the next step, by name: depth 64/65, heads 256/264, 32/34 heads a group, shared hidden 16384/16512, experts 768/896. Rung 3's "below" texts at the pin's own bounds pass on the pin (the peel below ends in a yes).
+- Each mini-Ultra member, lowered by the queue, passes `./fp check` there. Lowered by the pin and brought in one bound at a time, each is refused for exactly B2, B3 and B4, plus B1 for `mu-60`, and nothing else. That is upstream's own verdict for what `tests/test_toys.py` predicts from the limits table.
+- The rest of rung 4 (draws, CPU = GPU, Lean on the reference, keep, the suite) has not run.
+
+Of rung 2, only the CPU-only Python tests that the queue touches have run (`takes`, `spec`, `members`, `host`, the `ultra_*` tests), and they pass; `tests/keys.py` needs the built client [ours, 2026-12-20]. The repo's own suite is `python3 -m unittest discover -s tests` [ours]. The fork's `quick`, `slow`, `lean` and `gpu` workflows are written (series 1) and have not run.
 
 ## References
 

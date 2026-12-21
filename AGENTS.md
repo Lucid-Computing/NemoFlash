@@ -20,7 +20,7 @@ Start with [docs/SPEC.md](docs/SPEC.md), then [rfcs/README.md](rfcs/README.md).
 | `docs/research/` | Evidence notes: model survey, system map, limits, resource model, the RFC 0005 and 0006 spikes | Anyone; every claim tagged and cited |
 | `docs/ROADMAP.md` | The issue tracker's plan: epics, tasks, what each waits on, and what is written | Anyone, when an issue moves |
 | `configs/` | Pinned Hugging Face `config.json` files; `ultra-checkpoint.sha256` (shard pin); `flashprove-limits.json` (upstream's size bounds, located) | Only when a pin moves, with the source |
-| `tools/` | Dependency-free Python: parameter model, HBM estimate, docs linter, checkpoint pin, source texts (`nemotron_source.py`), run manifests (`manifest.py`), the fork's queue (`fork.py`), the run pipeline (`pipeline.py`), release lines (`release.py`), perf records (`perf.py`), the writer's V1 check (`writer_v1.py`); `calibrate/` (RFC 0008; its driver alone needs torch) | Anyone; with tests |
+| `tools/` | Dependency-free Python: parameter model, HBM estimate, docs linter, checkpoint pin, source texts (`nemotron_source.py`), run manifests (`manifest.py`), the fork's queue (`fork.py`), the run pipeline (`pipeline.py`), release lines (`release.py`), perf records (`perf.py`), the writer's V1 check (`writer_v1.py`), M1's texts check (`m1.py`); `calibrate/` (RFC 0008; its driver alone needs torch) | Anyone; with tests |
 | `texts/` | FlashProve source texts: `nemotron-ultra.model` (SPEC §6.2), the mini-Ultra toys (RFC 0014), and copies of the fork's `ultra-bf16` texts (RFC 0010) | Anyone; `tests/test_source.py`, `tests/test_toys.py` and `tests/test_texts.py` check them |
 | `fork/` | The fork's patch queue (`patches/`, RFC 0002) until the fork repository exists, and the proposed UltraWide bounds | Through `tools/fork.py` only; see `fork/README.md` |
 | `schemas/` | `manifest.schema.json` (RFC 0016 §3's block), `release.schema.json` (RFC 0011), `perf.schema.json` (RFC 0015) | Only with their RFC |
@@ -48,10 +48,12 @@ python3 tools/manifest.py validate out/runs/<id>/MANIFEST.json      # RFC 0016
 python3 tools/pipeline.py status --target m3                        # which steps are done, ready or blocked, from manifests
 python3 tools/pipeline.py runbooks > ops/RUNBOOKS.md                # after any change to the step table
 python3 tools/fork.py submodule                                     # the mounted fork's commit and merge base (MISSING until it exists)
+python3 tools/m1.py predict                                         # the bounds B1-B5 each text breaks, from the limits table
+python3 tools/m1.py all --fork FORK --pin PIN                       # upstream's ./fp lower and ./fp check on Ultra and the toys; needs numpy and an unprivileged account
 python3 tools/calibrate/__main__.py run --dry configs/nemotron-3-ultra.json   # RFC 0008's plan; the run itself needs torch and a GPU
 ```
 
-All of them are pure Python 3.10+ with no dependencies; only the pin tool and `fork.py` (which fetches the pin) use the network. Run the first two before every commit; CI runs them too.
+All of them are pure Python 3.10+ with no dependencies; only the pin tool and `fork.py` (which fetches the pin) use the network. `m1.py all` runs upstream's own code, so it needs upstream's numpy and refuses root. Run the first two before every commit; CI runs them too.
 
 ## Upstream FlashProve: how to read it
 

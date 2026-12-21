@@ -43,7 +43,7 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 | [#20](https://github.com/AbdelStark/NemoFlash/issues/20) | RFC 0004: run/setup.py --pinned FILE refuses a checkpoint that fails its SHA-256 list | paper | 0004 | - | written, not run: `[rfc0004 4/5]` |
 | [#21](https://github.com/AbdelStark/NemoFlash/issues/21) | RFC 0004 tests 5-7: dtypes, MTP aside and frame names on stub safetensors headers | paper | 0004 | - | written, not run: `[rfc0004 5/5]` |
 | [#22](https://github.com/AbdelStark/NemoFlash/issues/22) | RFC 0004 test 8: check the pin on the real download on P1 | run | 0004 | #15, #20 | - |
-| [#23](https://github.com/AbdelStark/NemoFlash/issues/23) | RFC 0010: ./fp lower Ultra's source and ./fp check it; upstream refuses on B1-B5 alone | run | 0010, 0004 | #11, #17 | - |
+| [#23](https://github.com/AbdelStark/NemoFlash/issues/23) | RFC 0010: ./fp lower Ultra's source and ./fp check it; upstream refuses on B1-B5 alone | run | 0010, 0004 | #11, #17 | run on CPU, not P1: `tools/m1.py all` passes (lowered digest equal; pin refuses B1-B5 and memory alone); to repeat on the fork repository |
 | [#24](https://github.com/AbdelStark/NemoFlash/issues/24) | RFC 0007: planner dry run of a 60-layer ULTRA_WIDE key | run | 0007 | #39, #44 | - |
 | [#25](https://github.com/AbdelStark/NemoFlash/issues/25) | RFC 0007: 60-layer toy mu-60 from text to verdict, kept by Lean | run | 0007, 0014 | #24, #45 | - |
 | [#26](https://github.com/AbdelStark/NemoFlash/issues/26) | RFC 0008: calibration statistics, decision rules, verdict and gain file, with tests | paper | 0008 | - | written: `tools/calibrate/` |
@@ -55,7 +55,7 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 | [#32](https://github.com/AbdelStark/NemoFlash/issues/32) | RFC 0009: additive room rule in hbm_estimate.py and the slot regression test | paper | 0009, 0010 | - | written: `hbm_estimate.py --room-rule additive` |
 | [#33](https://github.com/AbdelStark/NemoFlash/issues/33) | RFC 0009: memory measurements M-1 to M-7 on toys at full width | run | 0009 | #31, #15, #39, #44 | - |
 | [#34](https://github.com/AbdelStark/NemoFlash/issues/34) | RFC 0012 V1: Ultra's config resolves natively in the writer venv | paper | 0012 | - | written, not run: `tools/writer_v1.py` |
-| [#35](https://github.com/AbdelStark/NemoFlash/issues/35) | Rung 4 items 1-2 on mu-2, mu-3 and mu-7 (check, draw, CPU = GPU) | run | 0014 | #39, #44, #40, #15 | - |
+| [#35](https://github.com/AbdelStark/NemoFlash/issues/35) | Rung 4 items 1-2 on mu-2, mu-3 and mu-7 (check, draw, CPU = GPU) | run | 0014 | #39, #44, #40, #15 | `./fp check` of item 1 passes on CPU for every member (`tools/m1.py`); draws and CPU = GPU not run |
 | [#36](https://github.com/AbdelStark/NemoFlash/issues/36) | RFC 0010 G3: index --hiding on a mini-Ultra toy | run | 0010 | #35 | - |
 | [#37](https://github.com/AbdelStark/NemoFlash/issues/37) | RFC 0005 spike: why scan.py:42 is strict, the seat audit and joined's additivity | paper | 0005 | - | written: `docs/research/05-mamba-spike.md` |
 | [#39](https://github.com/AbdelStark/NemoFlash/issues/39) | RFC 0005: Python bounds, the ULTRA_WIDE shape and tests/takes.py rows | paper | 0005, 0007 | #37 | written, not run: `[rfc0005 3/3]` |

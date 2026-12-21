@@ -4,7 +4,7 @@ title: Ultra specs, parameters and keys
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0005, 0006, 0007, 0008, 0009]
 supersedes: []
 milestone: M3
@@ -277,7 +277,7 @@ Planning runs on P2. The 8K set is four plans plus the shared commit programs, s
 2. **The frame's word count.** "a frame has up to 2^26 words" and "a spec names at most 56 files" [up: `spec/TAKEN.md:44`]. Ultra's 60 layers may approach the word limit. Measured by G1 in M1.
 3. **Proof size past 25 MB.** More slots than an H100 key [up: `spec/LIMITS.md:125`]. Mitigation: `byte_price`.
 4. **Open.** `start_token` and `Question.length` for Ultra's tokenizer and template: RFC 0004 and RFC 0012.
-5. **Open.** Whether lowering a 108-block source writes the 60-layer line of §2 or another valid grouping. The diff in §1 step 3 settles it.
+5. **Settled (2026-12-21).** Lowering the 108-block source writes §2's 60-layer grouping: the digests are equal (Implementation status).
 
 ## Implementation status
 
@@ -287,7 +287,12 @@ Written, not run. Series 9 is `[rfc0010 1/2]` to `[rfc0010 2/2]` in `fork/patche
 - On CPU, upstream's `tests/members.py` lowers Ultra's source as a member of `ultra-bf16`'s class, and `tests/host.py` takes the four texts with `NEMOFLASH_CARD_BYTES=150.2e9` [ours, 2026-12-20].
   - On an H100's card it offers up to 56 slots at 1K, so 112 is an H200's key.
   - `quick.sh` and `slow.sh` set the variable for `host.py` alone, because set job-wide it moves the room edges that `tests/takes.py` pins.
-- No `./fp lower`, `./fp check`, planning or key has met them.
+- **M1's texts check has run, on CPU** [ours, 2026-12-21: `tools/m1.py all`, 26 checks, last line `m1: passed: 26 checks (lower, fork, edges, pin peel, toys)`, exit code 0; as an unprivileged account with numpy 2.3.5 on a 4-core cloud container, not P1]:
+  - `./fp lower texts/nemotron-ultra.model OUT --numerics bf16 --context 8192` on the queue writes a model whose digest equals `ultra-bf16.model`'s: `0687afaa66f563836e9e26e6e34a1dce4f480c3759573123b67d2b2a3b2f186a`. §1 step 3 holds with no difference. The lowering keeps §2's 60-layer grouping, which settles open question 5.
+  - On the queue, `./fp check` says `yes` to `ultra-bf16` with `ultra-bf16.par` and with `ultra-bf16-8K.par` on an H200's card (`NEMOFLASH_CARD_BYTES=150.2e9`). That is G1 at the text level. On its default card, an H100's, it refuses 112 slots: "offered: up to 56, for the cards' memory".
+  - On the pin, `./fp check` refuses the texts. Brought in one bound at a time, the 1K text is refused for B4, B2, B3, B5 and B1 in that order, then for the card's room (112 slots against 80), and then says `yes`. Those five are exactly the bounds `configs/flashprove-limits.json` predicts. The 8K text meets the same five, and then lengths whose rooms shrink to 0 slots at 8,192 on the pin's card. So upstream refuses Ultra only for B1–B5 and for memory, as §6's M1 test asks.
+  - On the queue, each widened bound takes its new edge and refuses one step past it, on Ultra's model alone: depth 64/65, Mamba heads 256/264, 32/34 heads a group, shared hidden 16384/16512, experts 768/896 (upstream offers up to 800).
+  - Planning, keys, Lean's keep and every GPU step have not met the texts.
 - Found while implementing:
   - The series must land after series 4 and 5: upstream's quick `tests/host.py` reads every `examples/*.par` and would refuse these texts until the bounds widen.
   - `./fp lower` writes the canonical form, with blocks inlined, so §1 step 3 compares digests, not text.

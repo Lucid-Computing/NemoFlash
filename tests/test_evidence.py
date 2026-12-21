@@ -65,6 +65,8 @@ Sizes, with no source:
 
 Both rows are read from the config [hf].
 
+## Unsourced
+
 | Item | Size |
 |---|---|
 | hidden | 8192 |
@@ -96,8 +98,15 @@ class Blocks(unittest.TestCase):
         self.assertEqual(sum(b.kind == "row" for b in self.bl), 5)
 
     def test_coverage(self):
-        # A tag covers its own paragraph; a tagged lead-in covers its list; a tagged paragraph beside a table covers it.
+        # A tag covers its own paragraph; a tagged lead-in covers its list; a tagged caption or source note covers
+        # a table, but not across a heading; an untagged lead-in covers nothing.
         self.assertEqual(self.bad, ["- 512 experts", "| hidden | 8192 |"])
+
+    def test_caption_covers_its_table_and_untagged_lead_in_covers_no_list(self):
+        doc = "Read from the config [hf].\n| a | b |\n|---|---|\n| heads | 256 |\n\nWith no source:\n- 60 layers\n"
+        bl = evidence.blocks(doc)
+        bad = [b.text for i, b in enumerate(bl) if evidence.numbers(b.text) and not evidence.covered(bl, i)]
+        self.assertEqual(bad, ["- 60 layers"])
 
     def test_tag_one_sentence_covers_the_paragraph(self):
         self.assertNotIn("Ultra has 256 heads [hf]. It has 60 layers.", self.bad)

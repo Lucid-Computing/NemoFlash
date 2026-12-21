@@ -33,7 +33,7 @@ FlashProve proves, for each reply that a provider serves, a **score**: how far t
 
 Compared with Maverick, Ultra is **1.37×** in total parameters and **3.2×** in active parameters. Compared with Super it is **4.5×** in both [ours: `tools/nemotron_params.py`].
 
-The gap is size, not kind. Ultra exceeds **five bounds** of FlashProve's bf16 hybrid shape (§5.2):
+The gap is size, not kind. Ultra exceeds **five bounds** of FlashProve's bf16 hybrid shape (§5.2) [ours: `tools/nemotron_params.py` against `configs/flashprove-limits.json`]:
 - depth, 60 layers against 48, checked in Python only;
 - Mamba width: d_inner is exactly 2^14, and the bound is strict. **Lean re-proof**;
 - Mamba heads a group, 32 against 16: a GPU kernel's tiling;
@@ -42,7 +42,7 @@ The gap is size, not kind. Ultra exceeds **five bounds** of FlashProve's bf16 hy
 
 Reading the proofs suggests both re-proofs are light.
 
-It also exceeds the **memory envelope** of the reference machine: no 8K slot fits on an 80 GB H100, and host RAM runs near 2 TB.
+It also exceeds the **memory envelope** of the reference machine: no 8K slot fits on an 80 GB H100, and host RAM runs near 2 TB [est: `tools/hbm_estimate.py`; host RAM ≈ 2.2 TB serving and proving, [research/04](research/04-resource-model.md)].
 
 We therefore build on **8×H200 (141 GB, sm_90)**, the same instruction set as the H100, with **4 TB** of host RAM. We take the **bf16 hybrid route**, with a public-architecture spec, `ultra-bf16`, that hides the weights but not which model it is. First at 1K tokens, then at 8K.
 
@@ -192,7 +192,7 @@ Each bound has a **level**, defined in `configs/flashprove-limits.json`:
 - `lean-check` — a check in Lean's text walk that, by upstream's own comment, "no theorem reads" [up: `lean/KL/Walk.lean:34`]. It records a planner or kernel capacity;
 - `kernel` — a GPU kernel's layout.
 
-| # | Size | Ultra | Bound | Levels | Where | RFC |
+| # | Size | Ultra [ours] | Bound [up] | Levels | Where | RFC |
 |---|---|---|---|---|---|---|
 | B1 | FlashProve layers | 60 | ≤ 48 (Lean allows 96) | python | `functions/hybrid/takes.py:33`; `spec/TAKEN.md:42` | 0007 |
 | B2 | Mamba heads, i.e. d_inner = 64 · heads | 256, d_inner = 2^14 exactly | heads ≤ 248 (python) and < 256 (Lean); 64 · heads < 2^14 (both) | python, **lean** | `functions/hybrid/takes.py:15`; `functions/hybrid/scan.py:43`; `lean/KL/MixScanRules.lean:22` (`Scan.ok`); `lean/KL/MixScanTop.lean:15` (`wide`) | 0005 |
@@ -208,7 +208,7 @@ What the research behind RFCs 0005 and 0006 found in upstream's Lean [research/0
 
 So **two Lean re-proofs, both expected to be light (B2, B4), and two kernel/capacity items (B3, B5)**, beside the depth work of B1.
 
-Bounds Ultra meets, some at the edge:
+Bounds Ultra meets, some at the edge [ours: `tools/nemotron_params.py`]:
 - latent 2048, exactly the Lean maximum 2^11;
 - d_model 8192 (< 2^14);
 - attention heads 64;
@@ -279,7 +279,7 @@ model Ultra {
 
 ### 6.3 Widening the bf16 hybrid shape (RFCs 0005, 0006, 0007)
 
-One new shape, **`UltraWide`**, is added beside upstream's `WIDE` in `functions/hybrid/rules.py`. Its sizes:
+One new shape, **`UltraWide`**, is added beside upstream's `WIDE` in `functions/hybrid/rules.py`. Its sizes [ours: `ULTRA_WIDE` in `[rfc0006 4/4]`, `fork/patches/`]:
 - layers 64, width 8192;
 - scan_heads 256, groups 8, members ≤ 32;
 - pool 512, chosen 22, latent 2048, picked 5120, shared 10240.

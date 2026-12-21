@@ -6,10 +6,12 @@
   python3 -m tools.calibrate decide STATS [--control SUPER_STATS] --out DIR [--eval F] [--control-eval F]
   python3 -m tools.calibrate run CONFIG --checkpoint DIR --corpus FILE --upstream DIR --out STATS
                                     [--rank R --world W --device cuda:0] [--dry]
+  python3 -m tools.calibrate parity --upstream DIR [--seed 0] [--lengths 21,40] [--floor] [--tol 1e-4]
 
 Run from the repository root (`tools` is then a namespace package), or as
 `python3 tools/calibrate/__main__.py ...` from anywhere: the file puts tools/ on sys.path and
-imports the package as `calibrate`. `run` needs torch and safetensors (P1/P3); the rest is stdlib.
+imports the package as `calibrate`. `run` needs torch and safetensors (P1/P3); `parity` needs torch,
+transformers and safetensors (the writer venv, on CPU); the rest is stdlib.
 """
 from __future__ import annotations
 
@@ -21,9 +23,9 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a file: import the package by path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     import calibrate as _pkg  # noqa: E402
-    from calibrate import decide as D, forward as FW, ranges as R, stats as S  # noqa: E402
+    from calibrate import decide as D, forward as FW, parity as PA, ranges as R, stats as S  # noqa: E402
 else:
-    from . import decide as D, forward as FW, ranges as R, stats as S
+    from . import decide as D, forward as FW, parity as PA, ranges as R, stats as S
 
 
 def _plan(a) -> int:
@@ -100,6 +102,16 @@ def main(argv=None) -> int:
     p.add_argument("--control-eval", help="the same for Super")
     p.add_argument("--out", required=True)
     p.set_defaults(fn=_decide)
+
+    p = sub.add_parser("parity", help="test plan 1 on CPU: forward.py against transformers' NemotronH, tiny and random")
+    p.add_argument("--upstream", required=True, help="upstream FlashProve at the pin (spec/semantics/bf16_mixed.json)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--lengths", default="21,40", help="token counts of the texts, comma-separated")
+    p.add_argument("--floor", action="store_true", help="leave transformers' 0.001 step floor on")
+    p.add_argument("--tol", type=float, default=1e-4)
+    p.add_argument("--keep", help="write the toy checkpoint here (default: a temporary folder)")
+    p.add_argument("--json", help="also write the report as JSON here")
+    p.set_defaults(fn=PA.main)
 
     p = sub.add_parser("run", help="the float32 forward (torch; written, not run)")
     p.add_argument("config")

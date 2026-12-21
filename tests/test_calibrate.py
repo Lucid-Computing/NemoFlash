@@ -360,3 +360,53 @@ class Plan(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from calibrate import parity as PA  # noqa: E402
+import nemotron_params as NP  # noqa: E402  (tools/ is on sys.path above)
+
+
+class Parity(unittest.TestCase):
+    """The parts of the CPU parity harness that need no torch; its run needs the writer venv."""
+
+    def test_toy_is_ultra_shaped(self):
+        cfg = PA.toy_config()
+        self.assertEqual(NP.pattern(cfg), "MEM*EME*M")      # each kind after each other kind
+        s = NP.sizes(cfg)
+        self.assertGreater(s["mamba_heads"] // s["mamba_groups"], 1)   # B and C shared by several heads
+        self.assertGreater(s["top_k"], 1)
+        self.assertTrue(s["latent"])                          # fc1/fc2_latent_proj present
+        self.assertEqual(s["shared_experts"], 1)
+        self.assertEqual(s["kv_heads"] * 2, s["attn_heads"])  # GQA
+        self.assertEqual([b["kind"] for b in FW.block_plan(cfg)], list("MEM*EME*M"))
+
+    def test_verdict(self):
+        good = [{"block": 0, "kind": "Mamba", "rel": 2e-6}]
+        lg = {"rel": 1e-6, "argmax_agree": 61, "positions": 61}
+        self.assertEqual(PA.verdict(good, lg, 1e-4), (True, []))
+        ok, why = PA.verdict([{"block": 3, "kind": "MoE", "rel": 2e-3}], lg | {"argmax_agree": 60}, 1e-4)
+        self.assertFalse(ok)
+        self.assertEqual(why, ["block 3 (MoE): 0.002 > 0.0001", "argmax: 60 of 61 positions agree"])
+        ok, why = PA.verdict(good, lg | {"rel": float("nan")}, 1e-4)   # a NaN never passes
+        self.assertFalse(ok)
+
+    def test_report(self):
+        blk = {"block": 0, "kind": "Mamba", "rel": 2e-6,
+               "contribution": {"max_abs": 7e-7, "ref_max": 3.6, "rel": 2e-7}, "residual": {"max_abs": 7e-7, "ref_max": 5.2, "rel": 1.4e-7}}
+        rep = {"transformers": "5.19.0", "torch": "2.13.0", "seed": 0, "lengths": [21, 40], "floor": True,
+               "under_floor": 5, "steps": 1952, "tol": 1e-4, "blocks": [blk], "passed": True, "reasons": [],
+               "logits": {"max_abs": 3.6e-6, "ref_max": 3.7, "rel": 9.8e-7, "argmax_agree": 61, "positions": 61}}
+        text = PA.format_report(rep)
+        self.assertIn("steps under 0.001: 5 of 1952", text)
+        self.assertTrue(text.endswith("parity: PASSED (tolerance 0.0001, relative to each output's largest value)"))
+
+    def test_missing_libraries(self):
+        if PA._libs() is None:
+            self.skipTest("torch, transformers and safetensors are installed here")
+        import argparse
+        a = argparse.Namespace(upstream="/nonexistent", seed=0, lengths="21", floor=False, tol=1e-4, keep=None, json=None)
+        from contextlib import redirect_stdout
+        import io
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(PA.main(a), PA.MISSING_EXIT)
+        self.assertTrue(out.getvalue().startswith("MISSING: "))

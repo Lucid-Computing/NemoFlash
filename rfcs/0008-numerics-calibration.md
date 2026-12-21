@@ -4,7 +4,7 @@ title: Numerics calibration on Ultra activations
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0004]
 supersedes: []
 milestone: M1
@@ -242,9 +242,13 @@ All under `calibration/ultra/<hf-revision>/` in this repository. Each is small (
 
 ## Implementation status
 
-Written, not run.
+Written; the torch forward run on CPU at toy size (below).
 - Converter: series 7, `[rfc0008 1/1]` in `fork/patches/`: `run/setup.py --gains FILE` reads `{"gain_bits_by_layer": [[p, q], ...], "reasons": [...]}`, one entry per MoE block, and maps it onto upstream's per-layer list (`functions/hybrid/gains.py`). Its checks are unit-tested in isolation [ours]; no conversion has run.
-- Tools: `tools/calibrate/` holds §1's ranges with their citations, mergeable statistics, §6's rules and §7's files [ours: `tests/test_calibrate.py`]. It writes `gains.json` in exactly the form `--gains` takes, which the fork's `gains.py` reads for Ultra's 108 blocks as 60 layer entries, 48 of them MoE [ours]. The float32 torch driver is written, not run; its first run is test plan 1's Nano test on P3. No range has been measured.
+- Tools: `tools/calibrate/` holds §1's ranges with their citations, mergeable statistics, §6's rules and §7's files [ours: `tests/test_calibrate.py`]. It writes `gains.json` in exactly the form `--gains` takes, which the fork's `gains.py` reads for Ultra's 108 blocks as 60 layer entries, 48 of them MoE [ours]. The float32 torch driver has run, on CPU, at toy size; no range has been measured:
+  - `python3 -m tools.calibrate parity --upstream PIN` builds a tiny random NemotronH in Ultra's form with transformers' own `NemotronHForCausalLM`: 9 blocks of all three kinds, 4 Mamba heads a group, latent MoE with top 3 of 8 and a shared expert, GQA. `save_pretrained` writes it under the released tensor names, and `forward.py`'s `Driver` and transformers each run it in float32 [ours, 2026-12-21; a 4-core CPU container; the writer venv of `run/writer.txt`: torch 2.13.0, transformers 5.19.0].
+  - With transformers' 0.001 step floor switched off (forward.py leaves it off by design, §3), each block's contribution agrees to within 2.1e-6 of its largest value, the logits to 9.8e-7, and all 61 argmax tokens agree (seed 0, texts of 21 and 40 tokens): `parity: PASSED`, exit code 0. Seed 7 with texts of 64 and 9 tokens passes too, at 2.0e-6.
+  - With the floor left on, 5 of 1,952 steps fall under 0.001. The outputs then differ by 1.1e-4 to 5.8e-4 relative and the run fails, exit code 1. So the comparison sees a change that small, and the floor's effect on outputs is of that order in the toy.
+  - Test plan 1 itself has not run: Nano's real weights on P3, bit for bit, and histograms summed against token counts.
 - Found while implementing:
   - §6 E2 had the direction wrong (fixed above): the converter's clamp check is `sizes·reach < 2^e·2^15` [up: `functions/hybrid/experts_frame.py:66`], so relieving it needs a higher exponent.
   - §7's pairs are per MoE block, but upstream indexes `gain_bits_by_layer` by frame layer [up: `functions/hybrid/experts_frame.py:126`; `functions/hybrid/frame.py:105`]: 60 entries for Ultra, not 48. `gains.py` maps one to the other.

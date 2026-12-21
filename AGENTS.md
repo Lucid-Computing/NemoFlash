@@ -53,6 +53,7 @@ python3 tools/fork.py compile FORK --pin PIN                        # compile th
 python3 tools/m1.py predict                                         # the bounds B1-B5 each text breaks, from the limits table
 python3 tools/m1.py all --fork FORK --pin PIN                       # upstream's ./fp lower and ./fp check on Ultra and the toys; needs numpy and an unprivileged account
 python3 tools/calibrate/__main__.py run --dry configs/nemotron-3-ultra.json   # RFC 0008's plan; the run itself needs torch and a GPU
+python3 tools/calibrate/__main__.py parity --upstream PIN           # RFC 0008 test plan 1 on CPU: the forward against transformers' NemotronH (writer venv: torch, transformers)
 ```
 
 All of them are pure Python 3.10+ with no dependencies; only the pin tool and `fork.py` (which fetches the pin) use the network. `m1.py all` runs upstream's own code, so it needs upstream's numpy and refuses root. Run the first two before every commit; CI runs them too.

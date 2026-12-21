@@ -1,8 +1,10 @@
 """RFC 0008 §3: the float32 layer-major reference forward, with hooks at every §1 quantity.
 
-STATUS: WRITTEN, NOT RUN. Nothing in this file's torch part has executed. Its first run is the
-Nano test on P3 (RFC 0008, test plan 1: hooks match the HF model's outputs bit for bit with the
-statistics off; histograms sum to token counts). Until then every line below is a draft.
+STATUS: RUN ON CPU AT TOY SIZE (2026-12-21). `python3 -m tools.calibrate parity` (parity.py) runs
+this Driver against transformers 5.19.0's NemotronHForCausalLM on a tiny random model of Ultra's
+kinds. Each block's contribution and the logits agree to within about 2e-6 relative in float32,
+with transformers' 0.001 step floor off. RFC 0008 test plan 1 proper (Nano's weights on P3, bit for
+bit; histograms against token counts) has not run, and nothing has run at full width.
 
 What it does (§3):
   * one block at a time ("layer-major"): load the block's bf16 weights from the safetensors

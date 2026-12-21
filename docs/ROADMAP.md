@@ -40,27 +40,27 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 
 | Issue | Task | Kind | RFCs | Waits on | Status |
 |---|---|---|---|---|---|
-| [#20](https://github.com/AbdelStark/NemoFlash/issues/20) | RFC 0004: run/setup.py --pinned FILE refuses a checkpoint that fails its SHA-256 list | paper | 0004 | - | written, not run: `[rfc0004 4/5]` |
-| [#21](https://github.com/AbdelStark/NemoFlash/issues/21) | RFC 0004 tests 5-7: dtypes, MTP aside and frame names on stub safetensors headers | paper | 0004 | - | written, not run: `[rfc0004 5/5]` |
+| [#20](https://github.com/AbdelStark/NemoFlash/issues/20) | RFC 0004: run/setup.py --pinned FILE refuses a checkpoint that fails its SHA-256 list | paper | 0004 | - | written; CPU test ends ok: `tests/ultra_config.py` checks the pin rule (`unpinned`) on stub files (upstream's `PYTHONPATH=.:tests`, an unprivileged account, 2026-12-20); `run/setup.py --pinned` itself not run: `[rfc0004 4/5]` |
+| [#21](https://github.com/AbdelStark/NemoFlash/issues/21) | RFC 0004 tests 5-7: dtypes, MTP aside and frame names on stub safetensors headers | paper | 0004 | - | written; CPU tests end ok: `tests/ultra_config.py` tests 5-7 on stub safetensors heads (upstream's `PYTHONPATH=.:tests`, an unprivileged account, 2026-12-20): `[rfc0004 5/5]` |
 | [#22](https://github.com/AbdelStark/NemoFlash/issues/22) | RFC 0004 test 8: check the pin on the real download on P1 | run | 0004 | #15, #20 | - |
 | [#23](https://github.com/AbdelStark/NemoFlash/issues/23) | RFC 0010: ./fp lower Ultra's source and ./fp check it; upstream refuses on B1-B5 alone | run | 0010, 0004 | #11, #17 | run on CPU, not P1: `tools/m1.py all` passes (lowered digest equal; pin refuses B1-B5 and memory alone); to repeat on the fork repository |
 | [#24](https://github.com/AbdelStark/NemoFlash/issues/24) | RFC 0007: planner dry run of a 60-layer ULTRA_WIDE key | run | 0007 | #39, #44 | - |
 | [#25](https://github.com/AbdelStark/NemoFlash/issues/25) | RFC 0007: 60-layer toy mu-60 from text to verdict, kept by Lean | run | 0007, 0014 | #24, #45 | - |
 | [#26](https://github.com/AbdelStark/NemoFlash/issues/26) | RFC 0008: calibration statistics, decision rules, verdict and gain file, with tests | paper | 0008 | - | written: `tools/calibrate/` |
-| [#27](https://github.com/AbdelStark/NemoFlash/issues/27) | RFC 0008: float32 layer-major reference forward with hooks | paper | 0008 | #26 | written, not run: `tools/calibrate/forward.py` |
+| [#27](https://github.com/AbdelStark/NemoFlash/issues/27) | RFC 0008: float32 layer-major reference forward with hooks | paper | 0008 | #26 | written; run on CPU at toy size: `tools/calibrate/parity.py` matches transformers 5.19's NemotronH (each block within 2.1e-6, argmax all equal); Nano on P3 not run |
 | [#28](https://github.com/AbdelStark/NemoFlash/issues/28) | RFC 0008: the 2,000-text calibration corpus and its manifest | run | 0008, 0012 | #50, #15, #22 | - |
 | [#29](https://github.com/AbdelStark/NemoFlash/issues/29) | RFC 0008: calibration run on Ultra and on Super (control); verdict.md and gains | run | 0008 | #27, #28 | - |
-| [#30](https://github.com/AbdelStark/NemoFlash/issues/30) | RFC 0008: the converter takes reviewed gain_bits_by_layer.json | paper | 0008, 0004 | #26 | written, not run: series 7, `[rfc0008 1/1]` |
-| [#31](https://github.com/AbdelStark/NemoFlash/issues/31) | RFC 0009: card-aware memory constants (NEMOFLASH_CARD_BYTES) | paper | 0009 | - | written, not run: series 6 |
+| [#30](https://github.com/AbdelStark/NemoFlash/issues/30) | RFC 0008: the converter takes reviewed gain_bits_by_layer.json | paper | 0008, 0004 | #26 | written; CPU test ends ok: `tests/ultra_gains.py` (upstream's `PYTHONPATH=.:tests`, an unprivileged account, 2026-12-20); no conversion has met a gains file: series 7, `[rfc0008 1/1]` |
+| [#31](https://github.com/AbdelStark/NemoFlash/issues/31) | RFC 0009: card-aware memory constants (NEMOFLASH_CARD_BYTES) | paper | 0009 | - | written; CPU tests end ok: `tests/ultra_card.py`, and `tests/host.py` with `NEMOFLASH_CARD_BYTES=150.2e9` (upstream's `PYTHONPATH=.:tests`, an unprivileged account, 2026-12-20); the PK-digest test not run: series 6 |
 | [#32](https://github.com/AbdelStark/NemoFlash/issues/32) | RFC 0009: additive room rule in hbm_estimate.py and the slot regression test | paper | 0009, 0010 | - | written: `hbm_estimate.py --room-rule additive` |
 | [#33](https://github.com/AbdelStark/NemoFlash/issues/33) | RFC 0009: memory measurements M-1 to M-7 on toys at full width | run | 0009 | #31, #15, #39, #44 | - |
 | [#34](https://github.com/AbdelStark/NemoFlash/issues/34) | RFC 0012 V1: Ultra's config resolves natively in the writer venv | paper | 0012 | - | run on CPU, passes: `tools/writer_v1.py` in upstream's hash-pinned writer venv (transformers 5.19.0, vLLM 0.32.0) gives 108 blocks in order, no remote code; no `hf_overrides` needed |
 | [#35](https://github.com/AbdelStark/NemoFlash/issues/35) | Rung 4 items 1-2 on mu-2, mu-3 and mu-7 (check, draw, CPU = GPU) | run | 0014 | #39, #44, #40, #15 | `./fp check` of item 1 passes on CPU for every member (`tools/m1.py`); draws and CPU = GPU not run |
 | [#36](https://github.com/AbdelStark/NemoFlash/issues/36) | RFC 0010 G3: index --hiding on a mini-Ultra toy | run | 0010 | #35 | - |
 | [#37](https://github.com/AbdelStark/NemoFlash/issues/37) | RFC 0005 spike: why scan.py:42 is strict, the seat audit and joined's additivity | paper | 0005 | - | written: `docs/research/05-mamba-spike.md` |
-| [#39](https://github.com/AbdelStark/NemoFlash/issues/39) | RFC 0005: Python bounds, the ULTRA_WIDE shape and tests/takes.py rows | paper | 0005, 0007 | #37 | written, not run: `[rfc0005 3/3]` |
+| [#39](https://github.com/AbdelStark/NemoFlash/issues/39) | RFC 0005: Python bounds, the ULTRA_WIDE shape and tests/takes.py rows | paper | 0005, 0007 | #37 | written; CPU test ends ok: `tests/takes.py` (upstream's `PYTHONPATH=.:tests`, an unprivileged account, 2026-12-20); bounds met by `./fp check` (`tools/m1.py`, 2026-12-21): `[rfc0005 3/3]` |
 | [#42](https://github.com/AbdelStark/NemoFlash/issues/42) | RFC 0006 B5 spike: the per-card expert-row bound's consumer; plan A or B | paper | 0006 | - | written: `docs/research/06-b5-spike.md` (Plan A) |
-| [#44](https://github.com/AbdelStark/NemoFlash/issues/44) | RFC 0006: Python bounds, the cards line and tests/takes.py rows | paper | 0006 | #42 | written, not run: `[rfc0006 2/4..4/4]` |
+| [#44](https://github.com/AbdelStark/NemoFlash/issues/44) | RFC 0006: Python bounds, the cards line and tests/takes.py rows | paper | 0006 | #42 | written; CPU test ends ok: `tests/takes.py` (upstream's `PYTHONPATH=.:tests`, an unprivileged account, 2026-12-20); bounds met by `./fp check` (`tools/m1.py`, 2026-12-21): `[rfc0006 2/4..4/4]` |
 
 ## M2 Proofs widened
 
@@ -78,9 +78,9 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 
 | Issue | Task | Kind | RFCs | Waits on | Status |
 |---|---|---|---|---|---|
-| [#48](https://github.com/AbdelStark/NemoFlash/issues/48) | RFC 0010: ultra-bf16 model, constraints and parameter texts in the fork | paper | 0010 | #39, #44 | written, not run: series 9 |
+| [#48](https://github.com/AbdelStark/NemoFlash/issues/48) | RFC 0010: ultra-bf16 model, constraints and parameter texts in the fork | paper | 0010 | #39, #44 | written; `./fp lower` gives `ultra-bf16.model`'s digest and `./fp check` takes both texts on an H200's card, on CPU (`tools/m1.py`, 2026-12-21); no plan has met them: series 9 |
 | [#49](https://github.com/AbdelStark/NemoFlash/issues/49) | Rung 5: tests/unseen/ultra text to verdict at full security | paper | 0014, 0010 | #48 | written, not run: `[rfc0010 2/2]` |
-| [#50](https://github.com/AbdelStark/NemoFlash/issues/50) | RFC 0012: writer-ultra patch (KV cache cap, seats) | paper | 0012 | - | written, not run: series 8 |
+| [#50](https://github.com/AbdelStark/NemoFlash/issues/50) | RFC 0012: writer-ultra patch (KV cache cap, seats) | paper | 0012 | - | written; CPU test ends ok: `tests/ultra_writer.py` (upstream's `PYTHONPATH=.:tests`, an unprivileged account, 2026-12-20); vLLM has not served: series 8 |
 | [#51](https://github.com/AbdelStark/NemoFlash/issues/51) | RFC 0012 V2-V6 on P1 | run | 0012 | #50, #15, #22 | - |
 | [#52](https://github.com/AbdelStark/NemoFlash/issues/52) | Convert, plan and commit ultra-bf16 (runbooks R2-R5) | run | 0010, 0016 | #48, #45, #29, #33, #22 | - |
 | [#53](https://github.com/AbdelStark/NemoFlash/issues/53) | RFC 0011: keep, seals, klq and make for ultra-bf16 | run | 0011 | #52 | - |

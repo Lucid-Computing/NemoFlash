@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -30,6 +31,34 @@ def good():
 def quiet(f, *args):
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         return f(*args)
+
+
+class Devices(unittest.TestCase):
+    def query(self, code, stdout="", stderr=""):
+        result = subprocess.CompletedProcess(["nvidia-smi"], code, stdout, stderr)
+        with mock.patch.object(manifest.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
+                mock.patch.object(manifest.subprocess, "run", return_value=result):
+            return manifest.gpus(), manifest.hbm_used()
+
+    def test_cpu_allocation(self):
+        for streams in (("No devices were found\n", ""), ("", "No devices were found\n")):
+            self.assertEqual(self.query(6, *streams), ([], None))
+        with mock.patch.object(manifest.shutil, "which", return_value=None):
+            self.assertEqual((manifest.gpus(), manifest.hbm_used()), ([], None))
+
+    def test_driver_failures_are_not_empty_allocations(self):
+        for code, text in ((6, "Permission denied"), (9, "Driver unavailable"), (1, "No devices were found")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.query(code, stderr=text)
+
+    def test_gpu_allocation(self):
+        results = [subprocess.CompletedProcess([], 0, line, "") for line in (
+            "NVIDIA H200, 143771, Enabled, 600.00, GPU-synthetic\n", "200\n")]
+        with mock.patch.object(manifest.shutil, "which", return_value="/usr/bin/nvidia-smi"), \
+                mock.patch.object(manifest.subprocess, "run", side_effect=results):
+            card, = manifest.gpus()
+            self.assertEqual((card["name"], card["memory_bytes"], card["ecc"]), ("NVIDIA H200", 143771 * 2**20, True))
+            self.assertEqual(manifest.hbm_used(), [200 * 2**20])
 
 
 class Schema(unittest.TestCase):

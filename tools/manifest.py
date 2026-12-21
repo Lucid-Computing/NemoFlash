@@ -148,14 +148,21 @@ def _meminfo(key: str) -> int:
     return 0
 
 
-def gpus() -> list[dict]:
+def _gpu_rows(query: str) -> list[str]:
     if not shutil.which("nvidia-smi"):
         return []
-    q = "name,memory.total,ecc.mode.current,driver_version,uuid"
-    out = subprocess.run(["nvidia-smi", f"--query-gpu={q}", "--format=csv,noheader,nounits"],
+    out = subprocess.run(["nvidia-smi", f"--query-gpu={query}", "--format=csv,noheader,nounits"],
                          capture_output=True, text=True, timeout=60)
+    # Slurm can install nvidia-smi on a host but expose no devices to a CPU job.
+    if out.returncode == 6 and (out.stdout + out.stderr).strip() == "No devices were found":
+        return []
+    out.check_returncode()
+    return out.stdout.strip().splitlines()
+
+
+def gpus() -> list[dict]:
     cards = []
-    for line in out.stdout.strip().splitlines():
+    for line in _gpu_rows("name,memory.total,ecc.mode.current,driver_version,uuid"):
         name, mib, ecc, driver, uuid = (x.strip() for x in line.split(","))
         cards.append({"name": name, "memory_bytes": int(float(mib)) * 2**20, "ecc": ecc.lower() == "enabled",
                       "driver": driver, "uuid_hash": _digest(uuid)})
@@ -276,11 +283,8 @@ def tree_rss(pid: int) -> int:
 
 
 def hbm_used() -> list[int] | None:
-    if not shutil.which("nvidia-smi"):
-        return None
-    out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-                         capture_output=True, text=True, timeout=60).stdout
-    return [int(float(x)) * 2**20 for x in out.split()]
+    rows = _gpu_rows("memory.used")
+    return [int(float(x)) * 2**20 for x in rows] or None
 
 
 def alive(pid: int) -> bool:

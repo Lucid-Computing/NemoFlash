@@ -16,11 +16,11 @@ What separates it from FlashProve is size, not kind.
 **Phase 1: the MVP is written on paper.** The specification and RFCs are drafts for review. No run has been made on Ultra's weights. Of the fork's code and its tools, five things have run without a GPU, and all pass:
 - upstream's CPU-only Python tests that the queue touches;
 - M1's texts check (`tools/m1.py`, RFC 0010). The fork lowers Ultra's source to the very model of `texts/ultra-bf16/` (same digest), and `./fp check` takes its 1K and 8K texts on H200 cards. The pin refuses them for B1–B5 and memory alone, exactly as our limits table predicts, and refuses each mini-Ultra toy for exactly its predicted bounds;
-- the Lean re-proofs of B2 and B4. All of the fork's `lean/` builds (22,731 jobs, no `sorry`); `check.sh`'s axioms walk passes by hand; the 11 changed modules replay in Lean's kernel;
+- the Lean re-proofs of B2 and B4. All of the fork's `lean/` builds (22,731 jobs, no `sorry`); `check.sh`'s axioms walk passes by hand, and all 3,428 modules replay in Lean's kernel;
 - the CUDA and C++ changes compile for sm_90a (`tools/fork.py compile`), with `addStates`'s shared memory as at the pin;
 - RFC 0012's V1 (`tools/writer_v1.py`). In upstream's hash-pinned writer venv, transformers 5.19.0 and vLLM 0.32.0 read Ultra's config natively, 108 blocks in order, with no remote code.
 
-`check.sh` itself has not passed: it needs 16 GB free, and the container that ran these had 15 GB. No CUDA code has been linked or run, vLLM has not served, no full test suite has run, and nothing has run on a GPU.
+`check.sh` itself has not run: it needs 16 GB free, and the container that ran these had 15 GB, so each of its steps ran by hand. No CUDA code has been linked or run, vLLM has not served, no full test suite has run, and nothing has run on a GPU.
 
 The plan is tracked as GitHub issues, epic #3, with one epic per milestone; [docs/ROADMAP.md](docs/ROADMAP.md) mirrors it, with what each task waits on.
 

@@ -66,11 +66,11 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 
 | Issue | Task | Kind | RFCs | Waits on | Status |
 |---|---|---|---|---|---|
-| [#38](https://github.com/AbdelStark/NemoFlash/issues/38) | RFC 0005 B2: Scan.ok to heads <= 256 and members < 256; re-prove wide, forced and total | paper | 0005 | #37 | written and built, not run: `[rfc0005 1/3]`; all of `lean/` builds, the axioms walk passes and the changed modules replay on a CPU container (RFC 0005's status); `check.sh` not passed (#45) |
+| [#38](https://github.com/AbdelStark/NemoFlash/issues/38) | RFC 0005 B2: Scan.ok to heads <= 256 and members < 256; re-prove wide, forced and total | paper | 0005 | #37 | written and built, not run: `[rfc0005 1/3]`; all of `lean/` builds, the axioms walk passes and all 3,428 modules replay on a CPU container (RFC 0005's status); `check.sh` itself not run (#45) |
 | [#40](https://github.com/AbdelStark/NemoFlash/issues/40) | RFC 0005 B3: addStates over member halves (option c) and the cards line | paper | 0005 | #37 | written and compiled, not run: `[rfc0005 2/3]`; `tools/fork.py compile` ok for sm_90a, `addStates` at 45,056 B static shared memory as at the pin; not linked, no GPU |
 | [#41](https://github.com/AbdelStark/NemoFlash/issues/41) | RFC 0005: scan_calls.py at 32 members against scan_model.py on P3 | run | 0005, 0014 | #40, #15 | - |
-| [#43](https://github.com/AbdelStark/NemoFlash/issues/43) | RFC 0006 B4: Experts.ok shared <= 2^14 and MixExpertsTotal.total.size | paper | 0006 | - | written and built, not run: `[rfc0006 1/4]`; `KL.MixExperts` builds and replays (RFC 0005's status has the run) |
-| [#45](https://github.com/AbdelStark/NemoFlash/issues/45) | lean/tools/check.sh on the fork with series 4-5 | run | 0005, 0006 | #38, #43, #40, #15 | partly, off P2: on a 15 GB container `check.sh` refused to start (16 GB); its build, sum and axioms steps pass by hand, and the replay ran for the 11 changed modules only |
+| [#43](https://github.com/AbdelStark/NemoFlash/issues/43) | RFC 0006 B4: Experts.ok shared <= 2^14 and MixExpertsTotal.total.size | paper | 0006 | - | written and built, not run: `[rfc0006 1/4]`; `KL.MixExperts` builds and replays with the other 3,427 modules (RFC 0005's status has the run) |
+| [#45](https://github.com/AbdelStark/NemoFlash/issues/45) | lean/tools/check.sh on the fork with series 4-5 | run | 0005, 0006 | #38, #43, #40, #15 | by hand, off P2: on a 15 GB container `check.sh` refused to start (16 GB); its sum, build, axioms and replay steps all pass by hand (3,428 modules replayed, exit code 0, 2026-12-21); `check.sh` itself on P2 still to run |
 | [#46](https://github.com/AbdelStark/NemoFlash/issues/46) | RFC 0006: hybrid reference tests at Ultra's MoE widths (latent 2048) | run | 0006 | #44, #15 | - |
 | [#47](https://github.com/AbdelStark/NemoFlash/issues/47) | Rung 4: every mini-Ultra member passes items 1-6; toys kept by Lean | run | 0014, 0011 | #35, #45 | - |
 

@@ -4,7 +4,7 @@ title: Ultra checkpoint ingestion and source text
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0002]
 supersedes: []
 milestone: M1
@@ -244,9 +244,7 @@ Here, [tests/test_tools.py](../tests/test_tools.py) already checks our own reade
 
 **Done when** tests 1–7 pass in the fork's CI, the pin is committed, and test 8 has a log in the M1 run record.
 
-**Status (2026-12-20).** Written, not run.
-- Series 2 of the queue, `fork/patches/0002` to `0004` (RFC 0002), holds §2's normaliser in `functions/ints/known.py` and §2's `read_config` sites, plus §7's `examples/nemotron-ultra.model`. It also adds `tests/ultra_config.py`, which covers tests 1, 3 and 4 and, with `NEMOFLASH` set to this tree, test 2 by model. `tools/fork.py check` replays it on the pin and lints it, and every changed Python file compiles [ours]. No upstream code has run on it: this repository's rules keep upstream's scripts unrun unless a task is to run them, and upstream's own rules want an unprivileged account.
-- Tests 5–8 need the checkpoint's headers and tokenizer and are not written.
+**Status (2026-12-21).** Tests 1 to 7 are written in series 2 of the queue, `fork/patches/0003` to `0007` (`[rfc0004 1/5]` to `[rfc0004 5/5]`), and end ok on CPU, not in the fork's CI, which has not run [ours, 2026-12-20; see Implementation status]. Test 8 needs the real download and is not run.
 - The same normaliser and the writer's port are tested here, without upstream, by `tests/test_source.py` [ours].
 
 ## Alternatives considered

@@ -22,7 +22,7 @@ Nothing here has been measured on Ultra. Every Ultra figure is `[ours]` (exact a
 | Attention heads (KV) | 32 (2) | 64 (2) | 2 | [hf] |
 | Largest FlashProve layer | — | 11,364,592,384 weights | — | [ours] |
 
-Two ratios govern almost everything:
+Two ratios govern almost everything [ours: the table above, `tools/nemotron_params.py`]:
 - **total weights, ×4.55**, which drives host RAM, disk, commit time and the per-batch passes over all weights;
 - **work per token, ×4.50**, which drives prover time.
 
@@ -92,12 +92,12 @@ The terms of the formula, in GB, for Ultra [ours, est; from the formula's own te
 | Ultra, 1 slot × 8K | 8,192 | 7.7 | 61.9 | 31.0 | 32.1 | 119.1 |
 | Super, 15 slots × 1K | 15,360 | 8.0 | 14.6 | 29.8 | 31.9 | 84.0 |
 
-- At 1K the Mamba scan and the routed experts dominate, and both double from Super to Ultra: 256 heads against 128, and 22 × 5120 against 22 × 2688.
-- At 8K the attention scores dominate. They grow with heads × n², and Ultra has 64 heads.
+- At 1K the Mamba scan and the routed experts dominate, and both double from Super to Ultra: 256 heads against 128, and 22 × 5120 against 22 × 2688 [hf; est: the table above, `tools/hbm_estimate.py`].
+- At 8K the attention scores dominate. They grow with heads × n², and Ultra has 64 heads [hf; est: the table above].
 - Weights resident on a card are small, because weights stream: the largest half's are ~1.5 G elements.
 
 **Consequence.**
-- On an 80 GB H100, Ultra gets 7 slots per card at 1K (56 requests a batch) and **no 8K slot at all**: one slot needs ~119 GB.
+- On an 80 GB H100, Ultra gets 7 slots per card at 1K (56 requests a batch) and **no 8K slot at all**: one slot needs ~119 GB [est: `tools/hbm_estimate.py`, upstream's fitted formula outside its fitted range].
 - On an H200 it gets 15/7/3/1 slots, i.e. 120/56/24/8 requests, about upstream's own hidden-bf16 numbers.
 - The 15th slot at 1K is marginal. It needs 154.0 GB against a proportional room of 155.1e9. Under [RFC 0009](../../rfcs/0009-prover-memory-plan.md)'s additive room (`88e9 + (card − 84.9e9)`, ≈ 153.3e9) only 14 fit. So the plan is 112 requests at 1K, with 120 if a fit allows [est].
 

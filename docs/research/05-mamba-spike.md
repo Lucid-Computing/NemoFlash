@@ -109,7 +109,7 @@ The call documents the same: "on (token, group, state), the sum over members and
 
 **So two passes add.** Each member's sums depend only on its own keys and jumps and on the group's B [up: `scan_folds.cu:64-80`]. Split the members into two disjoint sets, and let w and w′ be their word sums. Then joined(w) + joined(w′) ≡ Σ_k (w_k + w′_k) 2^(32k) (mod q). That is the residue of the one-pass integer, and `Fe`'s `+` is addition mod q [up: `prover/prime.h:51`]. The reference takes the same sum modulo q: `by_group = (…).sum(2) % q` [up: `functions/hybrid/scan_model.py:225-232`]. So two passes match it exactly [est: reading].
 
-**What changes in the kernel** (`[rfc0005 2/3]`):
+**What changes in the kernel** (`[rfc0005 2/3]`) [ours: `fork/patches/0010`, the queue's `scan_folds.cu:12,57,94,140,146-147`; the launch is at the pin's `scan_folds.cu:143`, up]:
 - `addStates` takes a `base`. A pass loads the members from `base` and zeroes those past `s.own`, as the old kernel zeroed those past 16. A pass with `base > 0` adds `joined(words)` to the `out` that the earlier pass wrote.
 - The launch, which is in `scan_folds.cu:143` and not in `scan.cu`, loops `base` over 0 and 16.
 - `REQUIRE` takes `s.own <= PASSES * OWN * TEAMS`, which is 32.

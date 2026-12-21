@@ -4,7 +4,7 @@ title: Upstream fork, pinning and patch queue
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0001]
 supersedes: []
 milestone: M0
@@ -187,7 +187,7 @@ RFC 0011 specifies the lists and the trust statement.
 ## Resource impact
 
 - **Storage.** The fork is about 221 MB with history, 168 MB without (the upstream clone [ours]), plus Lean build caches (24 GB + 13 GB Mathlib [up] `upstream:lean/README.md:46`) on P2.
-- **CI per push to `ultra/*`.** About 30 CPU-minutes. A Lean series costs about 2.5 h on P2.
+- **CI per push to `ultra/*`.** About 30 CPU-minutes [est: `tests/quick.sh` takes up to 30 minutes on 12 cores, up: `tests/README.md:5`]. A Lean series costs about 2.5 h on P2 [est: `check.sh` took 134 minutes on 46 threads, up: `lean/RUNS.md:222`].
 - **An upstream move.** About 1–3 engineer-days for replay and citations [est], plus the full key and keep campaign: RFC 0010 and 0011 budgets, ~1 day of P1 and P2 [est].
 
 ## Test and acceptance plan
@@ -208,7 +208,7 @@ Implemented when the first RFC series (0004) lands through this process.
 
 ## Alternatives considered
 
-1. **Vendoring a snapshot into this repository.** Simple, but it mixes 6,000 upstream files with our docs, loses upstream history, and makes rebases manual diffs. Rejected.
+1. **Vendoring a snapshot into this repository.** Simple, but it mixes 9,619 upstream files [ours: `git ls-tree -r` at the pin] with our docs, loses upstream history, and makes rebases manual diffs. Rejected.
 2. **One long-lived fork branch with merges from upstream.** Merge commits hide which of our changes conflicted. Bisection across our series becomes hard. Rejected in favour of a linear queue.
 3. **Patches as files (quilt / `git format-patch` directory) in this repository**, applied at build time. Reviewable, but it doubles the source of truth, and tools such as Lean's `lake` and `cargo` want a real tree. Rejected. `format-patch` is still used to replay (§4).
 4. **Upstreaming instead of forking.** Impossible: upstream takes no contributions [up] `upstream:README.md:3`.

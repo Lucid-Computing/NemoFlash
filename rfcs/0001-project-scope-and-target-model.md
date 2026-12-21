@@ -4,7 +4,7 @@ title: Project scope and target model
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: []
 supersedes: []
 milestone: M0
@@ -81,7 +81,7 @@ The **bf16 hybrid route**: a bf16 model text with Mamba2 and latent MoE derives 
 | **bf16 hybrid** | 627 tok/s (hidden-bf16) | 5 (SPEC §5.2) | re-prove 2 predicates (Mamba width `Scan.ok`, shared hidden `Experts.ok`), both expected light; lift 2 Lean checks that no theorem reads (heads a group, expert table) |
 | int_hybrid | 2,260 tok/s (hidden) | ≥ 9 | regenerate Super-specific `KL/NemBase`, `NemF`, `SuperSizes` and `EvalBoundsHybrid`, plus format changes |
 
-Speeds are from `upstream:guide/performance.md:11,14`. The integer route is 3.6× faster on Super, but it is a re-design for Ultra, not a resize. Phase 1 accepts the slower route to reach a sound end-to-end result.
+Speeds are from `upstream:guide/performance.md:11,14` [up]. The integer route is 3.6× faster on Super (2,260 against 627 tok/s per H100 [ours, arithmetic]), but it is a re-design for Ultra, not a resize. Phase 1 accepts the slower route to reach a sound end-to-end result.
 
 ### 3. Specs
 
@@ -101,7 +101,7 @@ RFC 0010 writes them. Each hides **the weights, not the model's kind**: the guar
 | Checkpoint ingestion, source text | 0004 | engineering |
 | Mamba-2 wider (B2, B3) | 0005 | **Lean re-proof** (B2) + kernel re-tiling (B3) |
 | Latent MoE wider (B4, B5) | 0006 | **Lean re-proof** (B4) + capacity spike (B5) |
-| Depth 60 (B1) | 0007 | engineering, first run past 48 |
+| Depth 60 (B1) [ours; 48 up: `spec/TAKEN.md:42`] | 0007 | engineering, first run past 48 |
 | Numerics calibration | 0008 | measurement |
 | Prover memory on H200 | 0009 | engineering |
 | Specs and keys | 0010 | engineering + Lean runs |
@@ -163,7 +163,7 @@ It is implemented when S1–S7 hold.
 1. **Kimi K3 (2.8T / 104B).** It needs new functions for KDA, gated MLA, AttnRes and SiTU-GLU, and MX formats. Its BF16 form is ≈ 5.6 TB, beyond one node [hf, est]. Rejected for phase 1; RFC 0017.
 2. **Other ≥ 400B MoE models** (DeepSeek V4, Qwen3.8/3.5, GLM-5, Mistral Large 3/4, MiniMax-M3, Ling). Each needs new kinds (research note 01 §6.1). Rejected.
 3. **Nemotron 3 Super again, at 8K or faster.** Upstream has done it. It teaches nothing about scale.
-4. **Ultra on the integer route.** Faster (3.6× on Super), but Super-specific at protocol level. Deferred to RFC 0017.
+4. **Ultra on the integer route.** Faster (3.6× on Super [up: `guide/performance.md:11,14`; ours, arithmetic]), but Super-specific at protocol level. Deferred to RFC 0017.
 5. **Ultra in hidden-bf16's class with Maverick and Super.** It would widen a listed class's bounds and slow every member to Ultra's pace. Deferred to RFC 0017.
 6. **Proving the NVFP4 checkpoint.** It would need a new number scheme in the DSL and in Lean. Out of scope.
 7. **Waiting for Nemotron 4 Ultra.** It has no weights and no date [web]. Watched in RFC 0017.

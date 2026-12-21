@@ -26,7 +26,7 @@ The ladder reuses upstream's tests and commands as they stand. It adds an Ultra 
 
 ## Motivation
 
-- **Full-size runs are expensive and slow.** Planning one key is estimated at 1.5–2.5 h and 150–300 GB, a commit at ~50 min (`docs/SPEC.md` §8), and a batch at 80–150 s. A fault found at rung 6 costs P1-days. The same fault found on a toy costs minutes.
+- **Full-size runs are expensive and slow.** Planning one key is estimated at 1.5–2.5 h and 150–300 GB, a commit at ~50 min (`docs/SPEC.md` §8), and a batch at 80–150 s [est: SPEC §8's assumptions]. A fault found at rung 6 costs P1-days. The same fault found on a toy costs minutes.
 - **Upstream's tests stop below Ultra's sizes.**
   - "No test compares a whole full-size proof with Lean's prover" [up: `tests/suite/README.md:27`].
   - Cheating provers were "Not run: … classes of 48 layers" [up: `tests/suite/README.md:30`].
@@ -68,7 +68,7 @@ The ladder reuses upstream's tests and commands as they stand. It adds an Ultra 
 
 The unit tests pin:
 - Ultra's and Super's parameter totals against Hugging Face;
-- the layer patterns and the 60 FlashProve layers;
+- the layer patterns and the 60 FlashProve layers [ours: `tools/nemotron_params.py`];
 - "Super fits, Ultra does not" against `configs/flashprove-limits.json`;
 - upstream's listed slots 13/6/2/1;
 - Ultra's H100 and H200 slots [ours: `tests/test_tools.py`].
@@ -123,13 +123,13 @@ The caps are those the widening RFCs choose. `./fp check` must refuse each "abov
 
 ### Rung 4: the mini-Ultra toy family
 
-**Definition.** Each member is a source (`numerics = real`) in this repository, `texts/mini-ultra/mu-*.model`, in the form of upstream's `examples/nemotron.model`. The fork lowers it to bf16 with `./fp lower`, as SPEC §6.5 does for Ultra, so that its numerics words are the lowering's, not retyped. It has Ultra's kinds only:
+**Definition.** Each member is a source (`numerics = real`) in this repository, `texts/mini-ultra/mu-*.model`, in the form of upstream's `examples/nemotron.model`. The fork lowers it to bf16 with `./fp lower`, as SPEC §6.5 does for Ultra, so that its numerics words are the lowering's, not retyped. It has Ultra's kinds only, at Ultra's sizes [hf: `configs/nemotron-3-ultra.json`; ours: `tests/test_toys.py`]:
 - `Mamba2(heads = 256, head_dim = 64, state = 128, conv = 4, groups = 8, …)` with Ultra's numerics words (RFC 0004);
 - latent MoE with `latent = 2048`, relu² experts, `sigmoid_lut` router with selection bias, shared expert hidden **10240**;
 - attention with 2 KV heads and head_dim 128, no position;
 - the Ultra layer line.
 
-Only the free sizes shrink:
+Only the free sizes shrink [ours: `texts/mini-ultra/`, pinned by `tests/test_toys.py`]:
 
 | Member | d_model | Layers | Experts / top-k | Expert hidden | Purpose | Machine |
 |---|---|---|---|---|---|---|
@@ -139,12 +139,12 @@ Only the free sizes shrink:
 | `mu-60` | 256 | 60 | 32 / 4 | 640 | Depth past 48; planner, audit and indices at 60 | P2 + P3 |
 | `mu-wide` | 8192 | 2 | 32 / 4 | 5120 | Full-width lines (d_model, d_inner, latent) | P3 (one H200) |
 
-The Mamba widths (256 heads × 64, so d_inner 16384) and the shared hidden of 10240 stay at Ultra's values in **every** member. These are the bounds under test (B2–B4), and they do not depend on d_model.
+The Mamba widths (256 heads × 64, so d_inner 16384) and the shared hidden of 10240 stay at Ultra's values in **every** member [hf; ours: `tests/test_toys.py`]. These are the bounds under test (B2–B4), and they do not depend on d_model.
 
 Corrections from writing the members (2026-12-20):
 - **Experts.** An earlier draft gave `mu-2`, `mu-60` and `mu-wide` 16 experts. Upstream refuses fewer than 32 beside latent experts: `pool=("MoE.experts", 32, 32, 1024)`, i.e. a step of 32 from 32 [up: `functions/hybrid/takes.py:10`, `functions/exact/takes.py:23-25`]. They have 32.
-- **B5 is not covered.** No member reaches the expert-table bound, which needs Ultra's 512 experts of hidden 5120. Only rung 5's full-width spec meets it. `test_toys.py` pins this gap.
-- **Layers.** `mu-2` is `[m, e, a, e]` (layers M-E and A-E). `mu-7` is Ultra's first seven layers (M-E ×3, M, A-E, M-E ×2), which have all three of Ultra's layer kinds. `mu-60` is Ultra's layer line.
+- **B5 is not covered.** No member reaches the expert-table bound, which needs Ultra's 512 experts of hidden 5120 [hf]. Only rung 5's full-width spec meets it. `test_toys.py` pins this gap.
+- **Layers** [ours: `texts/mini-ultra/`, `tests/test_toys.py`]. `mu-2` is `[m, e, a, e]` (layers M-E and A-E). `mu-7` is Ultra's first seven layers (M-E ×3, M, A-E, M-E ×2), which have all three of Ultra's layer kinds. `mu-60` is Ultra's layer line.
 
 `tests/test_toys.py` [ours] checks that each member parses with `tools/nemotron_source.py`, and that its sizes are the table's. It checks that Ultra's widths are in every member, and that upstream's bounds (`configs/flashprove-limits.json`) refuse each member on exactly B2, B3 and B4, plus B1 for `mu-60`, and on nothing else. Under the proposed UltraWide bounds (`fork/ultrawide-limits.json`) each member passes.
 
@@ -157,7 +157,7 @@ Corrections from writing the members (2026-12-20):
 4. **Keep.** `run/lean.py keep PK --own --hiding`, then `klq` (RFC 0011 §2) on `mu-3`, `mu-7` and `mu-60`.
 5. **Suite.** `tests/suite/run.sh short` (45–60 min, 12 cores, 30 GB) and `tests/suite/run.sh cards` (55 min on eight cards after 6 h of CPU; `AHEAD=1` for the CPU part alone) [up: `tests/suite/README.md:7-12`].
    - Its parts tie the provers to Lean's plans: plans, bytes, tie, replay, verifier [up: `tests/suite/README.md:18-25`].
-   - `long` (6–8 h, 260 GB) runs before M3.
+   - `long` (6–8 h, 260 GB [up: `tests/suite/README.md:10`]) runs before M3.
    - The chain it gives is "plans = CPU prover on toys, CPU prover = GPU prover on toys and single lines, and at full size the tie, the replay and the verifier's yes" [up: `tests/suite/README.md:27`].
 6. **Hostile inputs.** `hostile.py` and `masks.py` on `mu-3` [up: `tests/README.md:79,83`].
 
@@ -230,7 +230,7 @@ This RFC tests soundness and hiding claims. It changes neither. The suite "certi
 
 ## Resource impact
 
-[est]
+Estimates [est], from upstream's stated times (slow.sh about 16 h [up: `tests/README.md:6`]; the suite's levels [up: `tests/suite/README.md:9-11`]) and the rungs above:
 - P2: ≈ 20 h per milestone gate (slow.sh 16 h, suite short or long 1–8 h).
 - P3: ≈ 2–4 h per toy member for CPU = GPU.
 - P1: ≈ 1 h for rung 5, and ≈ 7 h for `cards` (6 h of it CPU).

@@ -4,7 +4,7 @@ title: Depth beyond 48 layers
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0004]
 supersedes: []
 milestone: M1
@@ -20,10 +20,10 @@ Ultra's 108 blocks make **60** FlashProve layers [ours: `tools/nemotron_params.p
 - 12 `M` (a lone Mamba);
 - 36 `ME` (Mamba + MoE).
 
-The bf16 hybrid shape refuses more than 48 (blocker B1). The cap is a Python refusal and the size of the listed shape. It is not a Lean bound: Lean's walk allows 96, in a check that no theorem reads.
+The bf16 hybrid shape refuses more than 48 (blocker B1). The cap is a Python refusal and the size of the listed shape. It is not a Lean bound: Lean's walk allows 96, in a check that no theorem reads [up: `functions/hybrid/takes.py:33`, `lean/KL/DslWalkFloats.lean:101`, `lean/KL/Walk.lean:34-35`; the Motivation quotes each].
 
 This RFC:
-- lifts the Python cap to 64;
+- lifts the Python cap to 64 [ours: `fork/patches/0008`];
 - shows that a public Ultra text has **no** tenant bits;
 - checks every depth-proportional envelope at 60 layers: frame words, files, matrices, proof size, the planner, audit and Lean's keep;
 - defines the tests that make "deeper than ever run" safe to claim.
@@ -41,7 +41,7 @@ All `[up]` at the pin:
 - Lean: `(Z.layers ≤ if F.long then 51 else 96, "layers", "at most 96, and 51 with rounded_scores")` sits in `cards` (`lean/KL/DslWalkFloats.lean:101`). `carded` runs it, under the docstring "What planner and cards take beyond that. No theorem reads it." (`lean/KL/Walk.lean:34-35`).
 - For contrast, the exact route takes `layers=("layers: a depth", 1, 2, 96)` (`functions/exact/takes.py:13`). Its test row admits 64 and refuses 65: `("framed", "depth <= 3", "depth <= 64", "depth <= 65", "layers")` (`tests/takes.py:164`).
 
-So 48 is the depth that has run beside Mamba-2 and latent experts, not a depth anything has proved impossible.
+So 48 is the depth that has run beside Mamba-2 and latent experts, not a depth anything has proved impossible [up: the lines above].
 
 ## Goals / Non-goals
 
@@ -51,9 +51,9 @@ So 48 is the depth that has run beside Mamba-2 and latent experts, not a depth a
 3. A 60-layer toy runs from text to verdict before any full-size run.
 
 **Non-goals.**
-- Depth > 64. Nothing we target needs it.
-- 96 in Lean is left as is.
-- `rounded_scores`, whose Lean cap is 51; phase 1 uses `exact_scores` ≤ 8K ([SPEC §6.5](../docs/SPEC.md#65-specs-and-keys-rfc-0010)).
+- Depth > 64. Nothing we target needs it: Ultra makes 60 layers [ours: `tools/nemotron_params.py`].
+- 96 in Lean is left as is [up: `lean/KL/DslWalkFloats.lean:101`].
+- `rounded_scores`, whose Lean cap is 51 [up: `lean/KL/DslWalkFloats.lean:101`]; phase 1 uses `exact_scores` ≤ 8K ([SPEC §6.5](../docs/SPEC.md#65-specs-and-keys-rfc-0010); bf16 context to 8,192 [up: `spec/TAKEN.md:37`]).
 - Memory per layer ([RFC 0009](0009-prover-memory-plan.md)).
 
 ## Design
@@ -67,7 +67,7 @@ So 48 is the depth that has run beside Mamba-2 and latent experts, not a depth a
 | `spec/TAKEN.md:42` | "depth to 48" | "depth to 64" (fork's copy) |
 | `lean/KL/DslWalkFloats.lean:101` | ≤ 96 | unchanged |
 
-We pick 64 rather than 60 for two reasons. Lean already admits it, and power-of-two depths keep the planner's per-layer arrays aligned. That second reason is an expectation; the planner dry run checks it.
+We pick 64 rather than 60 for two reasons. Lean already admits it [up: `lean/KL/DslWalkFloats.lean:101`], and power-of-two depths keep the planner's per-layer arrays aligned. That second reason is an expectation [est]; the planner dry run checks it.
 
 ### 2. Tenant bits and houses at 60 layers
 
@@ -81,7 +81,7 @@ So **the key has no tenant bits and no houses**, at any depth.
 
 The shape records the kinds instead: "else the line-up ends in 'kinds N' and a sum for each layer (Mamba 1, attention 2, gated 4, squared 8)" [up: `spec/MIXED.md:10`]. For Ultra that is 60 sums: `ME` = 9, `*E` = 10, `M` = 1. That is 60 small public numbers in the line-up, which is negligible.
 
-The `ULTRA_WIDE` shape still inherits `"tenants": True` from `WIDE`. It doesn't matter for this text, but keeping it allows a future private-architecture text, as in hidden-bf16. A private text would carry up to 2 × 64 = 128 bits; that is out of scope.
+The `ULTRA_WIDE` shape still inherits `"tenants": True` from `WIDE` [up: `functions/hybrid/rules.py:23-38`; ours: `ULTRA_WIDE = WIDE | {…}` in `fork/patches/0015` does not override it]. It doesn't matter for this text, but keeping it allows a future private-architecture text, as in hidden-bf16. A private text would carry up to 2 × 64 = 128 bits, two a layer [up: `spec/MIXED.md:17`]; that is out of scope.
 
 ### 3. Depth-proportional envelopes
 
@@ -98,12 +98,12 @@ The `ULTRA_WIDE` shape still inherits `"tenants": True` from `WIDE`. It doesn't 
 | Security bits reported by keep (`lean/RUNS.md:48,116`) | hidden-bf16 reports `120.22 120.19 107.00 100.29` | more constraints add a little to the ε terms. log₂(1.25) ≈ 0.3 bits if linear [est] | **measure**; floor set in RFC 0010 |
 | Planning (`run/README.md:27-30`) | hidden-bf16: 55 min, 110 GB | 1.5–2.5 h, 150–300 GB [SPEC §6.5, est] | **measure** |
 
-None of these blocks 60 layers by arithmetic. Four of them are measured by the planner dry run and the 60-layer toy (Test plan, items 2–4) before any full-size run.
+None of these blocks 60 layers by arithmetic [est: from the rows above, each tagged]. Four of them are measured by the planner dry run and the 60-layer toy (Test plan, items 2–4) before any full-size run.
 
 ### 4. What depth changes in code paths
 
 - **The planner** (`plan/`) lays stages per layer. `run/setup.py` `probed()` counts layers from `header(setup)["config"]["layers"]` for hybrid keys [up: `run/setup.py:223`]. [RFC 0004](0004-checkpoint-ingestion-and-source-text.md) normalises the config it falls back on.
-- **Frame stacking.** The bf16 text gives its layers as one list. Upstream tests a hybrid text whose layer line offers stacks (`tests/takes.py:169-176`: "stacks", "one stack", "one written depth"). Ultra's public text has a single written depth (60) and no `depth *` stack, the form of the `examples/nemotron.model` layer line.
+- **Frame stacking.** The bf16 text gives its layers as one list. Upstream tests a hybrid text whose layer line offers stacks [up: `tests/takes.py:169,173,174`: "stacks", "one stack", "one written depth"]. Ultra's public text has a single written depth (60) and no `depth *` stack, the form of the `examples/nemotron.model` layer line.
 - **Audit and index.** "index still refuses what audit or Lean's check doesn't pass" [up: `spec/TAKEN.md:44`]. Both run on keys; neither has a depth constant we found. Test item 3 exercises both at 60 layers.
 - **Converter.** It splits layers across GPUs as `layers * i // gpus` [up: `run/convert.py:198`]. 60 over 8 cards gives 7 or 8 a card, with no constraint.
 
@@ -134,19 +134,19 @@ Ultra's widths dominate the totals: d_model 2×, experts 3.8× per token. [RFC 0
    - the same row under `WIDE` still refuses 49.
 2. **Planner dry run** for a 60-layer `ULTRA_WIDE` key. It records stage count, largest matrix, frame words and planning time and RAM, and passes if every value is within the §3 limits.
 3. **60-layer toy.** A made-up checkpoint with Ultra's 60-layer pattern at toy widths (d_model 256, Mamba 8 heads in 2 groups, 8 experts, latent 128) goes through `make toy` and is kept by `klv keep`. A batch is proved, `klv` and `fv` verify it, a changed reply is refused, and audit and index pass. The run records proof size and keep's bits.
-4. **Width × depth** (after RFCs 0005 and 0006): the same pattern at Ultra's widths with made-up weights on 8×H200. Proof size must be ≤ 64 MiB.
-5. **Regression:** upstream's 48-layer hidden-bf16 keys still verify on the fork. The new shape must not change `WIDE`.
+4. **Width × depth** (after RFCs 0005 and 0006): the same pattern at Ultra's widths with made-up weights on 8×H200. Proof size must be ≤ 64 MiB, upstream's refusal [up: `spec/TAKEN.md:44`].
+5. **Regression:** upstream's 48-layer hidden-bf16 keys [up: `examples/hidden-bf16.model:15`] still verify on the fork. The new shape must not change `WIDE`.
 
 **Done when** 1–3 pass at M1, and 4 and 5 at M2, with logs.
 
-**Status (2026-12-20).** §1's Python cap is written as series 3 of the queue (`fork/patches/0005`): `functions/hybrid/takes.py:33` to 64, `spec/TAKEN.md:42`, and item 1's pair in `tests/takes.py`. It is not run. Two departures from §1, found in writing it:
-- `ULTRA_WIDE` is not in series 3. Its 256 Mamba heads are refused by `functions/hybrid/scan.py:43` until RFC 0005 lands, so it comes with series 4 and 5.
+**Status (2026-12-21).** §1's Python cap is written as series 3 of the queue (`fork/patches/0008`, `[rfc0007 1/1]`): `functions/hybrid/takes.py:33` to 64, `spec/TAKEN.md:42`, and item 1's pair in `tests/takes.py` (64 taken, 65 refused) [ours: `fork/patches/0008`]. On 2026-12-20 upstream's `tests/takes.py` ended ok on the whole queue, on CPU as an unprivileged account [ours: the fork's `NEMOFLASH.md`, open items; no RFC 0016 manifest]. No frame past 48 layers has run, so items 2 to 5 are not run. Two departures from §1, found in writing it:
+- `ULTRA_WIDE` is not in series 3. Its 256 Mamba heads are refused by `functions/hybrid/scan.py:43` [up] until RFC 0005 lands, so it comes with RFC 0006's series (`fork/patches/0015`).
 - Item 1's second line cannot hold as written. `takes.py` bounds each text by the text's own shape (`takes.frame(model)` is `model["shape"]` [up: `functions/exact/takes.py:28-29`]), not by the planner shape `WIDE`. Once §1 lifts the cap, every hybrid text may have up to 64 layers; hidden-bf16 stays at 48 through its own text's `private depth <= 48` [up: `examples/hidden-bf16.model:15`]. Item 5's regression covers what that line meant.
 
 ## Alternatives considered
 
 1. **Merge two Ultra blocks into fewer FlashProve layers** (`M` + `ME` → one layer). Both mixers in a layer read the same normed input [up: `spec/MIXED.md:8`], and two sequential blocks don't. Rejected ([research/03 §4](../docs/research/03-limits-and-gaps.md#4-splitting-tricks-and-why-they-were-rejected)).
-2. **Raise to 96 to match Lean.** It is untested territory with no target model. Rejected for phase 1.
+2. **Raise to 96 to match Lean** [up: `lean/KL/DslWalkFloats.lean:101`]. It is untested territory with no target model. Rejected for phase 1.
 3. **Prove Ultra as two half-depth keys chained by the stream.** There is no protocol support for chaining. Rejected.
 
 ## Risks and open questions
@@ -158,7 +158,7 @@ Ultra's widths dominate the totals: d_model 2×, experts 3.8× per token. [RFC 0
 
 ## Implementation status
 
-Written, not run. Series 3, `[rfc0007 1/1]`, lifts Python's depth cap to 64; `ULTRA_WIDE` came with series 5, as §1 now requires. `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The planner dry run (#24) and `mu-60` (#25) are not run.
+Written; its `tests/takes.py` pair ends ok on CPU; no frame past 48 layers has run. Series 3, `[rfc0007 1/1]`, lifts Python's depth cap to 64; `ULTRA_WIDE` came with series 5, as §1 now requires. `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The planner dry run (#24) and `mu-60` (#25) are not run.
 
 ## References
 

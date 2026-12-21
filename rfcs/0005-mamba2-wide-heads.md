@@ -15,12 +15,12 @@ upstream-pin: c0b901329435f3060a9b98720529ef1d5575ae69
 
 ## Summary
 
-Ultra's Mamba-2 blocks have 256 heads of 64 channels (d_inner 16384) in 8 groups of 32 heads. FlashProve's bf16 hybrid shape refuses all three sizes. This RFC lifts the bounds behind blockers B2 and B3 of [SPEC §5.2](../docs/SPEC.md#52-bounds-ultra-exceeds-on-the-bf16-hybrid-route-up-ours).
+Ultra's Mamba-2 blocks have 256 heads of 64 channels (d_inner 16384) in 8 groups of 32 heads [hf; ours: `tools/nemotron_params.py`]. FlashProve's bf16 hybrid shape refuses all three sizes. This RFC lifts the bounds behind blockers B2 and B3 of [SPEC §5.2](../docs/SPEC.md#52-bounds-ultra-exceeds-on-the-bf16-hybrid-route-up-ours).
 
 Reading upstream at the pin places the work as follows:
 
-- **B2 is one bound**, d_inner = heads × 64 < 2^14, checked in Python (`takes.py:15`, `scan.py:43`) and in Lean (`Scan.ok`, `wide`). Lean's theorems need only d_inner ≤ 2^14 and members < 256. The proposed predicate is `heads ≤ 256 ∧ members < 256`. That is one definition plus the re-proof of two lemmas, and the rest of `MixScan*` should rebuild unchanged.
-- **B3 (16 a group) is not a proof bound.** It is the tiling of one CUDA kernel (`addStates` in `scan_folds.cu`) and two acceptance checks. One check is Python. The other is a Lean predicate in `cards`, of which upstream says "No theorem reads it".
+- **B2 is one bound**, d_inner = heads × 64 < 2^14, checked in Python (`takes.py:15`, `scan.py:43`) and in Lean (`Scan.ok`, `wide`) [up: `functions/hybrid/takes.py:15`, `functions/hybrid/scan.py:43`, `lean/KL/MixScanRules.lean:22`, `lean/KL/MixScanTop.lean:15`]. Lean's theorems need only d_inner ≤ 2^14 and members < 256. The proposed predicate is `heads ≤ 256 ∧ members < 256`. That is one definition plus the re-proof of two lemmas, and the rest of `MixScan*` should rebuild unchanged.
+- **B3 (16 a group) is not a proof bound.** It is the tiling of one CUDA kernel (`addStates` in `scan_folds.cu`) and two acceptance checks. One check is Python. The other is a Lean predicate in `cards`, of which upstream says "No theorem reads it" [up: `functions/hybrid/scan.py:46`, `lean/KL/Walk.lean:34`].
 
 A 2-week spike settles both before M2's estimate is committed.
 
@@ -48,7 +48,7 @@ Ultra: heads 256, groups 8, members 32, d_inner 16384, group-norm width 2048 [ou
 3. The kernels are correct at 32 members, shown by upstream's reference tests at full size.
 
 **Non-goals.**
-- Heads > 256 or d_inner > 2^14. These break `total.size` and its 547-point budget and need a different argument; see Alternatives.
+- Heads > 256 or d_inner > 2^14. These break `total.size` and its 547-point budget [up: `lean/KL/MixScanTop.lean:89-92`] and need a different argument; see Alternatives.
 - The int route's Mamba (`lean/KL/NemBase.lean` `head ⟨15⟩`; [RFC 0017](0017-beyond-phase-one.md)).
 - Numerics of the scan at Ultra's dt/decay ranges ([RFC 0008](0008-numerics-calibration.md)).
 
@@ -85,7 +85,7 @@ theorem wide : 0 < K.frame.width ∧ K.frame.width < 2 ^ 14 ∧ K.groups * K.fra
 
 The decidable lemmas `y₁ y₂ : ∀ m < 256, … := by decide +kernel` (`MixScanTop.lean:47-48`) range over members and are unchanged.
 
-**The `seat` variable** `⟨(K.heads + 63) / 64 * 128 - 1, 119⟩` (`MixScanRules.lean:21`) has top 511 at 256 heads, exactly 2 × heads − 1. `"scan/upper"` (`k / K.heads = 1`, `:32`) and `MixScanSums.lean:41` stay valid. The spike checks that no table or radix bound caps a variable's top below 512.
+**The `seat` variable** `⟨(K.heads + 63) / 64 * 128 - 1, 119⟩` (`MixScanRules.lean:21`) has top 511 at 256 heads, exactly 2 × heads − 1 [up: `lean/KL/MixScanRules.lean:21`; ours, arithmetic: (256 + 63) / 64 · 128 − 1]. `"scan/upper"` (`k / K.heads = 1`, `:32`) and `MixScanSums.lean:41` stay valid. The spike checks that no table or radix bound caps a variable's top below 512.
 
 **Walk text** (`DslWalkFloats.lean:96`): the message becomes "heads up to 256, under 256 a group, a multiple of groups". The `limits` list holds `mix (·.scan.ok)` itself, so `Fitting` and `instantiates` follow `ok` with no edit.
 
@@ -107,9 +107,9 @@ In `cards`, `DslWalkFloats.lean:109`:
 | `takes.py:31` | `heads <= 16 * groups`, "2 to 16 heads a group" | `heads <= 32 * groups`, "2 to 32 heads a group" |
 | `functions/hybrid/scan.py:43` | `c["scan_heads"] * CHANNELS < 2**14` | `<= 2**14` (after R2 is cleared) |
 | `functions/hybrid/rules.py` | `WIDE` `scan_heads 128, groups 8` | new `ULTRA_WIDE` with `scan_heads 256, groups 8` ([SPEC §6.3](../docs/SPEC.md#63-widening-the-bf16-hybrid-shape-rfcs-0005-0006-0007)) |
-| int route (`look.py:50`, `super/rules.py:67`, `DslWalkClass.lean:54`, `Walk.lean:36`) | 16 a group | **unchanged** in phase 1 |
+| int route [up] (`look.py:51`, `super/rules.py:67`, `DslWalkClass.lean:54`, `Walk.lean:36`) | 16 a group | **unchanged** in phase 1 |
 
-`scan.py`'s axes `group=c["groups"], fellow=c["scan_heads"] // c["groups"] // 2, twin=2` give fellow = 16 at Ultra and need no change. `scan_frame.py:59-120` reads tensors by `mamba_num_heads * CHANNELS` and `n_groups * STATES` and asserts only `(head_dim, state, conv) == (64, 128, 4)`. It needs no change.
+`scan.py`'s axes `group=c["groups"], fellow=c["scan_heads"] // c["groups"] // 2, twin=2` give fellow = 16 at Ultra and need no change [up: `functions/hybrid/scan.py:46`; ours, 256 / 8 / 2]. `scan_frame.py:59-120` reads tensors by `mamba_num_heads * CHANNELS` and `n_groups * STATES` and asserts only `(head_dim, state, conv) == (64, 128, 4)`. It needs no change.
 
 ### 4. Kernel audit: 16-member assumptions
 
@@ -180,10 +180,10 @@ Those are edits to theorems, not just to a definition.
 
 All [est], from upstream's own sizing in `scan.cu`.
 
-- **Per-group scan buffers.** `room(s.own * n * CHANNELS)` and the like (`scan.cu:367-368`) double at 32 members. Per layer, the total scales with heads: 2× Super's, at 256 against 128.
+- **Per-group scan buffers.** `room(s.own * n * CHANNELS)` and the like (`scan.cu:367-368`) double at 32 members. Per layer, the total scales with heads: 2× Super's, at 256 against 128 [up: `functions/hybrid/scan.cu:367-368`; hf: both configs].
 - **Batching.** `most = 1e9 / 16 * round / (MODULI * s.own * BAND * longest)` (`scan.cu:365`) halves the groups batched a pass.
 - **Option (c)** adds one `addStates` launch a Mamba layer. That is 48 a token batch at Ultra (48 Mamba blocks [ours]). [RFC 0015](0015-performance-targets.md) measures the cost.
-- **Lean.** Build and check cost about as today (134 min, 38 GB). Only a few files change.
+- **Lean.** Build and check cost about as today (134 min [up: `lean/RUNS.md:222`], 38 GB [up: `run/README.md:154`]) [est]. Only a few files change.
 - **HBM.** Mamba weights a layer: in_proj 35,072 × 8,192 + out_proj 8,192 × 16,384 ≈ 421 M params, 0.84 GB in bf16 [ours: `tools/nemotron_params.py`]. [RFC 0009](0009-prover-memory-plan.md) owns the plan.
 
 ## Test and acceptance plan
@@ -242,8 +242,8 @@ Written; built and compiled, not run. Series 4 is `[rfc0005 1/3]` to `[rfc0005 3
   - no file clients trust is touched.
   - It also notes that `MixScanTop.wide`'s third conjunct weakens from `<` to `≤`. That lemma is internal, and §1 states the change; every reader needs only `≤`.
 - Found while implementing:
-  - The strict bound is at `functions/hybrid/scan.py:43`, not :42 (fixed above).
-  - `statement/members.py:112-113` also refuses more than 16 members a group, for every scheme. 3/3 lifts it for bf16 only.
+  - The strict bound is at `functions/hybrid/scan.py:43`, not :42 (fixed above) [up: `functions/hybrid/scan.py:43`, `scan_heads * CHANNELS < 2**14`].
+  - `statement/members.py:112-113` also refuses more than 16 members a group, for every scheme [up: `statement/members.py:113`, "up to 16"]. 3/3 lifts it for bf16 only.
   - Seven more Lean readers of the strict conjunct than §2 lists: `MixScanFill:98`, `MixLine:71`, `SaysHoused:41`, `MemberBf16Forms:69`, `MemberBf16Lay:172`, `MemberBf16Seen:91`, `MemberBf16Bounds:104`.
   - The launch site is `scan_folds.cu:143`, not `scan.cu`.
   - §4's audit searched for `own`, not `heads`, and so missed `scan_steps.cu` (above).

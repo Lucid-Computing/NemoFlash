@@ -225,7 +225,7 @@ Writing a 1K batch of 120 replies: memory-bound decode streams ≈ 72.9 GB per c
 ## Implementation status
 
 Written; V1 run, the rest not run.
-- Series 8, `[rfc0012 1/1]` in `fork/patches/`: `run/write.py` bounds the KV cache to 8 GiB a card for NemotronH configs 8192 wide or more, and leaves Super's and Nano's settings unchanged [ours: `tests/ultra_writer.py` in isolation]. V1 passes (below), so no `hf_overrides` fallback is needed or written.
+- Series 8, `[rfc0012 1/1]` in `fork/patches/`: `run/write.py` bounds the KV cache to 8 GiB a card for NemotronH configs 8192 wide or more, and leaves Super's and Nano's settings unchanged [ours: `tests/ultra_writer.py` in isolation], and on 2026-12-20 it ended ok on the whole queue, on CPU as an unprivileged account [ours: the queue's `NEMOFLASH.md`, open items; no RFC 0016 manifest]. V1 passes (below), so no `hf_overrides` fallback is needed or written.
 - `tools/writer_v1.py` runs V1 offline with `trust_remote_code=False` and compares the block kinds that transformers and vLLM resolve with the pinned 108-block pattern. Its plumbing is tested against fake libraries [ours: `tests/test_writer_v1.py`].
 - **V1 passes** [ours, 2026-12-21; a 4-core CPU container, not P1; no RFC 0016 manifest]. The writer venv was made the way `run/write.py lay` makes it: `uv pip install --no-deps --require-hashes --only-binary :all: -r run/writer.txt` from the pin's file, which the queue does not change, into a uv venv on the system's Python 3.12 rather than uv's managed one. Inside it, `python tools/writer_v1.py configs/nemotron-3-ultra.json` ends `V1: PASSED`, exit code 0:
   - transformers 5.19.0 and vLLM 0.32.0, both at the writer pins, resolve `NemotronHConfig` natively, and vLLM names `NemotronHForCausalLM`;

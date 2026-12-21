@@ -153,7 +153,7 @@ With `Weighed = int4 at[WINDOWS]` and `WINDOWS = 3` [up: `scan_folds.cu:34-36`; 
 
 So 16 members is where this tiling fills the static shared-memory budget. It is not a proof bound. The shape check also demands `own % 2 == 0 && own * groups == heads` [up: `scan.cuh:23`], which 32 meets. [RFC 0005](../../rfcs/0005-mamba2-wide-heads.md) gives the kernel options.
 
-The int route has the same rule four times: `look.py:50`, `super/rules.py:67`, `DslWalkClass.lean:54`, and `Walk.lean:36` ("offered: 2, 4, 8 or 16 a group"). Phase 1 doesn't use that route.
+The int route has the same rule four times: `look.py:51`, `super/rules.py:67`, `DslWalkClass.lean:54`, and `Walk.lean:36` ("offered: 2, 4, 8 or 16 a group") [up: `functions/menu/look.py:51`, `functions/super/rules.py:67`, `lean/KL/DslWalkClass.lean:54`, `lean/KL/Walk.lean:36`]. Phase 1 doesn't use that route.
 
 ### 3.4 B4: shared hidden 10240 against 2^13
 
@@ -244,19 +244,19 @@ Two readings follow.
 
 ## 7. The int_hybrid route: Super all the way down
 
-The int route (`functions/super` within `functions/menu`) is not a widened shape. Super's sizes are spelled into its Python asserts, its CUDA constants and its Lean variable tops. Every row below must change for Ultra.
+The int route (`functions/super` within `functions/menu`) is not a widened shape. Super's sizes are spelled into its Python asserts, its CUDA constants and its Lean variable tops. Every row below must change for Ultra [up: each row's file and line at the pin, checked 2026-12-21; hf: Ultra's sizes, `configs/nemotron-3-ultra.json`].
 
 | Where | What is fixed | Ultra needs |
 |---|---|---|
 | `lean/KL/NemBase.lean:15` | `d : Var := ⟨4095, 6⟩` (d_model 4096) | 8192 |
-| `NemBase.lean:16-30` | `group ⟨7⟩`, `head ⟨15⟩` (16 a group), `latent ⟨1023⟩`, `expert ⟨63⟩` (64 a card), `pick ⟨21⟩` (top-22), `neuron ⟨2687⟩` | 32 a group, latent 2048, neuron 5120 |
+| `NemBase.lean:17-32` | `group ⟨7, 8⟩`, `head ⟨15, 9⟩` (16 a group), `latent ⟨1023, 20⟩`, `expert ⟨63, 22⟩` (64 a card), `pick ⟨21, 23⟩` (top-22), `neuron ⟨2687, 24⟩`, `shared ⟨5375, 25⟩` | 32 a group, latent 2048, neuron 5120, shared 10240 |
 | `lean/KL/SuperSizes.lean:28` | `last < 512 ∧ (∀ p < 22, c p < 512) ∧ …` | (matches by chance) |
 | `functions/super/rules.py:35-54,69-72` | `SUPER` sizes, and `assert all(c[key] <= SUPER[key] for key in ("width", "groups", "latent", "experts", "chosen", "neurons", "shared"))` | every one of width, latent, neurons and shared is larger |
 | `functions/super/rules.py:67` | `c["heads"] <= 16 * c["groups"]` | 32 a group |
 | `functions/super/released.py:44,51` | `shape(config, latent=1024)`, `"latent": max(own["latent"], latent)` | latent 2048 |
-| `functions/menu/look.py:50,55` | "up to 8 groups of an even number of heads up to 16"; "latent up to 1024" | 32; 2048 |
+| `functions/menu/look.py:51,57` | "up to 8 groups of an even number of heads up to 16"; "latent up to 1024" | 32; 2048 |
 | `spec/TAKEN.md:17,31` | int_hybrid d_model to 5,120; latent 1,024; hidden step 256 to 8,192 | 8192; 2048 |
-| `functions/super/format.h:21-34` | 17 constants (`AFTER_WIDE`, `AFTER_NARROW`, `START`, `EMBEDDING`, …), which THIRD_PARTY ties to Ultra | re-fit, with re-proofs in `readable/` |
+| `functions/super/format.h` | 17 of its constants, which THIRD_PARTY ties to Ultra (`THIRD_PARTY.md:18`) without naming them; the numerics constants start at `EMBEDDING` (`:29`), with `START`, `AFTER_WIDE`, `AFTER_NARROW`, … after it | re-fit, with re-proofs in `readable/` |
 | `functions/super/released.py:37-38,144-149` | `LISTED`, Super's 88 per-block log-rms values. Other models take a random-token measurement instead | Ultra falls to the random-token path |
 
 The bf16 route is the phase-1 choice ([SPEC §5.1](../SPEC.md#51-two-routes-one-choice)). This table is why: the int route's gap is formats and proofs, not sizes. [RFC 0017](../../rfcs/0017-beyond-phase-one.md) takes it up.

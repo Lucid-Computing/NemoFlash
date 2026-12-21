@@ -4,7 +4,7 @@ title: Prover memory plan on H200
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0003, 0007]
 supersedes: []
 milestone: M1
@@ -241,8 +241,8 @@ Decision rules:
 
 ## Implementation status
 
-Written, not run.
-- Series 6 is `[rfc0009 1/4]` to `[rfc0009 4/4]` in `fork/patches/`: `NEMOFLASH_CARD_BYTES` grows the planner's `ROOMY` and `ROOM`, setup's `--room` values and the prover's default room by `CARD − 84.9e9`. Unset or 84.9e9, each is upstream's to the byte [ours: `tests/ultra_card.py` in isolation; a standalone g++ copy of the C++ expression]. `start.py` takes H200s; `fit.py` falls back to the site's card; `kept_gib` grows past 2^34 in bf16.
+Written; tested on CPU and compiled, not run on a card.
+- Series 6 is `[rfc0009 1/4]` to `[rfc0009 4/4]` in `fork/patches/`: `NEMOFLASH_CARD_BYTES` grows the planner's `ROOMY` and `ROOM`, setup's `--room` values and the prover's default room by `CARD − 84.9e9`. Unset or 84.9e9, each is upstream's to the byte [ours: `tests/ultra_card.py` in isolation; a standalone g++ copy of the C++ expression]. On 2026-12-20 `tests/ultra_card.py`, and upstream's `tests/host.py` with `NEMOFLASH_CARD_BYTES=150.2e9`, ended ok on the whole queue, on CPU as an unprivileged account [ours: the queue's `NEMOFLASH.md`, open items; no RFC 0016 manifest]. On 2026-12-21 `python3 tools/fork.py compile` built 2/4's `prover/main.cpp` and `prover/program.cpp` with upstream's Makefile on the queue and on the pin, exit code 0, with no warning the pin lacks [ours; a 4-core, 15 GB cloud container; nvcc 13.4.92, g++ 13.3.0; no RFC 0016 manifest]. Compiled only: not linked, not run. `start.py` takes H200s; `fit.py` falls back to the site's card; `kept_gib` grows past 2^34 in bf16.
 - `tools/hbm_estimate.py --room-rule additive` gives 14/7/3/1 slots a card at 141 GB [ours: `tests/test_hbm.py`]; CARD stays [est] until RFC 0003's A1 measures it.
 - The PK-digest test (Super's keys unchanged with the variable unset) has not run.
 - Found while implementing:

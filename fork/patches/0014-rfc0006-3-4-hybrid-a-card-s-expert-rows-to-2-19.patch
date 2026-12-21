@@ -64,15 +64,15 @@ index 7bbaf467..8fed6d67 100644
  
  /-- Layer i of a stack. -/
 diff --git a/lean/README.md b/lean/README.md
-index 859150ab..83e3feb8 100644
+index 66b8e6f9..6e19b20d 100644
 --- a/lean/README.md
 +++ b/lean/README.md
 @@ -48,7 +48,7 @@ This takes Lean 4.33.1, checks every proof, prints the axioms of each top theore
      export LEAN_NUM_THREADS=7
      for m in SpecPlaced Bf16FitStore MemberIntsBounds; do lake build KL.$m; done; lake build
  
--`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `12b71f08f80d5d0bfb890475d4e5b46b45f4e55565b7dcebba2cd6ff069a7790`.
-+`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `eb30bd1d461a660b0766ec29cefafc2c5983577d50cb4f63dd06b974e7864eb9`.
+-`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `2829a2e98d537ce275d19b5ebbfb8a31ddb56543e9e58252973b953c5e2750fc`.
++`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55`.
  
  On 12 cores and 32 GB sources of half the size (format I) passed once in about three hours, with 2.5 GB left, and once didn't end; these haven't been tried there. Run nothing beside it. Files that run out of memory are replayed alone.
  

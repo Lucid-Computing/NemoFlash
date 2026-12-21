@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
-Date: Sun, 20 Dec 2026 09:38:23 +0000
+Date: Mon, 21 Dec 2026 14:31:24 +0100
 Subject: [PATCH 11/24] [rfc0005 3/3] hybrid: Mamba2 to 256 heads and 32 a
  group in bf16
 MIME-Version: 1.0
@@ -20,7 +20,10 @@ rule for a member of a class said up to 16 a group for every scheme,
 and would refuse Ultra lowered like a bf16 class; it says 32 for bf16
 and keeps 16 for int_hybrid, whose route this series leaves alone
 (lean/KL/Walk.lean:36, functions/menu/look.py). spec/TAKEN.md says
-both, and that past 16 a group nothing has run. tests/takes.py gains
+both. The Lean membership test in DslMember.lean must agree with this
+limit too. Otherwise the Ultra text passes kld check and kld walk,
+then kld fits refuses it even against itself. The membership theorem
+and its hypotheses are unchanged. tests/takes.py gains
 RFC 0005's two rows on tests/unseen/mixed.model: 256 heads in 8 groups
 taken; 288 in 16 refused for heads (18 a group is fine); 256 in 4
 refused for groups (64 a group). The row that refused 24 heads in one
@@ -39,36 +42,39 @@ No model upstream takes changes its logits, score or verdict, so
 functions/versions.py stays. The ULTRA_WIDE shape of functions/hybrid/
 rules.py waits for RFC 0006's series, which lifts the experts' bounds.
 Written, not run.
-Touches: functions/hybrid/takes.py, functions/hybrid/scan.py,
+Touches: lean/KL/DslMember.lean, functions/hybrid/takes.py, functions/hybrid/scan.py,
 functions/hybrid/scan_steps.cu, statement/members.py, spec/TAKEN.md,
 tests/takes.py, tests/scan_calls.py
-Tests: tests/takes.py (mixed: 256 heads in 8 groups taken; 288 in 16
+Tests: bash lean/tools/check.sh, tests/members.py with kld and the
+Ultra examples of RFC 0010, tests/takes.py (mixed: 256 heads in 8 groups taken; 288 in 16
 refused by "heads"; 256 in 4 refused by "groups"; 24 in 5 refused by
 "groups"); tests/scan_calls.py with OWN=32 GROUPS=8,8 (needs a GPU)
 NemoFlash-RFC: 0005
 ---
- NEMOFLASH.md                   | 1 +
- functions/hybrid/scan.py       | 2 +-
- functions/hybrid/scan_steps.cu | 6 ++++--
- functions/hybrid/takes.py      | 4 ++--
- spec/TAKEN.md                  | 2 +-
- statement/members.py           | 3 ++-
- tests/scan_calls.py            | 4 +++-
- tests/takes.py                 | 4 +++-
- 8 files changed, 17 insertions(+), 9 deletions(-)
+ NEMOFLASH.md                   |  1 +
+ functions/hybrid/scan.py       |  2 +-
+ functions/hybrid/scan_steps.cu |  6 ++++--
+ functions/hybrid/takes.py      |  4 ++--
+ lean/KL/DslMember.lean         | 10 +++++++++-
+ lean/README.md                 |  2 +-
+ spec/TAKEN.md                  |  2 +-
+ statement/members.py           |  3 ++-
+ tests/scan_calls.py            |  4 +++-
+ tests/takes.py                 |  4 +++-
+ 10 files changed, 27 insertions(+), 11 deletions(-)
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index be062793..4f7ea13e 100644
+index be062793..f29b702b 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -15,6 +15,7 @@ Rules (NemoFlash RFC 0002 §3):
  | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
  | 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/members.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
  | 3 | 0007 | `[rfc0007 1/1]` | `functions/hybrid/takes.py`, `spec/TAKEN.md`, `tests/takes.py` | a pair in `tests/takes.py` (64 taken, 65 refused) | written, not run |
-+| 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/scan_steps.cu`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` and `GROUPS` in `tests/scan_calls.py` (`OWN=32 GROUPS=8,8` is Ultra's 256 heads) | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
- 
++| 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/scan_steps.cu`, `functions/hybrid/takes.py`, `lean/KL/DslMember.lean`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` and `GROUPS` in `tests/scan_calls.py` (`OWN=32 GROUPS=8,8` is Ultra's 256 heads) | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
+
  ## Open items
- 
+
 diff --git a/functions/hybrid/scan.py b/functions/hybrid/scan.py
 index 53ac7622..f8d6043e 100644
 --- a/functions/hybrid/scan.py
@@ -118,7 +124,7 @@ index 1e626bf4..7414c384 100644
 +    scan_heads=("Mamba2.heads", 8, 8, 256),  # Nemotron 3 Ultra's 256 (NEMOFLASH.md, series 4)
      groups=("Mamba2.groups", 1, 1, 32),
  )
- 
+
 @@ -28,7 +28,7 @@ def refusals(model):
      c = takes.frame(model)
      yield from takes.within(c, SIZES)
@@ -128,6 +134,44 @@ index 1e626bf4..7414c384 100644
      yield c["pool"] * n <= 2**21, offered("MoE.experts", c["pool"], f"up to {2**21 // n // 32 * 32}", f"beside hidden or latent = {n}")
      yield c["layers"] <= 64, offered("layers: a depth", c["layers"], "up to 64", "beside Mamba2 or latent")  # Nemotron 3 Ultra's 60 (NEMOFLASH.md, series 3)
      yield c["pool"] % 128 == 0 or c["pool"] <= 64, offered("MoE.experts", c["pool"], "32, 64 and multiples of 128", "with latent")
+diff --git a/lean/KL/DslMember.lean b/lean/KL/DslMember.lean
+index edbe8723..0935bbd2 100644
+--- a/lean/KL/DslMember.lean
++++ b/lean/KL/DslMember.lean
+@@ -63,11 +63,19 @@ def sized (scheme : Scheme) (framed : Bool) (x : Value) : Bool := let n key := (
+   match x with
+   | .node "Attention" _ => let ratio := n "heads" / n "kv_heads"
+     (n "heads" % n "kv_heads" = 0 ∨ x.field "kv_map" matches .secret | .once _ .secret) ∧ (framed → ratio ≤ 16) ∧ (scheme = .hybrid → ratio % 4 = 0) ∧ (scheme = .general → ratio = 1)
+-  | .node "Mamba2" _ => n "heads" % (2 * n "groups") = 0 ∧ n "heads" ≤ 16 * n "groups"
++  | .node "Mamba2" _ => n "heads" % (2 * n "groups") = 0 ∧ n "heads" ≤ (if scheme = .bf16 then 32 else 16) * n "groups"
+   | .node "MoE" _ => n "top_k" ≤ n "experts"
+   | .node "MLP" _ => scheme = .transformer → framed → n "hidden" % 128 = 0 ∧ parted (n "hidden" / 128)
+   | .node "TiledMLP" _ => (parted (n "dense_tiles") ∧ n "top_k" ≤ n "experts") ∧ (n "top_k" ≠ 0 → ((x.field "router").field "max_top_k").number ≤ n "experts")
+   | _ => true
++
++-- The bf16 walk takes 32 heads a group. The integer hybrid keeps its limit of 16.
++example : sized .bf16 false (.node "Mamba2" [("heads", .int 256), ("groups", .int 8)]) = true := by decide
++example : sized .bf16 false (.node "Mamba2" [("heads", .int 248), ("groups", .int 8)]) = false := by decide
++example : sized .bf16 false (.node "Mamba2" [("heads", .int 136), ("groups", .int 4)]) = false := by decide
++example : sized .hybrid true (.node "Mamba2" [("heads", .int 128), ("groups", .int 8)]) = true := by decide
++example : sized .hybrid true (.node "Mamba2" [("heads", .int 144), ("groups", .int 8)]) = false := by decide
++
+ def Model.sized (model : Model) : Value → Bool := Dsl.sized model.scheme (model.scheme.whole ∧ ¬(model.field "range_check").isWord "keygen")
+ /-- Nothing is open but numbers, and all blocks keep the rules on sizes. -/
+ def Model.concrete (model : Model) : Bool := model.value.fixed && model.layers.parts.all model.sized
+diff --git a/lean/README.md b/lean/README.md
+index 4f72474b..0f4a7a73 100644
+--- a/lean/README.md
++++ b/lean/README.md
+@@ -48,7 +48,7 @@ This takes Lean 4.33.1, checks every proof, prints the axioms of each top theore
+     export LEAN_NUM_THREADS=7
+     for m in SpecPlaced Bf16FitStore MemberIntsBounds; do lake build KL.$m; done; lake build
+
+-`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `805df0a550a2fce21e676231bdc34ee36591f6ffa2271554fc28cc5fd75473e7`.
++`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `013e275eed1b42f18d210c90cb971bdbd70579b2b438cba1f5dddbc296797071`.
+
+ On 12 cores and 32 GB sources of half the size (format I) passed once in about three hours, with 2.5 GB left, and once didn't end; these haven't been tried there. Run nothing beside it. Files that run out of memory are replayed alone.
+
 diff --git a/spec/TAKEN.md b/spec/TAKEN.md
 index 1c416411..7c66a131 100644
 --- a/spec/TAKEN.md
@@ -138,9 +182,9 @@ index 1c416411..7c66a131 100644
  | | rounded_scores | named keys in powers of two from 2^14, with 2^17 / length whole slots; d_model to 6,144, heads % 8 to 48, kv_heads to 16, expert's hidden to 9,216, MLP's to 18,432; a least member within section 4 |
 -| | Mamba2, latent | where either is named: depth to 64 (NemoFlash; frames past 48 are not run); all heads % 8 to 248; Mamba2's % (2 groups), up to 16 a group, groups to 32; all MLPs' hidden alike, % 256, and twice that of experts without latent (a layer may also pick between MLP and those with latent); with latent: experts 32, 64 or % 128 to 1,024, top_k to 32, one number or range a layer and no variable, latent and hidden % 128 to 2,048 and 8,192, experts / 8 x max(hidden, latent) <= 2^18; gain, shared_gain and Mamba2's eps private in place; whole slots; exact_scores; no chunked, no normalize = unit, and no private dim, kv_map or tables |
 +| | Mamba2, latent | where either is named: depth to 64 (NemoFlash; frames past 48 are not run); all heads % 8 to 248, Mamba2's to 256 (NemoFlash); Mamba2's % (2 groups), up to 32 a group (NemoFlash; past 16 not run), groups to 32; all MLPs' hidden alike, % 256, and twice that of experts without latent (a layer may also pick between MLP and those with latent); with latent: experts 32, 64 or % 128 to 1,024, top_k to 32, one number or range a layer and no variable, latent and hidden % 128 to 2,048 and 8,192, experts / 8 x max(hidden, latent) <= 2^18; gain, shared_gain and Mamba2's eps private in place; whole slots; exact_scores; no chunked, no normalize = unit, and no private dim, kv_map or tables |
- 
+
  A stage takes the next larger matrix of the closed list (MATRIX.md), up to 2^26 cells. A spec names at most 56 files, and a frame has up to 2^26 words (host.py counts them without require lines). A yes is no proof that keys follow: index still refuses what audit or Lean's check doesn't pass, and batch proofs over 64 MiB (at 2^18 over 105 MB). For unlisted keys hiding and completeness are shown only if they pass index --hiding, and not all do (tests/unseen/hybrid, with public numbers of Mamba2, doesn't). tests/unseen.sh tries a spec from its texts to a verdict.
- 
+
 diff --git a/statement/members.py b/statement/members.py
 index 8364f948..9143b3b3 100644
 --- a/statement/members.py
@@ -161,14 +205,14 @@ index 6e26b1fc..e1feb176 100644
 --- a/tests/scan_calls.py
 +++ b/tests/scan_calls.py
 @@ -8,7 +8,8 @@
- 
+
  Kinds may follow DIR. With LONG set, a slot has so many positions, and 1,120 at least. With OWN set, alike for write
  and check, a group has so many heads, an even number up to 32; past 16 scan_states takes two passes (NEMOFLASH.md,
 -series 4).
 +series 4). With GROUPS set, as two numbers such as 8,8, the two layers have so many groups: OWN=32 GROUPS=8,8 is
 +Nemotron 3 Ultra's 256 heads, which scan_steps takes in one block of 256 threads.
  """
- 
+
  import json
 @@ -35,6 +36,7 @@ slots, positions, own, G, D = (
      else (1, longest + 96, 2, (1, 2), (72, 128)) if "LONG" in os.environ else (2, 160, 4, (2, 3), (72, 128))

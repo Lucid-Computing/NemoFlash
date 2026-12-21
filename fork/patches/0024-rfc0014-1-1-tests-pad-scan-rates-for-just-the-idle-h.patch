@@ -23,7 +23,7 @@ NemoFlash-RFC: 0014
  create mode 100644 tests/ultra_scan.py
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index 4eda3e61..e05b7e2a 100644
+index 8cd0a2fd..0a43c6e7 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -21,6 +21,7 @@ Rules (NemoFlash RFC 0002 §3):

@@ -114,6 +114,13 @@ class Blocks(unittest.TestCase):
         self.assertEqual([b.kind for b in bl], ["item", "row", "row"])
         self.assertTrue(all(evidence.covered(bl, i) for i in range(len(bl))))
 
+    def test_nested_items_take_their_parent_as_lead_in(self):
+        doc = ("Notes:\n- The run passes, with these sizes [ours]:\n  - 108 blocks\n  - 48 Mamba\n"
+               "- A later item of 60 layers\n- An untagged parent:\n  - 512 experts\n")
+        bl = evidence.blocks(doc)
+        bad = [b.text for i, b in enumerate(bl) if evidence.numbers(b.text) and not evidence.covered(bl, i)]
+        self.assertEqual(bad, ["- A later item of 60 layers", "- 512 experts"])
+
     def test_tag_one_sentence_covers_the_paragraph(self):
         self.assertNotIn("Ultra has 256 heads [hf]. It has 60 layers.", self.bad)
 

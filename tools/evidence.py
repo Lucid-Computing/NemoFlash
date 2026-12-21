@@ -9,7 +9,8 @@ would hold (a size, a count, a unit, a rate), once the numbers that are names ar
 link targets, bound names like B4). A numeric block is *covered* when it carries a tag, or:
   - a table row, when its table's header does, or its caption (the heading, paragraph or list
     item just above it), or the paragraph just after it (a source note);
-  - a list item, when its list's lead-in (a heading just above it, or a paragraph ending in ':') does.
+  - a list item, when its list's lead-in (a heading just above it, or a paragraph ending in ':') does,
+    or, for a nested item, when its parent item ends in ':' and is covered.
 Blocks under a "References" heading are citations, not claims, and are skipped.
 
 The repository started with many untagged numeric blocks. Their fingerprints (sha256 of the
@@ -73,6 +74,7 @@ class Block:
     kind: str        # "para", "item", "row"
     group: int       # blocks of one table or one list share a group
     lead: int        # the group's lead-in block (index), or -1
+    indent: int = 0  # a list item's indent: a nested item's lead-in is its parent item
 
     @property
     def fingerprint(self) -> str:
@@ -99,7 +101,7 @@ def blocks(text: str) -> list[Block]:
     """Paragraphs, list items and table rows outside front matter, code, comments and References."""
     out: list[Block] = []
     cur: list[str] = []
-    state = {"kind": "para", "start": 0, "group": 0, "lead": -1}
+    state = {"kind": "para", "start": 0, "group": 0, "lead": -1, "group_lead": -1, "indent": 0}
     in_code = in_comment = skip = False
     prev = None          # the kind of the last non-blank line: "para", "item", "row" or None after a heading
     lines = text.splitlines()
@@ -109,7 +111,8 @@ def blocks(text: str) -> list[Block]:
 
     def flush() -> None:
         if cur:
-            out.append(Block(state["start"], " ".join(cur), state["kind"], state["group"], state["lead"]))
+            out.append(Block(state["start"], " ".join(cur), state["kind"], state["group"], state["lead"],
+                             state["indent"] if state["kind"] == "item" else 0))
             cur.clear()
 
     def begin(kind: str, n: int, new_group: bool) -> None:
@@ -119,7 +122,7 @@ def blocks(text: str) -> list[Block]:
             last = out[-1] if out else None
             leads = last and (last.kind == "head" or (kind == "row" and last.kind == "item") or (
                 last.kind == "para" and (kind == "row" or last.text.rstrip().endswith(":"))))
-            state["lead"] = len(out) - 1 if kind in ("item", "row") and leads else -1
+            state["lead"] = state["group_lead"] = len(out) - 1 if kind in ("item", "row") and leads else -1
         state["kind"], state["start"] = kind, n
 
     for n, raw in enumerate(lines[body:], body + 1):
@@ -151,7 +154,12 @@ def blocks(text: str) -> list[Block]:
             continue
         if re.match(r"([-*+]|\d+[.)])\s+", s):
             begin("item", n, prev != "item")
+            indent = len(raw) - len(raw.lstrip())
+            parent = next((j for j in range(len(out) - 1, -1, -1)
+                           if out[j].kind == "item" and out[j].group == state["group"] and out[j].indent < indent), -1)
+            state["lead"] = parent if parent >= 0 and out[parent].text.rstrip().endswith(":") else state["group_lead"]
             cur.append(s); prev = "item"
+            state["indent"] = indent
             continue
         if prev == "item" and raw.startswith((" ", "\t")):
             if not cur:
@@ -179,8 +187,9 @@ def covered(bl: list[Block], i: int) -> bool:
         after = bl[last + 1] if last + 1 < len(bl) else None
         if after and after.kind == "para" and tagged(after.text):
             return True
-    if b.kind == "item" and b.lead >= 0 and tagged(bl[b.lead].text):
-        return True
+    if b.kind == "item" and b.lead >= 0:
+        lead = bl[b.lead]
+        return tagged(lead.text) if lead.kind != "item" else covered(bl, b.lead)
     return False
 
 

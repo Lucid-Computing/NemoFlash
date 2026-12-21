@@ -4,7 +4,7 @@ title: Serving Ultra with the vLLM writer
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 depends-on: [0003, 0009]
 supersedes: []
 milestone: M3
@@ -224,9 +224,14 @@ Writing a 1K batch of 120 replies: memory-bound decode streams ≈ 72.9 GB per c
 
 ## Implementation status
 
-Written, not run.
-- Series 8, `[rfc0012 1/1]` in `fork/patches/`: `run/write.py` bounds the KV cache to 8 GiB a card for NemotronH configs 8192 wide or more, and leaves Super's and Nano's settings unchanged [ours: `tests/ultra_writer.py` in isolation]. No `hf_overrides` fallback is written before V1 runs.
-- `tools/writer_v1.py` runs V1 offline with `trust_remote_code=False` and compares the block kinds that transformers and vLLM resolve with the pinned 108-block pattern. Only its plumbing is tested, against fake libraries [ours: `tests/test_writer_v1.py`]. Here it ends `V1: MISSING`, exit 3; vLLM has not run.
+Written; V1 run, the rest not run.
+- Series 8, `[rfc0012 1/1]` in `fork/patches/`: `run/write.py` bounds the KV cache to 8 GiB a card for NemotronH configs 8192 wide or more, and leaves Super's and Nano's settings unchanged [ours: `tests/ultra_writer.py` in isolation]. V1 passes (below), so no `hf_overrides` fallback is needed or written.
+- `tools/writer_v1.py` runs V1 offline with `trust_remote_code=False` and compares the block kinds that transformers and vLLM resolve with the pinned 108-block pattern. Its plumbing is tested against fake libraries [ours: `tests/test_writer_v1.py`].
+- **V1 passes** [ours, 2026-12-21; a 4-core CPU container, not P1; no RFC 0016 manifest]. The writer venv was made the way `run/write.py lay` makes it: `uv pip install --no-deps --require-hashes --only-binary :all: -r run/writer.txt` from the pin's file, which the queue does not change, into a uv venv on the system's Python 3.12 rather than uv's managed one. Inside it, `python tools/writer_v1.py configs/nemotron-3-ultra.json` ends `V1: PASSED`, exit code 0:
+  - transformers 5.19.0 and vLLM 0.32.0, both at the writer pins, resolve `NemotronHConfig` natively, and vLLM names `NemotronHForCausalLM`;
+  - `layers_block_type`, `hybrid_override_pattern` and `layer_types` each give 108 blocks (48 Mamba, 48 MoE, 12 attention) in the pinned order, in both libraries.
+  - vLLM also printed `Failed to import from vllm._C: ModuleNotFoundError("No module named 'vllm._C'")` and that FlashInfer kernels are disabled. Both come from the machine having no CUDA toolkit or GPU, and resolving a config uses neither. Serving has not run.
+  - Controls: Super's config against its own pattern passes the same way (88 blocks, 40/40/8). Ultra's config against Super's pattern fails every check, exit code 1 [ours, same run].
 
 ## References
 

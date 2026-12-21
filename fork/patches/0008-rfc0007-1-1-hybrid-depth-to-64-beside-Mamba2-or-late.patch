@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 08:27:29 +0000
-Subject: [PATCH 5/5] [rfc0007 1/1] hybrid: depth to 64 beside Mamba2 or latent
+Subject: [PATCH 08/23] [rfc0007 1/1] hybrid: depth to 64 beside Mamba2 or
+ latent
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -29,23 +30,23 @@ NemoFlash-RFC: 0007
  4 files changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index bfd46d9..74d8760 100644
+index 7abda82a..be062793 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -14,9 +14,11 @@ Rules (NemoFlash RFC 0002 §3):
  |---|---|---|---|---|---|
- | 1 | 0002 | `[rfc0002 1/1]` | `NEMOFLASH.md` (new) | none | written |
- | 2 | 0004 | `[rfc0004 1/3]` to `[rfc0004 3/3]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` | written, not run |
+ | 1 | 0002 | `[rfc0002 1/2]` to `[rfc0002 2/2]` | `NEMOFLASH.md` (new), `.github/nemoflash/lint.py`, `.github/workflows/nemoflash-gpu.yml`, `.github/workflows/nemoflash-lean.yml`, `.github/workflows/nemoflash-lint.yml`, `.github/workflows/nemoflash-quick.yml`, `.github/workflows/nemoflash-slow.yml`, `.github/workflows/nemoflash-sums.yml` (new; the fork's own CI, under `.github/` alone) | `.github/nemoflash/lint.py` (the queue's lint) | written; the workflows have not run (no fork repository or runners yet) |
+ | 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/members.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
 +| 3 | 0007 | `[rfc0007 1/1]` | `functions/hybrid/takes.py`, `spec/TAKEN.md`, `tests/takes.py` | a pair in `tests/takes.py` (64 taken, 65 refused) | written, not run |
  
  ## Open items
  
  - `licenses/OpenMDW-1.1.LICENSE` and its row in `licenses/SOURCES.tsv`: the licence text, taken from its publisher, before any release (RFC 0002 §7).
- - RFC 0004 tests 5 to 8 (safetensors headers, MTP tensors aside, frame names, the pin checked on a download) need fixtures from the checkpoint and are not written yet.
+ - RFC 0004 test 8, the pin checked on a real download (`run/setup.py --pinned`), is manual and not done.
  - `functions/versions.py` is unchanged: by its own rule a number rises when the same weights and request get other logits, score or verdict, and no series here changes those for a model upstream already takes.
 +- Series 3 lifts the Python cap alone. Lean's text walk already admits 96 layers (`lean/KL/DslWalkFloats.lean:101`). No frame past 48 layers has run (`spec/TAKEN.md:46`); RFC 0007's planner dry run and the 60-layer toy `mu-60` are its evidence, and the `ULTRA_WIDE` shape of RFC 0007 §1 waits for series 4 and 5, since `functions/hybrid/scan.py:42` refuses its 256 heads until then.
 diff --git a/functions/hybrid/takes.py b/functions/hybrid/takes.py
-index af7d28d..1e626bf 100644
+index af7d28d0..1e626bf4 100644
 --- a/functions/hybrid/takes.py
 +++ b/functions/hybrid/takes.py
 @@ -30,7 +30,7 @@ def refusals(model):
@@ -58,7 +59,7 @@ index af7d28d..1e626bf 100644
      yield not model.get("packed"), offered("batching", "shared", "whole", "beside Mamba2 or latent")
      yield from takes.refusals(model, need)
 diff --git a/spec/TAKEN.md b/spec/TAKEN.md
-index d4be6cd..1c41641 100644
+index d4be6cd3..1c416411 100644
 --- a/spec/TAKEN.md
 +++ b/spec/TAKEN.md
 @@ -39,7 +39,7 @@ A public size off a rule, a bound past it and a step that is no multiple of its
@@ -71,7 +72,7 @@ index d4be6cd..1c41641 100644
  A stage takes the next larger matrix of the closed list (MATRIX.md), up to 2^26 cells. A spec names at most 56 files, and a frame has up to 2^26 words (host.py counts them without require lines). A yes is no proof that keys follow: index still refuses what audit or Lean's check doesn't pass, and batch proofs over 64 MiB (at 2^18 over 105 MB). For unlisted keys hiding and completeness are shown only if they pass index --hiding, and not all do (tests/unseen/hybrid, with public numbers of Mamba2, doesn't). tests/unseen.sh tries a spec from its texts to a verdict.
  
 diff --git a/tests/takes.py b/tests/takes.py
-index 2d5ebe6..8549fe9 100644
+index 2d5ebe6e..8549fe9d 100644
 --- a/tests/takes.py
 +++ b/tests/takes.py
 @@ -227,6 +227,7 @@ def floats():

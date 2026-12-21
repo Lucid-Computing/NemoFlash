@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:35:04 +0000
+Subject: [PATCH 15/23] [rfc0006 4/4] hybrid: ULTRA_WIDE, Nemotron 3 Ultra's
+ shape beside WIDE
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: NemoFlash's specification (SPEC §6.3) names one bounded shape for
+Ultra beside WIDE: layers 64, width 8192, scan_heads 256, groups 8,
+pool 512, chosen 22, latent 2048, picked 5120, shared 10240. It is WIDE
+with these keys moved, as WIDE is exact.WIDE with its own. Nothing
+lists shapes: WIDE is read by name (rules.py, frame.py, once.py,
+run/setup.py, tests), and a frame takes its sizes from the text, so
+this adds a name and changes no plan. The gated half stays WIDE's:
+with it in all 64 layers the frame would have about 2.40e12 weights
+against takes.py's 51 x LAYER = 1.33e12 (functions/exact/takes.py:45;
+NemoFlash's arithmetic, not run), while Ultra's text names no gated
+MLP, and without it 64 layers have about 7.35e11. Shrinking it is
+NemoFlash RFC 0010's. The shape needs series 4 (RFC 0005) too:
+until then scan.py:43 and takes.py refuse 256 Mamba heads and 32 a
+group. No frame of these sizes has been planned or run.
+No model upstream takes changes its logits, score or verdict, so
+functions/versions.py stays.
+Touches: functions/hybrid/rules.py
+Tests: none of its own; RFC 0007's planner dry run and RFC 0006's toy
+at Ultra's widths use it (not run)
+NemoFlash-RFC: 0006
+---
+ NEMOFLASH.md              |  5 ++++-
+ functions/hybrid/rules.py | 13 +++++++++++++
+ 2 files changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 4f7ea13e..75ec630f 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -16,10 +16,13 @@ Rules (NemoFlash RFC 0002 §3):
+ | 2 | 0004 | `[rfc0004 1/5]` to `[rfc0004 5/5]` | `functions/ints/known.py`, `functions/exact/frame.py`, `statement/weights.py`, `run/setup.py`, `run/long/setup.py`, `examples/nemotron-ultra.model` (new), `tests/ultra_config.py` (new), `tests/spec.py`, `tests/members.py`, `tests/quick.sh`, `tests/README.md`, `NOTICE`, `THIRD_PARTY.md` | `tests/ultra_config.py` (the list form; `--pinned`; tests 5 to 7 on safetensors headers) | written, not run |
+ | 3 | 0007 | `[rfc0007 1/1]` | `functions/hybrid/takes.py`, `spec/TAKEN.md`, `tests/takes.py` | a pair in `tests/takes.py` (64 taken, 65 refused) | written, not run |
+ | 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/scan_steps.cu`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` and `GROUPS` in `tests/scan_calls.py` (`OWN=32 GROUPS=8,8` is Ultra's 256 heads) | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
++| 5 | 0006 | `[rfc0006 1/4]` to `[rfc0006 4/4]` | `functions/hybrid/experts.py`, `functions/hybrid/rules.py`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MixExperts.lean`, `lean/README.md`, `spec/TAKEN.md`, `tests/takes.py` | rows in `tests/takes.py` (shared 16384, 2^19 rows a card); two `decide +kernel` examples in `lean/KL/MixExperts.lean` | written, not run: no Lean build or `check.sh`; 2^19 rows (Plan A) provisional until RFC 0007's planner dry run |
+ 
+ ## Open items
+ 
+ - `licenses/OpenMDW-1.1.LICENSE` and its row in `licenses/SOURCES.tsv`: the licence text, taken from its publisher, before any release (RFC 0002 §7).
+ - RFC 0004 test 8, the pin checked on a real download (`run/setup.py --pinned`), is manual and not done.
+ - `functions/versions.py` is unchanged: by its own rule a number rises when the same weights and request get other logits, score or verdict, and no series here changes those for a model upstream already takes.
+-- Series 3 lifts the Python cap alone. Lean's text walk already admits 96 layers (`lean/KL/DslWalkFloats.lean:101`). No frame past 48 layers has run (`spec/TAKEN.md:46`); RFC 0007's planner dry run and the 60-layer toy `mu-60` are its evidence, and the `ULTRA_WIDE` shape of RFC 0007 §1 waits for series 4 and 5, since `functions/hybrid/scan.py:42` refuses its 256 heads until then.
++- Series 3 lifts the Python cap alone. Lean's text walk already admits 96 layers (`lean/KL/DslWalkFloats.lean:101`). No frame past 48 layers has run (`spec/TAKEN.md:46`); RFC 0007's planner dry run and the 60-layer toy `mu-60` are its evidence, and `ULTRA_WIDE` (RFC 0007 §1) comes with series 5, once series 4 lifts the 256-head refusal at `functions/hybrid/scan.py:43`.
++- `tests/lean_sums.sh` fails from series 4 on, by design: `run/lean.sums` (a listed-key file the queue may not change) names upstream's Lean sum, and series 4 and 5 change `lean/`. Our own keep lists the new sum (RFC 0011).
++- `ULTRA_WIDE` keeps `WIDE`'s gated half (neurons 8192, experts 128) in all 64 layers: about 2.40e12 weights against `51*LAYER` = 1.33e12 (`functions/exact/takes.py:45`). Ultra's text names no gated MLP; shrinking the shape is RFC 0010's.
+diff --git a/functions/hybrid/rules.py b/functions/hybrid/rules.py
+index 9ada6954..dfb0e41e 100644
+--- a/functions/hybrid/rules.py
++++ b/functions/hybrid/rules.py
+@@ -37,6 +37,19 @@ WIDE = exact.WIDE | {
+     "groups": 8,
+     "ends": exact.WIDE["ends"],
+ }
++# Nemotron 3 Ultra's sizes (NEMOFLASH.md, series 5). The gated half stays WIDE's: with it in all 64 layers the frame has
++# more weights than takes.py's 51 layers of LAYER, so Ultra's text, which names none, plans without it.
++ULTRA_WIDE = WIDE | {
++    "layers": 64,
++    "width": 8192,
++    "pool": 512,
++    "chosen": 22,
++    "latent": 2048,
++    "picked": 5120,
++    "shared": 10240,
++    "scan_heads": 256,
++    "groups": 8,
++}
+ TOY = exact.TOY | experts.TOY | scan.TOY | {"layers": 3, "heads": 8}  # so that scores have a house
+ ENGINE = {"weight_running": 5 << 28, "byte_price": 80_000}  # An expert of the first kind fills a row on its card.
+ READERS = exact.READERS | experts.READERS | scan.READERS

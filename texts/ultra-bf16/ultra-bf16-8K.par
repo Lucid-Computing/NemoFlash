@@ -1,0 +1,12 @@
+# Written for NemoFlash (NEMOFLASH.md, RFC 0010). 112, 56, 24 and 8 slots are 14, 7, 3 and 1 a card on eight H200s, by NemoFlash's memory plan (RFC 0009), which no plan or run has met yet.
+# circuit and matrices are left to the planner, and byte_price to its usual value; the found values are written in once planned.
+protocol UltraBf168K {
+  commitment = Commitment(field = prime128_binary128, code = reed_solomon, hash = blake2b, security = 128, proofs = 17000)
+  work = 23
+  batching = whole
+  keys = [Key(name = "to1K", length = 1024, slots = 112),
+          Key(name = "to2K", length = 2048, slots = 56),
+          Key(name = "to4K", length = 4096, slots = 24),
+          Key(name = "to8K", length = 8192, slots = 8)]
+  shown = [batch_count, places, lengths, renewals]
+}

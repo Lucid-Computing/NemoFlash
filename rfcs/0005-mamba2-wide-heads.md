@@ -19,7 +19,7 @@ Ultra's Mamba-2 blocks have 256 heads of 64 channels (d_inner 16384) in 8 groups
 
 Reading upstream at the pin places the work as follows:
 
-- **B2 is one bound**, d_inner = heads × 64 < 2^14, checked in Python (`takes.py:15`, `scan.py:42`) and in Lean (`Scan.ok`, `wide`). Lean's theorems need only d_inner ≤ 2^14 and members < 256. The proposed predicate is `heads ≤ 256 ∧ members < 256`. That is one definition plus the re-proof of two lemmas, and the rest of `MixScan*` should rebuild unchanged.
+- **B2 is one bound**, d_inner = heads × 64 < 2^14, checked in Python (`takes.py:15`, `scan.py:43`) and in Lean (`Scan.ok`, `wide`). Lean's theorems need only d_inner ≤ 2^14 and members < 256. The proposed predicate is `heads ≤ 256 ∧ members < 256`. That is one definition plus the re-proof of two lemmas, and the rest of `MixScan*` should rebuild unchanged.
 - **B3 (16 a group) is not a proof bound.** It is the tiling of one CUDA kernel (`addStates` in `scan_folds.cu`) and two acceptance checks. One check is Python. The other is a Lean predicate in `cards`, of which upstream says "No theorem reads it".
 
 A 2-week spike settles both before M2's estimate is committed.
@@ -34,7 +34,7 @@ From [research/03 §3.2–3.3](../docs/research/03-limits-and-gaps.md#32-b2-256-
 | `theorem wide : 0 < K.frame.width ∧ K.frame.width < 2 ^ 14 ∧ K.groups * K.frame.width < 2 ^ 14` | `lean/KL/MixScanTop.lean:15` | lean, derived from `ok` |
 | `have mb : 0 < K.members ∧ K.members < 256` | `MixScanTop.lean:45` | lean, derived from `ok` |
 | `S.heads ≤ 16 * S.groups ∧ S.groups ≤ 32` | `lean/KL/DslWalkFloats.lean:109`, in `cards` | lean, **no theorem reads it** (`lean/KL/Walk.lean:34`) |
-| `c["scan_heads"] * CHANNELS < 2**14` | `functions/hybrid/scan.py:42` | python assert |
+| `c["scan_heads"] * CHANNELS < 2**14` | `functions/hybrid/scan.py:43` | python assert |
 | `("Mamba2.heads", 8, 8, 248)`; `heads <= 16 * groups` | `functions/hybrid/takes.py:15,31` | python refusal |
 | `OWN = 4, TEAMS = 4`; `REQUIRE(s.own <= OWN * TEAMS …)` | `functions/hybrid/scan_folds.cu:12,137` | kernel |
 
@@ -105,7 +105,7 @@ In `cards`, `DslWalkFloats.lean:109`:
 |---|---|---|
 | `functions/hybrid/takes.py:15` | `("Mamba2.heads", 8, 8, 248)` | `(…, 8, 8, 256)` |
 | `takes.py:31` | `heads <= 16 * groups`, "2 to 16 heads a group" | `heads <= 32 * groups`, "2 to 32 heads a group" |
-| `functions/hybrid/scan.py:42` | `c["scan_heads"] * CHANNELS < 2**14` | `<= 2**14` (after R2 is cleared) |
+| `functions/hybrid/scan.py:43` | `c["scan_heads"] * CHANNELS < 2**14` | `<= 2**14` (after R2 is cleared) |
 | `functions/hybrid/rules.py` | `WIDE` `scan_heads 128, groups 8` | new `ULTRA_WIDE` with `scan_heads 256, groups 8` ([SPEC §6.3](../docs/SPEC.md#63-widening-the-bf16-hybrid-shape-rfcs-0005-0006-0007)) |
 | int route (`look.py:50`, `super/rules.py:67`, `DslWalkClass.lean:54`, `Walk.lean:36`) | 16 a group | **unchanged** in phase 1 |
 
@@ -210,7 +210,7 @@ All [est], from upstream's own sizing in `scan.cu`.
 |---|---|---|
 | 1–2 | Lean: edit `ok`, `wide`, `mb` and the `size` cast; `lake build KL.MixScanTop KL.MemberBf16Bounds KL.MemberBf16Facts KL.DslWalkFloatsOk` | builds, or a list of broken proofs with causes |
 | 3 | Lean: the `seat`/`"scan/upper"` audit at top 511; the `cards` line 109 edit | written finding |
-| 4 | Python: find why `scan.py:42` is strict (R2): grep channel-index packing, `WHOLE_BITS`, frame word layouts at 2^14 | written finding |
+| 4 | Python: find why `scan.py:43` is strict (R2): grep channel-index packing, `WHOLE_BITS`, frame word layouts at 2^14 | written finding |
 | 5–8 | Kernel option (c); `scan_calls.py` at `own ∈ {16, 18, 32}` against the reference | exact match |
 | 9–11 | `ULTRA_WIDE` Mamba-only toy (2 layers) through `make toy` | proof verifies |
 | 12–14 | Full `check.sh`; write-up; go/no-go and an estimate for M2's Mamba share | report filed |
@@ -224,9 +224,29 @@ All [est], from upstream's own sizing in `scan.cu`.
 ## Risks and open questions
 
 1. **R1. A hidden use of `heads < 256`.** Some proof uses strictness through `omega` on `ok` in a way the audit missed. *Action:* spike days 1–2. A failing build pinpoints it.
-2. **R2. Why `scan.py:42` is strict.** If a 14-bit channel index needs a sentinel, d_inner = 2^14 needs 15 bits there. *Action:* spike day 4. A new limb in a word layout is a protocol change and would make this RFC much larger.
+2. **R2. Why `scan.py:43` is strict.** If a 14-bit channel index needs a sentinel, d_inner = 2^14 needs 15 bits there. *Action:* spike day 4. A new limb in a word layout is a protocol change and would make this RFC much larger.
 3. **R3. `joined` is not additive mod p** for option (c). *Action:* read `scan_folds.cu`'s `joined`, then test. Option (a) remains.
 4. **R4. Upstream lifts these bounds itself** (Giacomo: "the DSL should be flexible enough"). *Action:* `upstream-sync` before each patch. Share the spike's findings upstream.
+
+## Implementation status
+
+Written, not run. Series 4 is `[rfc0005 1/3]` to `[rfc0005 3/3]` in `fork/patches/`; `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The spike's findings are in [docs/research/05-mamba-spike.md](../docs/research/05-mamba-spike.md).
+- 1/3: `Scan.ok` becomes `heads ≤ 256 ∧ members < 256`, and the ten proofs that read its strict conjunct are edited. No Lean build or `check.sh` has run, so no proof is known to close; the patch notes where each is at risk. No `sorry`, no new axiom, no weakened statement.
+- 2/3: `addStates` runs in passes of 16 members, summed mod q, up to 32 a group (option c), with the cards line at `S.heads ≤ 32 * S.groups`. Not compiled, not run on a GPU; past 16 a group is "not run".
+- 3/3: the Python bounds, and both-sides rows in `tests/takes.py`. It also lets `scan_steps.cu` take 256 heads. That kernel refused them (`REQUIRE heads < 256`) and would have launched 288 threads against `__launch_bounds__(256)` [up: `functions/hybrid/scan_steps.cu:30,106,116`]. At 256 heads the seats are exactly 2 × heads, so one block of 256 threads suffices. `tests/scan_calls.py` takes `GROUPS`, so that `OWN=32 GROUPS=8,8` writes Ultra's shape.
+- An independent soundness review (read-only, 2026-12-20) found the `scan_steps` refusal above and nothing else that blocks. Its findings:
+  - soundness, binding and hiding are unchanged;
+  - the Lean edits plausibly close, with the projections matching the new conjunct order;
+  - the two-pass `addStates` is exact and race-free;
+  - Python is equal to or stricter than Lean everywhere;
+  - no file clients trust is touched.
+  - It also notes that `MixScanTop.wide`'s third conjunct weakens from `<` to `≤`. That lemma is internal, and §1 states the change; every reader needs only `≤`.
+- Found while implementing:
+  - The strict bound is at `functions/hybrid/scan.py:43`, not :42 (fixed above).
+  - `statement/members.py:112-113` also refuses more than 16 members a group, for every scheme. 3/3 lifts it for bf16 only.
+  - Seven more Lean readers of the strict conjunct than §2 lists: `MixScanFill:98`, `MixLine:71`, `SaysHoused:41`, `MemberBf16Forms:69`, `MemberBf16Lay:172`, `MemberBf16Seen:91`, `MemberBf16Bounds:104`.
+  - The launch site is `scan_folds.cu:143`, not `scan.cu`.
+  - §4's audit searched for `own`, not `heads`, and so missed `scan_steps.cu` (above).
 
 ## References
 

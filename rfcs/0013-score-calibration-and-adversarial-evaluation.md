@@ -224,6 +224,22 @@ Each report also includes:
 - **Q3.** Honest thin-language rates may be low. We report them; we do not move bars (`docs/SPEC.md` §10 R7).
 - **Q4.** At T = 0.6 there are no per-reply words [up: `guide/scores.md:77`]. S5 asks only for group pass rates there; if a reviewer wants per-reply evidence at 0.6, it cannot come from the client's verdicts, and we say so in the report.
 
+## Implementation status
+
+Analysis code written; no Ultra score has been read.
+- `eval/rule.py` ports the client's rule (`client/src/road/rule.rs`) at the pin. It gives upstream's words on all 68 of upstream's own cases in `tests/rule.gz` [ours: `tests/test_eval.py`, run with `FLASHPROVE_ROOT` set].
+- `eval/analyze.py` implements §4 to §6: both estimators, the AUCs, Bonferroni, rule D8, the honest-acceptance check and the report row.
+- `eval/PREREG.md` is an unfilled template; `eval/analyze.py` refuses its TO FILL values unless `--draft`.
+- **Test plan item 1 fails for the redrawn interval.** At 1,000 simulations the percentile interval of §4 covers 0.835 to 0.935, against 0.95. It covers far less near 1 when one rare reply fails a group: 0.16 at a true rate of 0.98 [ours: `eval/analyze.py coverage`]. Disjoint groups with Clopper–Pearson cover 0.973 to 0.996.
+  - Honest acceptance and D8 decide near 1, so a redrawn interval would make them anti-conservative.
+  - A disjoint interval cannot reach 0.90 at m = 10 groups: at most 0.025^(1/10) = 0.69. It needs m ≥ 36 two-sided, or 29 one-sided [ours].
+  - §5's decision interval is therefore open, and `PREREG.md` leaves it TO FILL.
+- Found while implementing:
+  - D8 needs an A3 bound at 8K, which §4's table does not plan.
+  - §4's power figures are one-sided, while the reported intervals are two-sided (30.85% at m = 10).
+  - `run/README.md:36` describes a key's own question room (28 tokens in hidden, else 23), not a bound on user prompts [up]; it is not used as a filter.
+  - The rule's group bars (≤ 1,024 tokens on average, open replies ≤ 5% of tokens, ≤ 80% far tokens, the cut and doubted limits) are missing from §1 and are in the port [up: `client/src/road/rule.rs:175-211`].
+
 ## References
 
 - [docs/SPEC.md](../docs/SPEC.md) §3.3, §6.9, §10

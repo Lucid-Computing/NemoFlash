@@ -1,0 +1,224 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:35:28 +0000
+Subject: [PATCH 09/23] [rfc0005 1/3] lean: Scan.ok to heads <= 256 and members
+ < 256
+
+Why: Nemotron 3 Ultra's Mamba-2 has 256 heads in 8 groups, and
+Scan.ok asked heads < 256 (lean/KL/MixScanRules.lean:22). The theorems
+that read it need d_inner = heads x 64 <= 2^14 and members < 256 only:
+total.size casts d_inner <= 2^14 (MixScanTop.lean:98, already
+non-strict), the group norm's width must stay under 2^14, and the
+decided lemmas of blank_fits range over members < 256. So ok now says
+heads <= 256 and members < 256, and wide's third conjunct is
+non-strict. The seat's top, (heads + 63) / 64 * 128 - 1, is 511 at
+every count from 193 heads, which ok already took, and the walk's seat
+proofs drop ok's bound (MixScanWalk.lean:28,73).
+Every proof that read heads < 256 now reads the members conjunct:
+MixScanTop wide, blank_fits' mb and total.size; MixScanFill's wd;
+MixLine.spares' few; MemberBf16Bounds.scan_in; SaysHoused.housed;
+MemberBf16Forms.blankM_ok; MemberBf16Lay.mixed; MemberBf16Seen
+Fits.mamba. Three examples decide ok at 256 in 8 groups (true), 256 in
+one (false) and 264 in 8 (false). The walk's message follows ok
+(DslWalkFloats.lean:96); cards (:109) stays at 16 a group until the
+kernel takes more (next commit). No sorry, no new axiom, no statement
+weakened: wide's third conjunct is the one statement that changes, and
+it is what total.size used.
+No model upstream takes changes its logits, score or verdict, so
+functions/versions.py stays.
+Written, not built: lake and Lean were not run on this commit.
+Touches: lean/KL/MixScanRules.lean, MixScanTop.lean, MixScanFill.lean,
+MixLine.lean, MemberBf16Bounds.lean, MemberBf16Forms.lean,
+MemberBf16Lay.lean, MemberBf16Seen.lean, SaysHoused.lean,
+DslWalkFloats.lean
+Tests: the examples in MixScanRules.lean; lake build KL.MixScanTop
+KL.MemberBf16Bounds KL.MemberBf16Facts KL.DslWalkFloatsOk; then
+bash lean/tools/check.sh (134 min, lean/RUNS.md:222)
+NemoFlash-RFC: 0005
+---
+ lean/KL/DslWalkFloats.lean    | 2 +-
+ lean/KL/MemberBf16Bounds.lean | 4 ++--
+ lean/KL/MemberBf16Forms.lean  | 2 +-
+ lean/KL/MemberBf16Lay.lean    | 4 ++--
+ lean/KL/MemberBf16Seen.lean   | 2 +-
+ lean/KL/MixLine.lean          | 2 +-
+ lean/KL/MixScanFill.lean      | 2 +-
+ lean/KL/MixScanRules.lean     | 5 ++++-
+ lean/KL/MixScanTop.lean       | 8 ++++----
+ lean/KL/SaysHoused.lean       | 4 ++--
+ lean/README.md                | 2 +-
+ 11 files changed, 20 insertions(+), 17 deletions(-)
+
+diff --git a/lean/KL/DslWalkFloats.lean b/lean/KL/DslWalkFloats.lean
+index 03567d9b..332f24f6 100644
+--- a/lean/KL/DslWalkFloats.lean
++++ b/lean/KL/DslWalkFloats.lean
+@@ -93,7 +93,7 @@ def limits : List (Bool × String × String) := let Z := F.Z; let mix (f : Bf16.
+    ((Z.far ≠ [] → Z.bound) ∧ Z.least ≤ Z.width ∧ (F.mix.isSome → Z.alone = []), "layers", "no such frame"),
+    (F.keys ≠ [] ∧ F.keys.all fun k => 0 < k ∧ k ≤ Z.sources, "kv_heads", "a number that divides the greatest heads that it allows"),
+    (mix fun _ => Z.strict = (true, true, true) ∧ Z.fixes ≠ [], "Mamba2 or latent", "no private dim, kv_map or tables, and no normalize = chosen at top_k = 1"),
+-   (mix (·.scan.ok), "Mamba2", "heads under 256, a multiple of groups"),
++   (mix (·.scan.ok), "Mamba2", "heads up to 256, under 256 a group, a multiple of groups"),
+    (mix fun S => S.experts.ok, "MoE with latent", "top_k to 32, experts to 1024, latent to 2048, hidden to 8192, shared's a multiple of 32"),
+    (Z.bound → Z.groups, "kv_map", "grouped beside chunked masks")]
+ /-- What planner and cards take. -/
+diff --git a/lean/KL/MemberBf16Bounds.lean b/lean/KL/MemberBf16Bounds.lean
+index 25547e6d..a71041a7 100644
+--- a/lean/KL/MemberBf16Bounds.lean
++++ b/lean/KL/MemberBf16Bounds.lean
+@@ -101,8 +101,8 @@ theorem scan_in : (Mamba2.read (Blend.scan K.heads K.groups) n (numbers w i)).In
+   obtain ⟨-, W, -, rfl, R⟩ := G
+   obtain ⟨P, low⟩ := KL.Bf16.scan_numbers ok.2.1 (set "scan_numbers" _ (by simp [Scan.shapes, each])) ((R.of_all (.tail _ (.head _))).of_all (List.mem_flatMap.2 ⟨i, mem, .tail _ (.head _)⟩))
+   replace P := pieced P wide.1
+-  obtain ⟨a₁, a₂, a₃, a₄⟩ := of_decide_eq_true ok.2.1
+-  simp only [Scan.members, Sizes.scan] at a₁ a₂ a₃ a₄
++  obtain ⟨a₁, a₂, a₃, a₄, a₅⟩ := of_decide_eq_true ok.2.1
++  simp only [Scan.members, Sizes.scan] at a₁ a₂ a₃ a₄ a₅
+   simp only [Mamba2.InBounds, Mamba2.read, Blend.scan, Conv.InBounds, Conv.read, RMSNorm.InBounds, InBf16₃, InBf16₂, InBf16₁, cubeAt, matOf, vecOf, List.cons_append, List.nil_append, String.reduceAppend]
+   have side (s) (o : s < 2) := And.intro (fun g (_ : g < K.groups) a (_ : a < 128) d (_ : d < n) => f "scan_bc" (K.scan.sides ++ each [X.Z.d]) (l := [s, g, a, d]) (by spans))
+     (And.intro (fun g (_ : g < K.groups) a (_ : a < 128) d (_ : d < 4) => f "scan_bc_taps" (K.scan.sides ++ each [Scan.tap]) (l := [s, g, a, d]) (by spans)) fun g (_ : g < K.groups) a (_ : a < 128) => f "scan_bc_bias" K.scan.sides (l := [s, g, a]) (by spans))
+diff --git a/lean/KL/MemberBf16Forms.lean b/lean/KL/MemberBf16Forms.lean
+index 8f32f0e6..001e3d32 100644
+--- a/lean/KL/MemberBf16Forms.lean
++++ b/lean/KL/MemberBf16Forms.lean
+@@ -66,7 +66,7 @@ def blankM (S : Sizes) : Mamba2 := ⟨S.heads, S.groups, ⟨2 ^ 44 * (S.heads /
+ def blankG (b : Bool) : MoE := ⟨1, 0, b, 0, 0, 0, 0, ⟨0, 0, 0, 0⟩⟩
+ def blankL (S : Sizes) (k : ℕ) : LatentMoE := ⟨k, k, S.latent, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+ theorem blankM_ok {S : Sizes} (ok : S.scan.ok) : (blankM S).InBounds n := by
+-  obtain ⟨-, p, e, q⟩ := of_decide_eq_true ok; change 0 < S.heads / S.groups at p; change S.heads < 256 at q; have := Nat.div_le_self S.heads S.groups
++  obtain ⟨-, p, e, -, q⟩ := of_decide_eq_true ok; change 0 < S.heads / S.groups at p; change S.heads / S.groups < 256 at q; have := Nat.div_le_self S.heads S.groups
+   have z : |(0 : ℚ)| ≤ 128 ∧ IsMultiple 20 0 := ⟨by simp, 0, by simp⟩
+   refine ⟨⟨_, e.symm⟩, ⟨⟨zero₁, ⟨⟨fun j => if j = 0 then (blankM S).norm.eps / 2 ^ 64 else 0, fun j _ => ?_, by simp⟩, mem_Icc.2 (by simp only [blankM]; omega)⟩, nofun⟩, rfl, le_rfl⟩,
+     ⟨⟨zero₃, zero₃, zero₂⟩, ⟨zero₃, zero₃, zero₂⟩, zero₃, zero₃, zero₂⟩, ⟨zero₃, zero₃, zero₃⟩, ⟨zero₂, zero₂⟩, fun _ _ _ _ => ⟨z.1, 0, fun _ _ => ⟨finite_zero, z⟩, by simp [blankM]⟩⟩
+diff --git a/lean/KL/MemberBf16Lay.lean b/lean/KL/MemberBf16Lay.lean
+index cdbdec0f..b7f34acc 100644
+--- a/lean/KL/MemberBf16Lay.lean
++++ b/lean/KL/MemberBf16Lay.lean
+@@ -169,9 +169,9 @@ theorem mixed (ok : S.scan.ok) (picks : ∀ i < Z.layers, Z.pinAt i 2 ≤ (s i).
+   · have := (F.seats i).vacant; simp only [tenant i, fun x => (one x).1]
+     refine this.imp (fun h => ?_) fun h => ?_ <;> split_ifs at h ⊢ <;> simp only [List.forall_mem_cons] at h ⊢ <;> and_intros <;>
+       first | exact List.forall_mem_nil _ | (funext l; first | apply all₁ (P := (· = 0)) rfl | apply all₂ (P := (· = 0)) rfl | apply all₃ (P := (· = 0)) rfl | apply all₄ (P := (· = 0)) rfl) <;> simp [h, cut₁, cut₂, cut₃, bit]
+-  · obtain ⟨⟨-, ⟨n, d, e⟩, -, -, -, r⟩, u, v⟩ := (F.seats i).scan; obtain ⟨-, p, -, q⟩ := of_decide_eq_true ok
++  · obtain ⟨⟨-, ⟨n, d, e⟩, -, -, -, r⟩, u, v⟩ := (F.seats i).scan; obtain ⟨-, p, -, -, q⟩ := of_decide_eq_true ok
+     have m : S.scan.frame.width = (s i).M.size := by rw [Mamba2.size, u, v]; rfl
+-    have few : (s i).M.size < 2 ^ 16 ∧ 1 ≤ (s i).M.size := by have := Nat.div_le_self S.heads S.groups; rw [Mamba2.size, u, v]; change 0 < S.heads / S.groups at p; change S.heads < 256 at q; omega
++    have few : (s i).M.size < 2 ^ 16 ∧ 1 ≤ (s i).M.size := by have := Nat.div_le_self S.heads S.groups; rw [Mamba2.size, u, v]; change 0 < S.heads / S.groups at p; change S.heads / S.groups < 256 at q; omega
+     have y := n.sums few.1; have z : |(0 : ℚ)| ≤ 128 ∧ IsMultiple 20 0 := ⟨by simp, 0, by simp⟩
+     rw [m]; refine ⟨⟨n.normed few.1 ⟨few.2, le_rfl⟩, y.1.trans (by rw [RMSNorm.divisor, d]), y.2.symm ▸ ?_⟩, all₃ (P := fun y => |y| ≤ 128 ∧ IsMultiple 20 y) z fun _ _ _ => (piece_ok (P := fun y => |y| ≤ 128 ∧ IsMultiple 20 y)).2 z, fun g h => ?_⟩
+     · change 2 ^ 44 * (s i).M.size ≤ _ at e; qify at e; linarith
+diff --git a/lean/KL/MemberBf16Seen.lean b/lean/KL/MemberBf16Seen.lean
+index 0c6782df..7fe42256 100644
+--- a/lean/KL/MemberBf16Seen.lean
++++ b/lean/KL/MemberBf16Seen.lean
+@@ -88,7 +88,7 @@ theorem Fits.lone (z : Z.hidden i ≠ 0) (h : Has u (lay Z E K s i) (loneShapes
+   have := (MLP.pads (L := .read W (Z.hidden i) u) le.1 room.2 fun k (b : k < Z.hidden i) d c => ⟨has h "gate", has h "up", has h "down"⟩).apply le.1 c
+   exact ⟨fun d m => Eq.trans (by simp [MoE.apply, room.1, MLP.apply, linear, dotQ]) (this.1 d m), this.2⟩
+ theorem Fits.mamba (h : Has u (lay Z E K s i) (S.scan.shapes Z)) (ok : S.scan.ok) : (s i).M.Pads E.d_model W (.read (Blend.scan S.heads S.groups) W u) := by
+-  obtain ⟨⟨-, ⟨nm, d, -⟩, -, -, -, r⟩, p, q⟩ := (F.seats i).scan; have few : S.heads < 256 := (of_decide_eq_true ok).2.2.2
++  obtain ⟨⟨-, ⟨nm, d, -⟩, -, -, -, r⟩, p, q⟩ := (F.seats i).scan; have few : S.heads / S.groups < 256 := (of_decide_eq_true ok).2.2.2.2
+   have z : (s i).M.size = S.heads / S.groups * 64 := by rw [Mamba2.size, p, q]
+   have y := (nm.sums (n := (s i).M.size) (by have := Nat.div_le_self S.heads S.groups; omega)).2
+   simp only [KL.Bf16.Mix.Scan.shapes, KL.Bf16.Mix.Scan.matrices, List.cons_append, List.nil_append] at h
+diff --git a/lean/KL/MixLine.lean b/lean/KL/MixLine.lean
+index 33c7fa06..5137787d 100644
+--- a/lean/KL/MixLine.lean
++++ b/lean/KL/MixLine.lean
+@@ -68,7 +68,7 @@ include h
+ theorem sound : (S.plan Z).Forced B := have h := (of_decide_eq_true h).1; ⟨h.1, List.forall_mem_singleton.2 (Scan.forced h.2.1), List.forall_mem_singleton.2 (Experts.forced h.2.2)⟩
+ theorem lone (i) : Z.hidden i = 0 := by simp [Frame.hidden, (of_decide_eq_true h).2.1.1]
+ theorem spares : (S.tight Z).Spare := by
+-  have k := (of_decide_eq_true h).1; have few : S.scan.members < 256 := (Nat.div_le_self ..).trans_lt (of_decide_eq_true k.2.1).2.2.2
++  have k := (of_decide_eq_true h).1; have few : S.scan.members < 256 := (of_decide_eq_true k.2.1).2.2.2.2
+   refine ⟨fun i key n => funext fun l => by simp at n; simp [tight, spare, n], fun i key l => by simp only [tight, spare]; rw [prime_val]; split_ifs <;> (rw [abs_of_nonneg (by positivity)]; omega),
+     fun i W s y => ⟨s, List.forall_mem_cons.2 ⟨?_, List.forall_mem_map.2 fun x m => ?_⟩⟩, fun i W p s y => ⟨s, List.forall_mem_cons.2 ⟨?_, List.forall_mem_map.2 fun x m => ?_⟩⟩,
+     ⟨⟨by simp [tight, Scan.part, scanKeys], rfl⟩, by simp [tight, Scan.part], by simp [tight, Experts.part]⟩, fun w x t d => ⟨fun z => by simp [tight, Scan.part, Scan.output, line, z], fun z z' => by simp [tight, Experts.part, Experts.added, line, z, z']⟩⟩
+diff --git a/lean/KL/MixScanFill.lean b/lean/KL/MixScanFill.lean
+index d3df3386..77b7b1f0 100644
+--- a/lean/KL/MixScanFill.lean
++++ b/lean/KL/MixScanFill.lean
+@@ -95,7 +95,7 @@ theorem fill [Reach] : FillAt i tags fun L => ∀ W x, x.point = 133 → Everywh
+   let o := B.start S; let Y a s t r := X a s (o a s t + r); let τ a s t := t - o a s t; let f a s t c g := floor Z w (Y a s t) c g (τ a s t); let v a s t c g k := full Z w (Y a s t) c g k (τ a s t) / unit (f a s t c g)
+   let top a s t c g k : ℤ := if Within (v a s t c g k) 13 then 0 else 1
+   have sh a s t : ∀ r d, Short (Y a s t r d) := fun _ => hX _ _ _
+-  have wd : K.frame.width < 2 ^ 14 := by obtain ⟨g, -, h, l⟩ := of_decide_eq_true ok; have := Nat.le_mul_of_pos_left K.members g; simp only [frame]; omega
++  have wd : K.frame.width < 2 ^ 14 := by obtain ⟨-, -, -, -, l⟩ := of_decide_eq_true ok; simp only [frame]; omega
+   let win a s t g h j := let d := decays Z w (Y a s t) g h; if o a s t ≤ j ∧ j ≤ o a s t + τ a s t then window ((walk d (τ a s t)).2 - (walk d (j - o a s t)).2) else 0
+   let fb (l : List ℕ) := pack <| match l with | [a, s, t, c, g] => [(252, hotWord (f a s t c g)), (8, ∑ k ∈ range 128, top a s t c g k - if f a s t c g = 0 then 0 else 1)] | _ => []
+   refine ((words_fill (B := B) S ok hZ hw fit hX).and (((FillAt.table _ (b := fb) (AllBits.small fun _ _ _ _ => pack_bit ..)).and (FillAt.table _ (b := fun l k => fb l (252 + k)) (AllBits.small fun _ _ _ _ => pack_bit ..))).and
+diff --git a/lean/KL/MixScanRules.lean b/lean/KL/MixScanRules.lean
+index 906ac4fc..3d292444 100644
+--- a/lean/KL/MixScanRules.lean
++++ b/lean/KL/MixScanRules.lean
+@@ -19,7 +19,10 @@ variable (K : Scan) (Z : Frame) (B : Batch) (i : ℕ)
+ @[simps] def mark : Var := ⟨max B.spans 32 - 1, 117⟩
+ @[simps] def back : Var := ⟨1, 118⟩
+ @[simps] def seat : Var := ⟨(K.heads + 63) / 64 * 128 - 1, 119⟩
+-def ok : Bool := 0 < K.groups ∧ 0 < K.members ∧ K.groups * K.members = K.heads ∧ K.heads < 256
++def ok : Bool := 0 < K.groups ∧ 0 < K.members ∧ K.groups * K.members = K.heads ∧ K.heads ≤ 256 ∧ K.members < 256
++example : (⟨256, 8⟩ : Scan).ok = true := by decide
++example : (⟨256, 1⟩ : Scan).ok = false := by decide
++example : (⟨264, 8⟩ : Scan).ok = false := by decide
+ def is (v : Var) (k : ℕ) : Ex := .tie (var v) (num k)
+ def known (key : String) (ixs : List (List Var)) : Ex := .leaf ⟨.data, 0, key⟩ (ixs.map .on)
+ def truth (p : ℕ → ℕ → Bool) (l : List ℕ) : ℤ := if p (l.getD 0 0) (l.getD 1 0) then 1 else 0
+diff --git a/lean/KL/MixScanTop.lean b/lean/KL/MixScanTop.lean
+index fb11e706..c4833772 100644
+--- a/lean/KL/MixScanTop.lean
++++ b/lean/KL/MixScanTop.lean
+@@ -12,8 +12,8 @@ variable {K : Scan} {Z : Frame} {B : Batch} {i : ℕ} (ok : K.ok)
+ theorem fill_number (key vs n) (v : Var) (m : v ∈ vs) (x : ℕ → ℤ) (h : ∀ k, 0 ≤ x k ∧ x k < 128 ^ n) : Fills (KeyedAt i [key]) fun W => ∀ a : Ex, (∀ e, Ok e → prime ∣ a.val W e - x (e v)) → (room ⟨.cell, i, key⟩ vs n a).Hold W :=
+   (fill_limbs key vs n (fun e => x (e v)) (fun _ _ k => congrArg x (k v m)) fun _ _ => h _).imp fun _ p _ q e he => ⟨List.forall_mem_singleton.2 (by rw [Ex.val_sub, p.2 e he]; exact q e he), nofun, List.forall_mem_singleton.2 (p.1 _)⟩
+ include ok
+-theorem wide : 0 < K.frame.width ∧ K.frame.width < 2 ^ 14 ∧ K.groups * K.frame.width < 2 ^ 14 := by
+-  obtain ⟨g, m, h, l⟩ := of_decide_eq_true ok; have := Nat.le_mul_of_pos_left K.members g; simp only [frame, ← mul_assoc]; omega
++theorem wide : 0 < K.frame.width ∧ K.frame.width < 2 ^ 14 ∧ K.groups * K.frame.width ≤ 2 ^ 14 := by
++  obtain ⟨-, m, h, l, n⟩ := of_decide_eq_true ok; simp only [frame, ← mul_assoc]; omega
+ /-- **The rules force the update.** -/
+ theorem forced : (K.part Z).Forced Z B "norm1" "numbers1" where
+   tabs _ _ := List.forall_mem_cons.2 ⟨Site.coded_one (by listed) (by decide +kernel), List.forall_mem_singleton.2 (Site.coded_one (by listed) (by decide +kernel))⟩
+@@ -42,7 +42,7 @@ theorem forced : (K.part Z).Forced Z B "norm1" "numbers1" where
+ theorem blank_fits {W} (l : Ends.Lies ((K.part Z).blank i) W) : (∀ q ∈ (K.part Z).sets i, q.Holds W.weights) ∧ Fills (KeyedAt i (K.part Z).onceKeys) fun V => V.weights = W.weights → (K.once i).Hold V := by
+   have z (q) (m : q ∈ (K.shapes Z).dropLast) : W.weights i q.1 = 0 := l.zero (.tail _ (List.mem_map.2 ⟨q, m, rfl⟩)) (List.Nodup.of_map Var.name (by
+     clear l; revert q; simp [shapes, matrices, channels, sides, heads', each]))
+-  have mb : 0 < K.members ∧ K.members < 256 := by obtain ⟨g, m, h, l⟩ := of_decide_eq_true ok; have := Nat.le_mul_of_pos_left K.members g; omega
++  have mb : 0 < K.members ∧ K.members < 256 := by obtain ⟨-, m, -, -, l⟩ := of_decide_eq_true ok; exact ⟨m, l⟩
+   let word (m n p : ℕ) := if p = 0 then 128 * ((if n = 0 then 132 else 112) + m.log2) + m * 128 / 2 ^ m.log2 else 0
+   have y₁ : ∀ m < 256, 0 < m → ∀ n ≤ 1, ∀ p ≤ 3, word m n p < 2 ^ 16 ∧ Among.has ⟨0, "", [], 0, (m * 64 : ℕ), 64⟩ (word m n p) := by decide +kernel
+   have y₂ : ∀ m < 256, 0 < m → ∀ n ≤ 1, ∀ p ≤ 3, ∀ k < 4, limbOf (word m n p) k = (if p = 0 then m * ((if k = 2 ∧ n = 0 then 2 ^ 11 else 0) + if k = 1 ∧ n = 1 then 2 ^ 55 else 0) else 0 : ℕ) := by decide +kernel
+@@ -95,7 +95,7 @@ theorem total (hZ : Z.width < 2 ^ 14) : (K.part Z).Total Z B "norm1" "numbers1"
+     have := List.forall_mem_append.1 (h W x xp fun _ _ _ => ⟨C, ok, by rw [Nat.add_sub_cancel' start_le], fun _ _ => hx _ _ _⟩)
+     exact ⟨.all this.1, .all this.2⟩
+   size w X t d hw fit := by
+-    have : ((K.groups * K.frame.width : ℕ) : ℚ) ≤ 2 ^ 14 := by exact_mod_cast (wide ok).2.2.le
++    have : ((K.groups * K.frame.width : ℕ) : ℚ) ≤ 2 ^ 14 := by exact_mod_cast (wide ok).2.2
+     replace fit : K.Fit w := fit
+     show |K.output Z w X t d| ≤ _; rw [output]
+     refine (sum_le (A := K.frame.width * (2 ^ 128 * 2 ^ 128)) (fun g _ => normed_le (Z := K.frame) (gain := (w "scan_gain" <| g :: ·)) (u := w "scan_out") (l := [d, g]) (A := 2 ^ 128 * 2 ^ 128) ⟨zero_le_one.trans fit.1.1.1, fit.1.1.2, le_trans (by positivity) fit.1.2.1⟩ (by positivity) fun _ _ => mul_le (hw.short ..).2 (hw.short ..).2) le_rfl).trans ?_
+diff --git a/lean/KL/SaysHoused.lean b/lean/KL/SaysHoused.lean
+index bec42128..22f4a4fb 100644
+--- a/lean/KL/SaysHoused.lean
++++ b/lean/KL/SaysHoused.lean
+@@ -38,8 +38,8 @@ theorem housed (F : (S.core X.Z).Format X w) (ok : X.Z.ok X.B ∧ S.scan.ok ∧
+     have z := (R _ (.head _) e o).zero _ (by rw [Plan.narrowed, if_pos (by exact thin)]; exact List.mem_map_of_mem m)
+     erw [Ex.val_mul, Ex.val_sub, dead e o (far.trans_eq (by simpa using (List.cons.inj v).1.symm)), Ex.val_one, sub_zero, one_mul] at z
+     simpa [h.zero o a (by simpa using z.add c.dvd), v] using a
+-  obtain ⟨a₁, a₂, a₃, a₄⟩ := of_decide_eq_true ok.2.1; have b := ok.2.2; have bits : 2 * i + 1 < Sizes.bits X.Z := by unfold Sizes.bits; omega
+-  simp only [Scan.members, Sizes.scan, Experts.ok, Sizes.experts] at a₁ a₂ a₃ a₄ b
++  obtain ⟨a₁, a₂, a₃, a₄, a₅⟩ := of_decide_eq_true ok.2.1; have b := ok.2.2; have bits : 2 * i + 1 < Sizes.bits X.Z := by unfold Sizes.bits; omega
++  simp only [Scan.members, Sizes.scan, Experts.ok, Sizes.experts] at a₁ a₂ a₃ a₄ a₅ b
+   refine ⟨?_, fun d hd => ?_, fun d far hd => ⟨fun g hg c hc => past (set (.head _) (q := ("scan_out", .on [X.Z.d] :: S.scan.channels)) (by simp [Scan.part, Scan.shapes, Scan.matrices])) (.head _) far ?_,
+     fun l hl => past (set (.tail _ (.head _)) (q := ("latent_out", each [X.Z.d, S.experts.entry])) (by simp [Experts.part, Experts.shapes])) (.tail _ (.head _)) far ?_, fun l hl => past (set (.tail _ (.head _)) (q := ("shared_down", .on [X.Z.d] :: S.experts.fellows)) (by simp [Experts.part, Experts.shapes])) (.tail _ (.tail _ (.head _))) far ?_⟩, ?_, (fit.count ok.2.2).1, lone i, named⟩
+   on_goal 6 =>
+diff --git a/lean/README.md b/lean/README.md
+index 39f592cf..1c43031c 100644
+--- a/lean/README.md
++++ b/lean/README.md
+@@ -48,7 +48,7 @@ This takes Lean 4.33.1, checks every proof, prints the axioms of each top theore
+     export LEAN_NUM_THREADS=7
+     for m in SpecPlaced Bf16FitStore MemberIntsBounds; do lake build KL.$m; done; lake build
+ 
+-`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `4754fd4762273f12a679839bf318c727fc1c3028a2e684417bdb37c6fdbcb5d4`.
++`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `219bfbc934a18a6da0f4e52ae51fb73ebc39193a16e3f969080cea58487f6c2f`.
+ 
+ On 12 cores and 32 GB sources of half the size (format I) passed once in about three hours, with 2.5 GB left, and once didn't end; these haven't been tried there. Run nothing beside it. Files that run out of memory are replayed alone.
+ 

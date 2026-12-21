@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:34:07 +0000
+Subject: [PATCH 14/23] [rfc0006 3/4] hybrid: a card's expert rows to 2^19
+
+Why: With 8 cards one holds pool / 8 experts (functions/hybrid/
+experts.py:40), and picked_down lies on (card, member, hidden) rows
+(experts.py:58; experts_frame.py:117-119 writes each expert as hidden
+x latent).
+takes.py:32 bounds pool x max(hidden, latent) by 2^21 and Lean's cards
+pool / 8 x hidden by 2^18 (lean/KL/DslWalkFloats.lean:110): Ultra's
+512 x 5120 is 2^21.32. No theorem reads cards (lean/KL/Walk.lean:34).
+NemoFlash's spike (docs/research/06-b5-spike.md) looked for what the
+bound protects and found no structure of a fixed size: the kernels
+index a card's experts in i64 (functions/exact/product.cu:81,354), the
+experts' units are sized by pool x outputs (product.cu:458,463), and
+plan/advice.py:16 (SMALL) only picks a path. So both checks move up one
+power of two, to 2^22 and 2^19, and nothing else. latent is redundant
+in the Python form: pool <= 1024 and latent <= 2^11 keep pool / 8 x
+latent within 2^18. The dense bound (functions/exact/takes.py:47,
+DslWalkFloats.lean:104) stays. No frame past 2^18 rows a card has been
+planned or run; RFC 0007's planner dry run and RFC 0006's toy at
+Ultra's widths are the evidence still due. Upstream's edge pair in
+tests/takes.py moves with the bound (1024 x 4096 taken, 1024 x 4224
+refused), beside Ultra's. lean/README.md gets the new sum of the
+sources. Not built: no Lean ran on this commit.
+Touches: functions/hybrid/takes.py, lean/KL/DslWalkFloats.lean,
+lean/README.md, spec/TAKEN.md, tests/takes.py
+Tests: tests/takes.py (mixed: 1024 x 4096 taken, 1024 x 4224 refused;
+512 x 5120 taken, 1024 x 5120 refused, by "experts"; not run)
+NemoFlash-RFC: 0006
+---
+ functions/hybrid/takes.py  | 2 +-
+ lean/KL/DslWalkFloats.lean | 2 +-
+ lean/README.md             | 2 +-
+ spec/TAKEN.md              | 2 +-
+ tests/takes.py             | 3 ++-
+ 5 files changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/functions/hybrid/takes.py b/functions/hybrid/takes.py
+index 4b062558..2327be3d 100644
+--- a/functions/hybrid/takes.py
++++ b/functions/hybrid/takes.py
+@@ -29,7 +29,7 @@ def refusals(model):
+     yield from takes.within(c, SIZES)
+     heads, groups, n = c["scan_heads"], c["groups"], max(c["picked"], c["latent"])
+     yield heads % (2 * groups) == 0 and heads <= 32 * groups, offered("Mamba2.groups", groups, "2 to 32 heads a group, step 2", f"beside heads = {heads}")
+-    yield c["pool"] * n <= 2**21, offered("MoE.experts", c["pool"], f"up to {2**21 // n // 32 * 32}", f"beside hidden or latent = {n}")
++    yield c["pool"] * n <= 2**22, offered("MoE.experts", c["pool"], f"up to {2**22 // n // 32 * 32}", f"beside hidden or latent = {n}")  # 2^19 rows a card (NEMOFLASH.md, series 5)
+     yield c["layers"] <= 64, offered("layers: a depth", c["layers"], "up to 64", "beside Mamba2 or latent")  # Nemotron 3 Ultra's 60 (NEMOFLASH.md, series 3)
+     yield c["pool"] % 128 == 0 or c["pool"] <= 64, offered("MoE.experts", c["pool"], "32, 64 and multiples of 128", "with latent")
+     yield not model.get("packed"), offered("batching", "shared", "whole", "beside Mamba2 or latent")
+diff --git a/lean/KL/DslWalkFloats.lean b/lean/KL/DslWalkFloats.lean
+index 7bbaf467..8fed6d67 100644
+--- a/lean/KL/DslWalkFloats.lean
++++ b/lean/KL/DslWalkFloats.lean
+@@ -107,7 +107,7 @@ def cards : List (Bool × String × String) := let Z := F.Z; let mix (f : Bf16.M
+    (1024 ∣ Z.turns ∧ (Z.bound → Z.turns = 8192), "context", "a multiple of 1024, and chunks of 8192"),
+    (Z.bound → (F.long → 8 ∣ Z.heads ∧ Z.heads ≤ 48) ∧ 2 ≤ Z.sources ∧ Z.rows.all (·.position matches .rotary _ _ _ _ _ .none), "chunked", "with rounded_scores heads are a multiple of 8 up to 48; kv_heads two or more, and RoPE has no scaling"),
+    (mix fun S => 8 ∣ S.heads ∧ 2 * S.groups ∣ S.heads ∧ S.heads ≤ 32 * S.groups ∧ S.groups ≤ 32, "Mamba2", "heads are a multiple of 8 and of twice groups, at most 32 a group, in up to 32 groups"),
+-   (mix fun S => 32 ∣ S.pool ∧ [S.latent, S.picked, S.shared].all (128 ∣ ·) ∧ S.pool / 8 * S.picked ≤ 2 ^ 18, "MoE with latent", "experts are a multiple of 32, sizes of 128, and an eighth of experts times hidden is at most 2^18")]
++   (mix fun S => 32 ∣ S.pool ∧ [S.latent, S.picked, S.shared].all (128 ∣ ·) ∧ S.pool / 8 * S.picked ≤ 2 ^ 19, "MoE with latent", "experts are a multiple of 32, sizes of 128, and an eighth of experts times hidden is at most 2^19")]
+ end Floats
+ 
+ /-- Layer i of a stack. -/
+diff --git a/lean/README.md b/lean/README.md
+index 859150ab..83e3feb8 100644
+--- a/lean/README.md
++++ b/lean/README.md
+@@ -48,7 +48,7 @@ This takes Lean 4.33.1, checks every proof, prints the axioms of each top theore
+     export LEAN_NUM_THREADS=7
+     for m in SpecPlaced Bf16FitStore MemberIntsBounds; do lake build KL.$m; done; lake build
+ 
+-`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `12b71f08f80d5d0bfb890475d4e5b46b45f4e55565b7dcebba2cd6ff069a7790`.
++`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `eb30bd1d461a660b0766ec29cefafc2c5983577d50cb4f63dd06b974e7864eb9`.
+ 
+ On 12 cores and 32 GB sources of half the size (format I) passed once in about three hours, with 2.5 GB left, and once didn't end; these haven't been tried there. Run nothing beside it. Files that run out of memory are replayed alone.
+ 
+diff --git a/spec/TAKEN.md b/spec/TAKEN.md
+index 82245a72..49779531 100644
+--- a/spec/TAKEN.md
++++ b/spec/TAKEN.md
+@@ -39,7 +39,7 @@ A public size off a rule, a bound past it and a step that is no multiple of its
+ | | pos, temperature | also as choices, up to two values of RoPE and at most one of log_position with rounding = joint, or all private with scale, in all blocks; no temperature beside RoPE; without chunked, floor - offset under context and no period, rounded_scores or variants; there 1 + scale x ln(1 + (row + offset) div floor) grows by 2^-12 or more within the context and stays within 3.9, and two RoPE differ by 2^-12 / context in some angle; offset to 8,192; original_context to 2^14 (high_freq_factor - low_freq_factor); index refuses an entry or factor at a tie |
+ | | chunked | the form of semantics/bf16_long.md; context 8191 with exact_scores, 131072 with rounded_scores, or both as variants in this order; depth to 51; the largest kv_heads from 2, kv_map = grouped; one mask a layer; offset = 1; a key of 8,192 rows is written 8191; slots % 16 unless heads % 8 or rows % 512; log_position's scale x ln 17 under 0.999 |
+ | | rounded_scores | named keys in powers of two from 2^14, with 2^17 / length whole slots; d_model to 6,144, heads % 8 to 48, kv_heads to 16, expert's hidden to 9,216, MLP's to 18,432; a least member within section 4 |
+-| | Mamba2, latent | where either is named: depth to 64 (NemoFlash; frames past 48 are not run); all heads % 8 to 248, Mamba2's to 256 (NemoFlash); Mamba2's % (2 groups), up to 32 a group (NemoFlash; past 16 not run), groups to 32; all MLPs' hidden alike, % 256, and twice that of experts without latent (a layer may also pick between MLP and those with latent); with latent: experts 32, 64 or % 128 to 1,024, top_k to 32, one number or range a layer and no variable, latent and hidden % 128 to 2,048 and 8,192, shared's to 16,384 (NemoFlash), experts / 8 x max(hidden, latent) <= 2^18; gain, shared_gain and Mamba2's eps private in place; whole slots; exact_scores; no chunked, no normalize = unit, and no private dim, kv_map or tables |
++| | Mamba2, latent | where either is named: depth to 64 (NemoFlash; frames past 48 are not run); all heads % 8 to 248, Mamba2's to 256 (NemoFlash); Mamba2's % (2 groups), up to 32 a group (NemoFlash; past 16 not run), groups to 32; all MLPs' hidden alike, % 256, and twice that of experts without latent (a layer may also pick between MLP and those with latent); with latent: experts 32, 64 or % 128 to 1,024, top_k to 32, one number or range a layer and no variable, latent and hidden % 128 to 2,048 and 8,192, shared's to 16,384 (NemoFlash), experts / 8 x max(hidden, latent) <= 2^19 (NemoFlash; past 2^18 not run); gain, shared_gain and Mamba2's eps private in place; whole slots; exact_scores; no chunked, no normalize = unit, and no private dim, kv_map or tables |
+ 
+ A stage takes the next larger matrix of the closed list (MATRIX.md), up to 2^26 cells. A spec names at most 56 files, and a frame has up to 2^26 words (host.py counts them without require lines). A yes is no proof that keys follow: index still refuses what audit or Lean's check doesn't pass, and batch proofs over 64 MiB (at 2^18 over 105 MB). For unlisted keys hiding and completeness are shown only if they pass index --hiding, and not all do (tests/unseen/hybrid, with public numbers of Mamba2, doesn't). tests/unseen.sh tries a spec from its texts to a verdict.
+ 
+diff --git a/tests/takes.py b/tests/takes.py
+index 88d07c24..1f81c5b9 100644
+--- a/tests/takes.py
++++ b/tests/takes.py
+@@ -223,7 +223,8 @@ def floats():
+         ("mixed", " heads <= 16", " heads <= 8", " heads <= 12", "heads"),
+         ("mixed", "groups = 2", "groups = 12", "groups = 5", "groups"),
+         ("mixed", "<= 5,", "<= 32,", "<= 33,", "top_k"),
+-        ("mixed", r"(?s)<= 128,(.*)<= 640", r"<= 1024,\1<= 2048", r"<= 1024,\1<= 2176", "experts"),
++        ("mixed", r"(?s)<= 128,(.*)<= 640", r"<= 1024,\1<= 4096", r"<= 1024,\1<= 4224", "experts"),
++        ("mixed", r"(?s)<= 128,(.*)<= 640", r"<= 512,\1<= 5120", r"<= 1024,\1<= 5120", "experts"),
+         ("mixed", "32767", "32000", "any", "start_token"),
+         ("mixed", r"(?s)  square =.*(  mixer.*) \| many", r"\1", r"\1 | MLP(hidden = 640, act = silu, gated)", "hidden"),
+         ("mixed", "depth <= 4", "depth <= 2", "depth <= 1", "layers"),

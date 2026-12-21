@@ -1,6 +1,6 @@
 {
   "what": "The bounds of the UltraWide shape (docs/SPEC.md §6.3) as RFCs 0005, 0006 and 0007 propose them: changes to configs/flashprove-limits.json, applied by tools/nemotron_params.py --overlay.",
-  "status": "proposed. None is accepted. The python changes of RFC 0007 are written in fork/patches (series 3, not run); the lean changes need their re-proofs and lean/tools/check.sh, and the kernel and lean-check changes need the kernel work, before any lands (AGENTS.md, safety rule 8).",
+  "status": "proposed. None is accepted. Every change below is written in fork/patches (python in series 3, 4 and 5; lean, lean-check and kernel in series 4 and 5) and none has run: the lean changes need lean/tools/check.sh to pass, and the kernel change a compile and a GPU run, before any is taken as landed (AGENTS.md, safety rule 8).",
   "upstream_commit": "c0b901329435f3060a9b98720529ef1d5575ae69",
   "changes": [
     {"key": "flashprove_layers", "level": "python", "set": {"max": 64},
@@ -16,7 +16,7 @@
     {"key": "mamba_heads_per_group", "level": "lean-check", "set": {"max": 32},
      "where": "RFC 0005 §2: DslWalkFloats.lean:109 cards to 32 a group, only together with the kernel"},
     {"key": "mamba_d_inner", "level": "python", "drop": ["max_exclusive"], "set": {"max": 16384},
-     "where": "RFC 0005 §3: functions/hybrid/scan.py:42 to <= 2**14, after its R2 is cleared"},
+     "where": "RFC 0005 §3: functions/hybrid/scan.py:43 to <= 2**14, after its R2 is cleared"},
     {"key": "mamba_d_inner", "level": "lean", "drop": ["max_exclusive"], "set": {"max": 16384},
      "where": "RFC 0005 §1: MixScanTop.wide with groups * width <= 2^14 (re-proof)"},
     {"key": "shared_hidden", "level": "lean", "set": {"max": 16384},

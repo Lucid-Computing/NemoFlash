@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:36:46 +0000
+Subject: [PATCH 10/23] [rfc0005 2/3] hybrid: addStates in passes of 16
+ members, 32 a group
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: Nemotron 3 Ultra has 32 Mamba-2 heads a group, and scan_states
+required own <= OWN * TEAMS = 16 (functions/hybrid/scan_folds.cu:137),
+the one kernel that RFC 0005 §4 found bound to 16 members. Option (c):
+the tile stays OWN = 4, TEAMS = 4, and addStates runs once for each 16
+members from base, a pass past the first adding its out to the earlier
+one. out is a field element modulo the drawn prime q (MOD_Q,
+scan_folds.cu:5): joined turns four i64 words into the residue of
+sum_k w_k 2^(32 k) (scan_folds.cu:50-53; reduceSigned,
+prover/prime.h:59-63), and the sum over members is linear, so two
+passes added by Fe's + (prime.h:51) give the residue of one pass over
+all members, which functions/hybrid/scan_model.py's scan_states also
+takes modulo q (:225-232). Each pass sums at most 16 members into the
+same i64 words as before, so no accumulator's range changes. At 16
+members or fewer there is one pass and out is written as before.
+REQUIRE takes up to PASSES * 16 = 32. The text walk's cards line
+moves to 32 a group in the same commit (lean/KL/DslWalkFloats.lean:109),
+never apart from the kernel: no theorem reads cards (lean/KL/Walk.lean:34),
+and it is what keeps spec-check from taking keys the prover cannot run.
+takes.py still refuses past 16 a group until the next commit.
+The function is unchanged for every key the old kernel ran, and only
+the way to prove it changes past 16, so functions/versions.py stays.
+Written, not run: no nvcc or GPU here.
+Touches: functions/hybrid/scan_folds.cu, lean/KL/DslWalkFloats.lean,
+tests/scan_calls.py
+Tests: tests/scan_calls.py write and check with OWN = 2, 4, 16, 18,
+30 and 32 (18 crosses the first pass), against scan_model.py; time
+with OWN = 32 at full size
+NemoFlash-RFC: 0005
+---
+ functions/hybrid/scan_folds.cu | 20 ++++++++++++--------
+ lean/KL/DslWalkFloats.lean     |  2 +-
+ lean/README.md                 |  2 +-
+ tests/scan_calls.py            |  5 ++++-
+ 4 files changed, 18 insertions(+), 11 deletions(-)
+
+diff --git a/functions/hybrid/scan_folds.cu b/functions/hybrid/scan_folds.cu
+index 8313c628..b1001dce 100644
+--- a/functions/hybrid/scan_folds.cu
++++ b/functions/hybrid/scan_folds.cu
+@@ -9,7 +9,7 @@ namespace exact {
+ using ::operator+, ::operator*, ::operator-;
+ namespace {
+ 
+-constexpr int ODD = 1 << 13, OWN = 4, TEAMS = 4;
++constexpr int ODD = 1 << 13, OWN = 4, TEAMS = 4, PASSES = 2;  // A pass takes OWN * TEAMS members of a group.
+ 
+ __global__ void __launch_bounds__(64) invert(Fe *out) { out[64 * blockIdx.x + threadIdx.x] = inverse(Fe(128 * blockIdx.x + 2 * threadIdx.x + 1)); }
+ 
+@@ -52,8 +52,9 @@ DEVICE Fe joined(const i64 (&w)[4]) {
+   return reduceSigned((u128)high << 64 | (u64)low, high >> 64);
+ }
+ 
+-// A block has 32 states of a group in one slot, a warp four heads, and a thread one state.
+-__global__ void __launch_bounds__(32 * TEAMS) addStates(ScanShape s, ScanLists lists, const Weighed *weighed, Wholes bc, Fe *out) {
++// A block has 32 states of a group in one slot, a warp four heads, and a thread one state. A pass takes the members from
++// base on; one past the first adds its sums to the out of those before, modulo q, as joined is the sum's residue.
++__global__ void __launch_bounds__(32 * TEAMS) addStates(ScanShape s, ScanLists lists, const Weighed *weighed, Wholes bc, Fe *out, int base) {
+   __shared__ Weighed keys[OWN * TEAMS][32];
+   __shared__ int b[32][32];
+   __shared__ longlong2 partial[TEAMS][TEAMS][2][32];
+@@ -62,9 +63,10 @@ __global__ void __launch_bounds__(32 * TEAMS) addStates(ScanShape s, ScanLists l
+   for (u32 first = blockIdx.z * s.positions; first < (blockIdx.z + 1) * s.positions; first += 32) {
+     u32 odd[OWN], upper[OWN];
+     UNROLL for (int h = 0; h < OWN; h++) {
+-      const int member = OWN * team + h, head = group * s.own + min(member, s.own - 1), jump = lists.jump((first + lane) * s.heads + head);
++      const int place = OWN * team + h, member = base + place, head = group * s.own + min(member, s.own - 1);
++      const int jump = lists.jump((first + lane) * s.heads + head);
+       const int4 *from = weighed[s.word(first, head)].at;
+-      UNROLL for (int w = 0; w < WINDOWS; w++) keys[member]->at[32 * w + lane] = member < s.own ? __ldg(from + 32 * w + lane) : int4{};
++      UNROLL for (int w = 0; w < WINDOWS; w++) keys[place]->at[32 * w + lane] = member < s.own ? __ldg(from + 32 * w + lane) : int4{};
+       odd[h] = __ballot_sync(~0u, jump & 1), upper[h] = __ballot_sync(~0u, jump & 2);
+     }
+     UNROLL for (int t = team; t < 32; t += TEAMS) b[t][lane] = bc[s.side(first + t, group, 0) * STATES + state];
+@@ -88,7 +90,8 @@ __global__ void __launch_bounds__(32 * TEAMS) addStates(ScanShape s, ScanLists l
+         const longlong2 two = partial[team][i / 2][i % 2][lane];
+         words[i % 2 * 2] += two.x, words[i % 2 * 2 + 1] += two.y;
+       }
+-      out[((first + t + team + 1 - TEAMS) * s.groups + group) * STATES + state] = joined(words);
++      Fe &to = out[((first + t + team + 1 - TEAMS) * s.groups + group) * STATES + state];
++      to = base ? to + joined(words) : joined(words);
+       __syncthreads();
+     }
+   }
+@@ -134,13 +137,14 @@ CALL(scan_states) {
+   const ScanShape s(c);
+   const int live = s.groups - c.attached<IdleGroups>(b["bc"]).count;
+   const i64 n = (i64)s.tokens() * s.groups * STATES;
+-  REQUIRE(s.own <= OWN * TEAMS && s.positions <= 8192 && s.heads % 4 == 0 && c.buffer(b["out"]).n == n && c.buffer(b["bc"]).n == 2 * n);
++  REQUIRE(s.own <= PASSES * OWN * TEAMS && s.positions <= 8192 && s.heads % 4 == 0 && c.buffer(b["out"]).n == n && c.buffer(b["bc"]).n == 2 * n);
+   return [=, &c, lists = ScanLists(c, b), weighed = c.scratch<Weighed>(s.tokens() * s.heads), x = c.at<Fe>(b["x"]), weights = c.at<Fe>(b["weights"]),
+           bc = Wholes(c, b["bc"]), out = c.at<Fe>(b["out"])] {
+     if (live < s.groups) CUDA(cudaMemsetAsync(out, 0, n * sizeof(Fe), c.stream));
+     if (!live) return;
+     weighKeys<<<s.tokens() * s.heads / 128, 128, 0, c.stream>>>(s, lists, x, weights, weighed);
+-    addStates<<<dim3(STATES / 32, live, s.slots), 32 * TEAMS, 0, c.stream>>>(s, lists, weighed, bc, out);
++    for (int base = 0; base < s.own; base += OWN * TEAMS)
++      addStates<<<dim3(STATES / 32, live, s.slots), 32 * TEAMS, 0, c.stream>>>(s, lists, weighed, bc, out, base);
+   };
+ }
+ 
+diff --git a/lean/KL/DslWalkFloats.lean b/lean/KL/DslWalkFloats.lean
+index 332f24f6..bcc4dce8 100644
+--- a/lean/KL/DslWalkFloats.lean
++++ b/lean/KL/DslWalkFloats.lean
+@@ -106,7 +106,7 @@ def cards : List (Bool × String × String) := let Z := F.Z; let mix (f : Bf16.M
+    ((Z.rows.filter (·.position ≠ .none)).length ≤ 2 ∧ (Z.rows.filter (·.factor.isSome)).length ≤ 1, "pos", "two values of RoPE and one of log_position at most"),
+    (1024 ∣ Z.turns ∧ (Z.bound → Z.turns = 8192), "context", "a multiple of 1024, and chunks of 8192"),
+    (Z.bound → (F.long → 8 ∣ Z.heads ∧ Z.heads ≤ 48) ∧ 2 ≤ Z.sources ∧ Z.rows.all (·.position matches .rotary _ _ _ _ _ .none), "chunked", "with rounded_scores heads are a multiple of 8 up to 48; kv_heads two or more, and RoPE has no scaling"),
+-   (mix fun S => 8 ∣ S.heads ∧ 2 * S.groups ∣ S.heads ∧ S.heads ≤ 16 * S.groups ∧ S.groups ≤ 32, "Mamba2", "heads are a multiple of 8 and of twice groups, at most 16 a group, in up to 32 groups"),
++   (mix fun S => 8 ∣ S.heads ∧ 2 * S.groups ∣ S.heads ∧ S.heads ≤ 32 * S.groups ∧ S.groups ≤ 32, "Mamba2", "heads are a multiple of 8 and of twice groups, at most 32 a group, in up to 32 groups"),
+    (mix fun S => 32 ∣ S.pool ∧ [S.latent, S.picked, S.shared].all (128 ∣ ·) ∧ S.pool / 8 * S.picked ≤ 2 ^ 18, "MoE with latent", "experts are a multiple of 32, sizes of 128, and an eighth of experts times hidden is at most 2^18")]
+ end Floats
+ 
+diff --git a/lean/README.md b/lean/README.md
+index 1c43031c..4f72474b 100644
+--- a/lean/README.md
++++ b/lean/README.md
+@@ -48,7 +48,7 @@ This takes Lean 4.33.1, checks every proof, prints the axioms of each top theore
+     export LEAN_NUM_THREADS=7
+     for m in SpecPlaced Bf16FitStore MemberIntsBounds; do lake build KL.$m; done; lake build
+ 
+-`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `219bfbc934a18a6da0f4e52ae51fb73ebc39193a16e3f969080cea58487f6c2f`.
++`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `805df0a550a2fce21e676231bdc34ee36591f6ffa2271554fc28cc5fd75473e7`.
+ 
+ On 12 cores and 32 GB sources of half the size (format I) passed once in about three hours, with 2.5 GB left, and once didn't end; these haven't been tried there. Run nothing beside it. Files that run out of memory are replayed alone.
+ 
+diff --git a/tests/scan_calls.py b/tests/scan_calls.py
+index 54bba495..6e26b1fc 100644
+--- a/tests/scan_calls.py
++++ b/tests/scan_calls.py
+@@ -6,7 +6,9 @@
+     build/prove DIR/program DIR/proof --weights DIR --test-keys --heap 176 --dump last [--padding skip]
+     python3 tests/scan_calls.py check DIR
+ 
+-Kinds may follow DIR. With LONG set, a slot has so many positions, and 1,120 at least.
++Kinds may follow DIR. With LONG set, a slot has so many positions, and 1,120 at least. With OWN set, alike for write
++and check, a group has so many heads, an even number up to 32; past 16 scan_states takes two passes (NEMOFLASH.md,
++series 4).
+ """
+ 
+ import json
+@@ -32,6 +34,7 @@ slots, positions, own, G, D = (
+     if mode == "time"
+     else (1, longest + 96, 2, (1, 2), (72, 128)) if "LONG" in os.environ else (2, 160, 4, (2, 3), (72, 128))
+ )
++own = int(os.environ.get("OWN", own))
+ tokens, X, BC = slots * positions, [64 * own * g for g in G], [256 * G[1]] * 2
+ config = f.config() | {
+     "cards": 1,

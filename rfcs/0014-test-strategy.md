@@ -257,6 +257,10 @@ It is implemented when the M2 gate is met.
 - **Q2.** slow.sh's 16 h on P2 may grow with our added cases. If so, we split nightly runs by `PICK`.
 - **Q3.** `agree.py` needs node and takes hours [up: `tests/README.md:103`]. It runs only at M6.
 
+## Implementation status
+
+Rung 5 (`tests/unseen/ultra.*`) is written in series 9 and not run; it needs P1. Of rung 2, only the CPU-only Python tests that the queue touches have run (`takes`, `spec`, `members`, `host`, the `ultra_*` tests), and they pass; `tests/keys.py` needs the built client [ours, 2026-12-20]. The repo's own suite is `python3 -m unittest discover -s tests` [ours]. The fork's `quick`, `slow`, `lean` and `gpu` workflows are written (series 1) and have not run.
+
 ## References
 
 - [docs/SPEC.md](../docs/SPEC.md) §5.2, §6.10, §9

@@ -52,4 +52,8 @@ Exact commands, toys, and pass criteria. What "done" means.
 
 Numbered. Each with an owner action (measure, ask upstream, prototype).
 
+## Implementation status
+
+None yet. Once code exists for this RFC, say here what is written, what has run (with run IDs and logs), and what the implementation found that the design above got wrong.
+
 ## References

@@ -321,6 +321,13 @@ A reader verifies any artifact by digest against the signed `RELEASE.json`, then
 - **Q2.** Who may remove HALTED on our test sites? Proposal: two maintainers, recorded in the incident file.
 - **R1.** Human error under time pressure: deleting a folder to "start clean". Mitigations: the contract in §2, AGENTS.md's rule, and the `full-size-run` skill.
 
+## Implementation status
+
+Written; no run has used it on P1 or P2.
+- Manifests gain an optional `milestone` (M0 to M6), and `tools/manifest.py cost` sums by it.
+- `tools/pipeline.py` holds SPEC §9's steps as one table: machine, needs, command, budget, expectation and issue. It reads manifests to say which steps are done, ready or blocked. `run` wraps the long-command contract and refuses a heavy step without `--confirm MACHINE:NAME` [ours: `tests/test_pipeline.py`].
+- `ops/RUNBOOKS.md` is generated from that table, and `ops/site.example.json` lists the site words.
+
 ## References
 
 - [docs/SPEC.md](../docs/SPEC.md) §3.3, §6.6, §8, §9

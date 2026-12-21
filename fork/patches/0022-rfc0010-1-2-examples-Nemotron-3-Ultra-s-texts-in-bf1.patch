@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:34:36 +0000
+Subject: [PATCH 22/23] [rfc0010 1/2] examples: Nemotron 3 Ultra's texts in
+ bf16
+
+Why: RFC 0010 sections 2 to 4 give the texts that say what NemoFlash
+proves about Ultra: a public architecture in bf16 (a class of one),
+its constraints, a 1K key and the length keys to 8K. They are written
+as fp lower writes examples/nemotron-ultra.model under --numerics bf16
+--context 8192 (statement/sources.py), with names in place of the
+canonical form's written-out blocks:
+- blocks after hidden-bf16's pattern, which lowering takes beside
+  Mamba2 or latent experts (sources.py:366-367), so gain, shared_gain
+  and Mamba2's eps are private in place (spec/TAKEN.md:42);
+- eps = 1511157236343242752, the first 24 bits of 2^64 x 8192 x 1e-5
+  (sources.py:279-280, spec/MODELS.md section 6);
+- used_tokens all, the default, which lowering keeps for a vocab that
+  is a power of two beside a named start token (sources.py:310-317);
+- start_token 10, the source's (sources.py:424-425);
+- 108 blocks in 60 layers: each Mamba2 ahead of attention is a layer
+  of its own (sources.py:43-51), written 4 * [14 layers] + 4 * [[m, e]],
+  which the list grammar takes (spec/LANGUAGES.md, "Lists");
+- slots 112, 56, 24 and 8, 14/7/3/1 a card (RFC 0009), multiples of 8
+  as keys to 8K need (spec/TAKEN.md:13).
+Question's length (23) and expect (3775) are the public texts' until
+RFC 0012 derives Ultra's template. THIRD_PARTY.md's row for Ultra names
+the texts.
+They need the bounds of series 4 and 5 (RFCs 0005 and 0006): Mamba2's
+256 heads and 32 a group, the shared expert's 10240 and the experts'
+table. Until those land, check, and tests that derive every plan in
+examples/ (tests/host.py in quick.sh, tests/walked.py in slow.sh)
+refuse these texts, so this series lands behind them.
+112 slots at 1K is an H200's room (RFC 0009): tests/host.py checks
+every examples/*.par against the site's card, and offers up to 56 on
+an H100's. tests/quick.sh and tests/slow.sh run host.py alone with
+NEMOFLASH_CARD_BYTES=150.2e9; set for the whole job it would move the
+room edges that tests/takes.py pins (288 slots taken, 304 refused).
+tests/members.py now expects Ultra's source (series 2) to lower as a
+member of ultra-bf16's class.
+Touches: examples/ultra-bf16.model, examples/ultra-bf16.constraints,
+examples/ultra-bf16.par, examples/ultra-bf16-8K.par (all new),
+THIRD_PARTY.md, tests/members.py, tests/quick.sh, tests/slow.sh
+Tests: on CPU alone, as an unprivileged account with upstream's
+PYTHONPATH and torch 2.9.1+cpu: tests/members.py (Ultra's source a
+member of ultra-bf16 at family 1) and, with NEMOFLASH_CARD_BYTES=
+150.2e9, tests/host.py ended ok. No ./fp lower, ./fp check, planning or
+key has met these texts. NemoFlash's tests/test_texts.py checks the
+layer line (60 layers, Ultra's kinds in order) and the slots.
+NemoFlash-RFC: 0010
+---
+ THIRD_PARTY.md                  |  2 +-
+ examples/ultra-bf16-8K.par      | 12 ++++++++++++
+ examples/ultra-bf16.constraints | 17 +++++++++++++++++
+ examples/ultra-bf16.model       | 23 +++++++++++++++++++++++
+ examples/ultra-bf16.par         |  9 +++++++++
+ tests/members.py                |  2 +-
+ tests/quick.sh                  |  2 +-
+ tests/slow.sh                   |  2 +-
+ 8 files changed, 65 insertions(+), 4 deletions(-)
+ create mode 100644 examples/ultra-bf16-8K.par
+ create mode 100644 examples/ultra-bf16.constraints
+ create mode 100644 examples/ultra-bf16.model
+ create mode 100644 examples/ultra-bf16.par
+
+diff --git a/THIRD_PARTY.md b/THIRD_PARTY.md
+index c4105b8b..5718d6eb 100644
+--- a/THIRD_PARTY.md
++++ b/THIRD_PARTY.md
+@@ -15,7 +15,7 @@ No weight, tokenizer, template or configuration file is here. The user fetches t
+ |-|-|
+ | Llama 4 Maverick (Meta) | sizes, names of tensors, some token numbers and names (also in prover/requests.cpp, statement/guards.py and spec/ENDS.md); widths, shifts and curves that were picked on it; numbers fitted to its weights (over 400,000 in examples/fastest.constants; widths and shifts by layer, and sums over the others, show in fastest's verifier keys, programs and proofs); low bits of numbers computed from it (functions/ints/last_bits.json), a curve fitted on its attention (wider.json, written out in spec/semantics/int_transformer.json), settings searched on its runs (cells.json), bars on lines and curves that its converted files keep (ranges.py, statement/curves.py), shapes and limits on widths that follow from its converted settings (curves.json, slopes.json and frames/; functions/menu/classes/formats.json; plan/usual.py) (examples with *.constants, tests/full, spec/semantics with its tables, reference, functions/ints, exact, hybrid, menu, ends; statement/; spec/TAKEN.md and MODELS.md; functions/planes; functions/far; run/band.py, client/src/road/rule.rs and alarm.json, client/Rule.lean, plan/pinned.py, run/kit.py, text.py and guard.py, tests/; lean/KL, lean/Language; sizes, base of angles and epsilon in lean-spec/Statements/SampleSpecs, its print and proofs; readable/Protocol; the planner's picks, which follow from sizes and fitted numbers, in readable/Sets; sizes, base of angles, a token number, and about 6,000 widths and bounds by layer that follow from the fitted numbers, and a few of these, in readable/Sets and Runs/Consts); the cut, slack and grades of scores, picked on its replies, the number of its word No and its factor on late queries, wherever they stand (statement/, verifier/src/requests.rs, client/src/road, proved/, functions/, reference/, spec/, examples/, tests/); tables and weights fitted on 5,120 of its replies (client/src/road/alarm.json, run/band.py); bars and lengths set on further replies of it and of Nemotron 3 Super (groups.rs, edges.txt and ties.txt there); a window picked on its refusals (functions/far/format.py, readable/Sets and Runs/Consts/Frames); settings of memory and serving read on its runs (run/write.py, long/fit.py); fields and some values of its configuration (statement/source.py; functions/menu/look.py, ints/shapes.py, hybrid and the files drawn.py; tests/drawn.py); commitments to its weights under a published PRF key, and checksums of converted files and keys (plan/written.txt and compiled.txt, client/kits.txt, src/road/labelled.txt, edges.txt and ties.txt there, kit.py, run/convert.py, lean.sums, plans.sums; of files of fitted numbers in examples/fastest.model; with sizes in proved/stored and programs.sums; readable/README.md and readable/RUNS.md, readable/Sets, lean-spec (Statements/Surface, Code, Family*, Proofs/Earlier and Family) and readable/spec); figures (pages, HISTORY.md among them) |
+ | Nemotron 3 Super (NVIDIA) | sizes and names, some token numbers and names; kinds of blocks, curves, floors, widths and the stream's usual sizes (examples with *.constants, spec/semantics with its tables, reference, functions/super, hybrid, menu, statement/, spec/TAKEN.md and MODELS.md, plan/usual.py, writer/, tests/, lean/KL, lean-spec/Statements/SampleSpecs and its print, readable/Protocol and Sets/Hidden*, Runs/, Direct/ and Mixed/ there; the rule's numbers in client/src/road/rule.rs); the precision of each layer (examples/nemotron-public.model); fields and some values of its configuration (statement/source.py, spec/WEIGHTS.md; functions/menu/look.py, super/released.py, hybrid, whose bars were set by hand with it and Maverick in view, and the files drawn.py); one checksum (run/convert.py), and the digests of hidden and hidden-bf16 (examples/*.model, client/kits.txt, src/road/labelled.txt, plan/pinned.py, written.txt, compiled.txt, run/lean.sums; proved/stored and programs.sums; readable/RUNS.md and readable/Sets, lean-spec/Statements (Surface, Code, Family*), Proofs/Earlier and Family there and readable/spec); figures |
+-| Nemotron 3 Ultra (NVIDIA; OpenMDW-1.1) | 17 constants of functions/super/format.h and of its twins in lean/KL and readable/Protocol, with proofs in readable/Direct, Mixed and Runs (also in spec/semantics/int_hybrid.md and .json, and in part in spec/TAKEN.md, statement/schemes.py, examples/nemotron-like*.constants and tests/full) may depend on it, and so may the bucket of 8 octaves in lean/KL, readable/Protocol, functions/hybrid, reference/bf16_mixed.py, spec/MIXED.md and semantics/bf16_mixed.md; through NemoFlash's patches (NEMOFLASH.md), its sizes, kinds of blocks, the words of its configuration (functions/ints/known.py) and its source text (examples/nemotron-ultra.model, tests/ultra_config.py) |
++| Nemotron 3 Ultra (NVIDIA; OpenMDW-1.1) | 17 constants of functions/super/format.h and of its twins in lean/KL and readable/Protocol, with proofs in readable/Direct, Mixed and Runs (also in spec/semantics/int_hybrid.md and .json, and in part in spec/TAKEN.md, statement/schemes.py, examples/nemotron-like*.constants and tests/full) may depend on it, and so may the bucket of 8 octaves in lean/KL, readable/Protocol, functions/hybrid, reference/bf16_mixed.py, spec/MIXED.md and semantics/bf16_mixed.md; through NemoFlash's patches (NEMOFLASH.md), its sizes, kinds of blocks, the words of its configuration (functions/ints/known.py) and its source text (examples/nemotron-ultra.model, tests/ultra_config.py), and its texts in bf16 (examples/ultra-bf16*) |
+ | Gemma 4 31B (Google) | sizes, names and two token numbers; widths and curves (functions/gained, examples/general.constants, tests/full, narrow and unseen, statement/catalog.txt and schemes.py, spec/TAKEN.md, MODELS.md and semantics/int_general.*, reference, lean/KL, lean-spec, readable/Protocol and Sets/Hidden*, Direct/ and Runs/ there) |
+ | Phi-2, Phi-3.5 mini and MoE, Phi-4; Mistral 7B, Mistral Nemo; Falcon 3; Granite 3.1 and 3.3; Salamandra; SOLAR; OLMoE (functions/ints/FUNCTION.md, guide/your-model.md) | names, figures, and rules and constants of families.py and worst.py fitted on ten of the thirteen; two bars on strays (statement/FIXES.md, spec/semantics/int_transformer.md) were picked on Phi-4 and Maverick, and widened for Granite 3.1 1B |
+ | Llama 4 Scout (Meta) | figures (guide/your-model.md), and as the other model in tests of the score (guide/scores.md, run/RATES.md) |
+diff --git a/examples/ultra-bf16-8K.par b/examples/ultra-bf16-8K.par
+new file mode 100644
+index 00000000..73425daf
+--- /dev/null
++++ b/examples/ultra-bf16-8K.par
+@@ -0,0 +1,12 @@
++# Written for NemoFlash (NEMOFLASH.md, RFC 0010). 112, 56, 24 and 8 slots are 14, 7, 3 and 1 a card on eight H200s, by NemoFlash's memory plan (RFC 0009), which no plan or run has met yet.
++# circuit and matrices are left to the planner, and byte_price to its usual value; the found values are written in once planned.
++protocol UltraBf168K {
++  commitment = Commitment(field = prime128_binary128, code = reed_solomon, hash = blake2b, security = 128, proofs = 17000)
++  work = 23
++  batching = whole
++  keys = [Key(name = "to1K", length = 1024, slots = 112),
++          Key(name = "to2K", length = 2048, slots = 56),
++          Key(name = "to4K", length = 4096, slots = 24),
++          Key(name = "to8K", length = 8192, slots = 8)]
++  shown = [batch_count, places, lengths, renewals]
++}
+diff --git a/examples/ultra-bf16.constraints b/examples/ultra-bf16.constraints
+new file mode 100644
+index 00000000..792c0549
+--- /dev/null
++++ b/examples/ultra-bf16.constraints
+@@ -0,0 +1,17 @@
++# Parts are from Alessandro Chiesa, Giacomo Fenzi and Guy Weissenberg (CREDITS.md). Written for NemoFlash (NEMOFLASH.md, RFC 0010).
++# For ultra-bf16.model. start_token is the source's (nemotron-ultra.model), as fp lower copies it. Question's length is the public texts', until NemoFlash RFC 0012 derives Ultra's.
++constraints Rules for UltraBf16 {
++  start_token = 10
++  probe_0 = Probe(at = private, pool = after_question, min_hits = private, threshold = private)
++  unclear = Question(length = 23, expect = 3775)      # 1 if the greedy answer is another token
++  reserved = Zero
++  pattern_0_prompt = Regex(private(id = 0, states = 64), on = prompt)
++  pattern_0_output = Regex(private(id = 0, states = 64), on = reply)
++  pattern_1_prompt = Regex(private(id = 1, states = 64), on = prompt)
++  pattern_1_output = Regex(private(id = 1, states = 64), on = reply)
++  piece = Piece
++  # The level any holds for every reply.
++  score = Scored(unit_bits = 10, clip = 2816, padding = 128, outlier_interval = 1024, end_bound = 512, max_temperature = 256,
++                 sum_levels = [0, 4, 8, 16, 32, 64, any], outlier_levels = [0, 1, any])
++  reveal = [probe_0, unclear, reserved, pattern_0_prompt, pattern_0_output, pattern_1_prompt, pattern_1_output, piece, score]
++}
+diff --git a/examples/ultra-bf16.model b/examples/ultra-bf16.model
+new file mode 100644
+index 00000000..c446c272
+--- /dev/null
++++ b/examples/ultra-bf16.model
+@@ -0,0 +1,23 @@
++# Parts are from Alessandro Chiesa, Giacomo Fenzi and Guy Weissenberg (CREDITS.md). Written for NemoFlash (NEMOFLASH.md, RFC 0010).
++# Nemotron 3 Ultra (NVIDIA, 550B-A55B), as a public architecture in bf16. NVIDIA releases it under OpenMDW-1.1. It takes ultra-bf16.constraints, and ultra-bf16.par or ultra-bf16-8K.par.
++# Left out: the least step of 0.001, which isn't proved, the layers that predict further tokens, and the 1e-20 in the router's divisor.
++# Written as fp lower writes nemotron-ultra.model with --numerics bf16 --context 8192, after hidden-bf16's blocks, and with names; lower's own text, not yet run, must have the same digest.
++# used_tokens is all, the default: the vocab is a power of two, and the source names its start token.
++model UltraBf16 {
++  numerics = bf16
++  vocab = 131072
++  d_model = 8192
++  context = 8192
++  softmax = exact_scores
++  norm = RMSNorm(eps = 1511157236343242752)      # 8192 x 1e-5 in 2^-64, 24 bits
++  m = Mamba2(heads = 256, head_dim = 64, state = 128, conv = 4, groups = 8, bc_bits = 14, dt_clamp = [-40, 32768],
++      decay_cutoff = 24, gate_grid_bits = 29, norm = RMSNorm(eps = private))
++  a = Attention(heads = 64, kv_heads = 2, head_dim = 128, pos = none)
++  square = relu2(min_step_bits = 20, clamp_bits = 15)
++  e = MoE(experts = 512, top_k = 22, router = sigmoid_lut, selection_bias, normalize = chosen,
++      gain = private, shared_gain = private, input_gains = separate, weight = on_output, latent = 2048,
++      expert = MLP(hidden = 5120, act = square), shared = MLP(hidden = 10240, act = square))
++  # A layer is one or two blocks on the same input, so a Mamba2 ahead of attention is a layer alone: 108 blocks in 60 layers.
++  layers = 4 * [[m, e], [m, e], [m, e], [m], [a, e], [m, e], [m, e], [m], [a, e], [m, e], [m, e], [m, e], [m], [a, e]]
++           + 4 * [[m, e]]
++}
+diff --git a/examples/ultra-bf16.par b/examples/ultra-bf16.par
+new file mode 100644
+index 00000000..15087208
+--- /dev/null
++++ b/examples/ultra-bf16.par
+@@ -0,0 +1,9 @@
++# Written for NemoFlash (NEMOFLASH.md, RFC 0010). 112 slots are 14 a card on eight H200s, by NemoFlash's memory plan (RFC 0009), which no plan or run has met yet.
++# circuit and matrices are left to the planner, and byte_price to its usual value; the found values are written in once planned.
++protocol UltraBf16 {
++  commitment = Commitment(field = prime128_binary128, code = reed_solomon, hash = blake2b, security = 128, proofs = 17000)
++  work = 23
++  batching = whole
++  keys = [Key(length = 1024, slots = 112)]
++  shown = [batch_count, places, lengths, renewals]
++}
+diff --git a/tests/members.py b/tests/members.py
+index 73358cbe..5f862a24 100644
+--- a/tests/members.py
++++ b/tests/members.py
+@@ -65,7 +65,7 @@ DENSE = """model Dense { vocab = 90000 d_model = 4608 context = 16384 norm = RMS
+   m = MLP(hidden = 16896, act = silu, gated)
+   layers = 40 * [[a, m]] }"""
+ TEXT["dense"], FAMILIES["dense"] = DENSE, {"hidden": 3, "hidden-8K": 3, "bf16-private": 1}
+-FAMILIES["nemotron-ultra"] = {}  # Nemotron 3 Ultra's source (NEMOFLASH.md, series 2) is a member of no class here until series 9
++FAMILIES["nemotron-ultra"] = {"ultra-bf16": 1}  # Nemotron 3 Ultra's source (NEMOFLASH.md, series 2) lowers to ultra-bf16 (series 9)
+ OWN, pairs = {}, []
+ for own, other in ((a, b) for a in FAMILIES for b in TEXT if b not in FAMILIES):
+     found = [i for i, x in enumerate(members.tried(read(TEXT[own]), read(TEXT[other])), 1) if type(x[0]) is dict]
+diff --git a/tests/quick.sh b/tests/quick.sh
+index 4a90826a..79f46383 100755
+--- a/tests/quick.sh
++++ b/tests/quick.sh
+@@ -44,7 +44,7 @@ python3 tests/each_field.py | says ok
+ python3 tests/harm.py $D | says ok
+ python3 tests/served.py | says ok; python3 tests/labels.py | says ok
+ python3 tests/takes.py | says ok
+-python3 tests/host.py | says ok
++NEMOFLASH_CARD_BYTES=150.2e9 python3 tests/host.py | says ok  # examples/ultra-bf16.par is an H200's key (NEMOFLASH.md, series 9)
+ stored
+ python3 tests/lowered.py $D | says ok
+ ./fp key examples/stored/kit | grep "^# key $(head -c 64 client/kits.txt)"
+diff --git a/tests/slow.sh b/tests/slow.sh
+index 3e4fa934..a2274967 100755
+--- a/tests/slow.sh
++++ b/tests/slow.sh
+@@ -36,7 +36,7 @@ python3 tests/labelled.py $D | says ok
+ leaned --hidden --packed --linked
+ alone test -n "$KL" || unrun KL; printf '%s\n' '{"text": "a"}' '{"text": "d", "limit": 99999}' > $D/texts; python3 run/all.py toy $D/s --version fastest --rooms all --linked --texts $D/texts || test $? = 2; python3 run/tests/offered.py $D/s/toy/plan $D/s/site $D/s/trial.*/client{,/got/clients/*} $D/offered
+ tests/steps.sh $D | says ok
+-tests/nameless.sh $D | says ok; python3 tests/host.py frames | says ok
++tests/nameless.sh $D | says ok; NEMOFLASH_CARD_BYTES=150.2e9 python3 tests/host.py frames | says ok
+ test -n "$KL" || unrun KL; python3 tests/walked.py $KL | says ok
+ tests/listed_scores.sh $D | says ok
+ tests/block_steps.sh $D | says ok

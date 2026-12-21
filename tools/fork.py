@@ -17,6 +17,10 @@ source of truth; until a maintainer creates it, this folder is the queue, and
       file compiles. Nothing of upstream is run: compiling only parses.
   python3 tools/fork.py export DIR
       write DIR's commits since the pin into fork/patches (for maintainers after an edit)
+  python3 tools/fork.py submodule [--path DIR]
+      the fork as this repository mounts it (third_party/flashprove, RFC 0002 §1): its HEAD is the
+      commit this repository records, its merge base with the pin is the pin, and its queue passes
+      check's lint. Absent, it says MISSING and exits 3.
 
 Exit codes follow upstream's tests: 0 ok, 1 FAIL, 3 MISSING (git or the network).
 """
@@ -33,6 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PATCHES = ROOT / "fork" / "patches"
+SUBMODULE = ROOT / "third_party" / "flashprove"  # RFC 0002 §1
 LIMITS = json.loads((ROOT / "configs" / "flashprove-limits.json").read_text())
 PIN = LIMITS["upstream_commit"]
 UPSTREAM = f"https://github.com/{LIMITS['upstream']}.git"
@@ -125,6 +130,27 @@ def lint(folder: Path) -> list[str]:
     return errors
 
 
+def gitlink(folder: Path) -> str | None:
+    """The commit that the superproject records for the submodule at folder, or None if folder is no submodule."""
+    top = git("rev-parse", "--show-superproject-working-tree", cwd=folder, check=False).strip()
+    if not top:
+        return None
+    rel = folder.resolve().relative_to(Path(top).resolve()).as_posix()
+    entry = git("ls-files", "--stage", "--", rel, cwd=Path(top), check=False).split()
+    return entry[1] if entry[:1] == ["160000"] else None
+
+
+def submodule(folder: Path) -> list[str]:
+    """The mounted fork's problems: HEAD against the recorded commit, the merge base with the pin, then lint."""
+    errors = []
+    head = git("rev-parse", "HEAD", cwd=folder).strip()
+    if (recorded := gitlink(folder)) and recorded != head:
+        errors.append(f"HEAD is {head[:10]}, and this repository records {recorded[:10]} (git submodule update)")
+    if (base := git("merge-base", PIN, "HEAD", cwd=folder, check=False).strip()) != PIN:
+        return errors + [f"HEAD's merge base with the pin is {base[:10] or 'none'}, not {PIN[:10]} (configs/flashprove-limits.json)"]
+    return errors + lint(folder)
+
+
 def export(folder: Path) -> int:
     for p in PATCHES.glob("*.patch"):
         p.unlink()
@@ -132,6 +158,25 @@ def export(folder: Path) -> int:
     git("format-patch", "-q", "--zero-commit", "--no-signature", "-o", str(PATCHES), f"{PIN}..HEAD", cwd=folder)
     print(f"{len(list(PATCHES.glob('*.patch')))} patches in {PATCHES.relative_to(ROOT)}")
     return 0
+
+
+def check_submodule(folder: Path) -> int:
+    shown = folder.resolve().relative_to(ROOT).as_posix() if folder.resolve().is_relative_to(ROOT) else str(folder)
+    if not (folder / ".git").exists():
+        print(f"MISSING: {shown}, the fork's submodule (RFC 0002 §1 adds it once the fork repository exists)")
+        return 3
+    if git("cat-file", "-t", PIN, cwd=folder, check=False).strip() != "commit":
+        print(f"MISSING: the pin {PIN} is not in {shown}'s history (git -C {shown} fetch --unshallow)")
+        return 3
+    try:
+        errors, n = submodule(folder), len(commits(folder))
+    except Failed as e:
+        print(f"FAIL: {e}")
+        return 1
+    for line in errors:
+        print(f"FAIL: {line}")
+    print(f"submodule check: {shown} has {n} commits on {PIN[:10]}, {len(errors)} problem(s)" + ("" if errors else "; ok"))
+    return 1 if errors else 0
 
 
 def main(argv: list[str]) -> int:
@@ -145,10 +190,14 @@ def main(argv: list[str]) -> int:
     c.add_argument("--upstream", default=UPSTREAM)
     e = sub.add_parser("export")
     e.add_argument("dir", type=Path)
+    s = sub.add_parser("submodule")
+    s.add_argument("--path", type=Path, default=SUBMODULE, help="the fork's checkout (default third_party/flashprove)")
     a = ap.parse_args(argv)
     if not shutil.which("git"):
         print("MISSING: git")
         return 3
+    if a.cmd == "submodule":
+        return check_submodule(a.path)
     try:
         if a.cmd == "materialize":
             materialize(a.dir, a.upstream)

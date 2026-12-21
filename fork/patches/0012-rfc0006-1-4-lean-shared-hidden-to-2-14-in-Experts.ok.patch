@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:32:43 +0000
+Subject: [PATCH 12/23] [rfc0006 1/4] lean: shared hidden to 2^14 in Experts.ok
+
+Why: Nemotron 3 Ultra's shared expert has 10240 neurons, and
+Experts.ok (lean/KL/MixExperts.lean:14) takes 2^13. One theorem reads
+the bound: MixExpertsTotal.total's size (MixExpertsTotal.lean:163),
+through ok.2.2.2.2.1, which this commit leaves in place (the conjuncts
+keep their order). There the shared term is |lift| x shared x |square|
+x |short| <= 2^56 x 2^14 x 2^30 x 2^128 = 2^228 beside the latent
+term's 2^267, so the same norm_num closes 2^267 + 2^228 <= 2^272.
+fellow and band (tag 146) top at 16383 and 511; no table of a fixed
+size reads them. The int route's Icc 1 8192 (EvalBoundsHybrid.lean:78)
+is another shape and stays. Two examples evaluate the predicate at
+Ultra's sizes and at 2^14 + 32. lean/README.md gets the new sum of the
+sources. run/lean.sums, a file of the listed keys, still names the old
+one, so tests/lean_sums.sh refuses this tree until a keep lists it
+(NemoFlash RFC 0011). Not built: no Lean ran on this commit.
+Touches: lean/KL/MixExperts.lean, lean/KL/DslWalkFloats.lean (the walk's
+words), lean/README.md
+Tests: two examples in lean/KL/MixExperts.lean, by decide +kernel;
+lean/tools/check.sh (not run)
+NemoFlash-RFC: 0006
+---
+ lean/KL/DslWalkFloats.lean | 2 +-
+ lean/KL/MixExperts.lean    | 5 ++++-
+ lean/README.md             | 2 +-
+ 3 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/lean/KL/DslWalkFloats.lean b/lean/KL/DslWalkFloats.lean
+index bcc4dce8..7bbaf467 100644
+--- a/lean/KL/DslWalkFloats.lean
++++ b/lean/KL/DslWalkFloats.lean
+@@ -94,7 +94,7 @@ def limits : List (Bool × String × String) := let Z := F.Z; let mix (f : Bf16.
+    (F.keys ≠ [] ∧ F.keys.all fun k => 0 < k ∧ k ≤ Z.sources, "kv_heads", "a number that divides the greatest heads that it allows"),
+    (mix fun _ => Z.strict = (true, true, true) ∧ Z.fixes ≠ [], "Mamba2 or latent", "no private dim, kv_map or tables, and no normalize = chosen at top_k = 1"),
+    (mix (·.scan.ok), "Mamba2", "heads up to 256, under 256 a group, a multiple of groups"),
+-   (mix fun S => S.experts.ok, "MoE with latent", "top_k to 32, experts to 1024, latent to 2048, hidden to 8192, shared's a multiple of 32"),
++   (mix fun S => S.experts.ok, "MoE with latent", "top_k to 32, experts to 1024, latent to 2048, hidden to 8192, shared to 16384 and a multiple of 32"),
+    (Z.bound → Z.groups, "kv_map", "grouped beside chunked masks")]
+ /-- What planner and cards take. -/
+ def cards : List (Bool × String × String) := let Z := F.Z; let mix (f : Bf16.Mix.Sizes → Bool) := F.mix.all f
+diff --git a/lean/KL/MixExperts.lean b/lean/KL/MixExperts.lean
+index 7f816814..0ca007a0 100644
+--- a/lean/KL/MixExperts.lean
++++ b/lean/KL/MixExperts.lean
+@@ -11,8 +11,11 @@ structure Experts where
+   (pool chosen latent picked shared : ℕ)
+ namespace Experts
+ variable (E : Experts) (Z : Frame)
+-def ok : Prop := (0 < E.chosen ∧ E.chosen ≤ E.pool ∧ E.chosen ≤ 32 ∧ E.pool ≤ 1024) ∧ (0 < E.latent ∧ E.latent ≤ 2 ^ 11) ∧ (0 < E.picked ∧ E.picked ≤ 2 ^ 13) ∧ 0 < E.shared ∧ E.shared ≤ 2 ^ 13 ∧ E.shared % 32 = 0
++def ok : Prop := (0 < E.chosen ∧ E.chosen ≤ E.pool ∧ E.chosen ≤ 32 ∧ E.pool ≤ 1024) ∧ (0 < E.latent ∧ E.latent ≤ 2 ^ 11) ∧ (0 < E.picked ∧ E.picked ≤ 2 ^ 13) ∧ 0 < E.shared ∧ E.shared ≤ 2 ^ 14 ∧ E.shared % 32 = 0
+ instance : Decidable E.ok := by unfold ok; infer_instance
++-- Nemotron 3 Ultra's sizes (pool chosen latent picked shared) are taken, and a shared hidden past 2^14 is not (NemoFlash RFC 0006).
++example : Experts.ok ⟨512, 22, 2048, 5120, 10240⟩ := by decide +kernel
++example : ¬Experts.ok ⟨512, 22, 2048, 5120, 16416⟩ := by decide +kernel
+ 
+ /-! ## The function -/
+ section
+diff --git a/lean/README.md b/lean/README.md
+index 4f72474b..859150ab 100644
+--- a/lean/README.md
++++ b/lean/README.md
+@@ -48,7 +48,7 @@ This takes Lean 4.33.1, checks every proof, prints the axioms of each top theore
+     export LEAN_NUM_THREADS=7
+     for m in SpecPlaced Bf16FitStore MemberIntsBounds; do lake build KL.$m; done; lake build
+ 
+-`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `805df0a550a2fce21e676231bdc34ee36591f6ffa2271554fc28cc5fd75473e7`.
++`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `12b71f08f80d5d0bfb890475d4e5b46b45f4e55565b7dcebba2cd6ff069a7790`.
+ 
+ On 12 cores and 32 GB sources of half the size (format I) passed once in about three hours, with 2.5 GB left, and once didn't end; these haven't been tried there. Run nothing beside it. Files that run out of memory are replayed alone.
+ 

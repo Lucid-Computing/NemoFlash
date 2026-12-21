@@ -221,6 +221,14 @@ Implemented when the first RFC series (0004) lands through this process.
 4. **The fork's name and hosting.** `flashprove-ultra` is a placeholder. *Action:* maintainers choose an organisation and a name before acceptance. The name must not imply Anthropic's endorsement.
 5. **Lean build reproducibility across machines** (Mathlib cache). *Action:* pin the `lake` manifest and the Mathlib cache hash in `NEMOFLASH.md`.
 
+## Implementation status
+
+Written; not run in a fork, since the fork repository does not exist yet (#11).
+- The queue holds series 1 to 9, 23 commits, in `fork/patches/`. `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours].
+- `[rfc0002 2/2]` adds the fork's own CI under `.github/` alone: `lint`, `quick`, `sums`, `lean`, `slow` and `gpu` workflows, and `.github/nemoflash/lint.py`, a stdlib copy of `tools/fork.py lint`. The YAML parses and every `run` block passes `bash -n` [ours]. No workflow has run, and the runner labels (`nemoflash-p1`, `-p2`, `-p3`) are ours, to be registered.
+- `python3 tools/fork.py submodule` checks a mounted `third_party/flashprove`: its recorded commit, its merge base with the pin, and the lint. Here it prints `MISSING` and exits 3, since the submodule does not exist yet [ours: `tests/test_fork.py`].
+- Found while implementing: §3 rule 5 lets the fork add only `NEMOFLASH.md` at the top level, so the lint script lives under `.github/`, not `tools/`.
+
 ## References
 
 - Upstream: `README.md` (lines 3, 148, 152), `ARCHITECTURE.md` (lines 16, 24, 61–65), `AGENTS.md`, `NOTICE`, `THIRD_PARTY.md`, `build.sh`, `lean/README.md`, `lean/RUNS.md`

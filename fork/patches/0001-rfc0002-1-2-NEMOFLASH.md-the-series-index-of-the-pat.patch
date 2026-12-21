@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 08:27:29 +0000
-Subject: [PATCH 1/5] [rfc0002 1/1] NEMOFLASH.md: the series index of the patch
- queue
+Subject: [PATCH 01/23] [rfc0002 1/2] NEMOFLASH.md: the series index of the
+ patch queue
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -20,7 +20,7 @@ NemoFlash-RFC: 0002
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
 new file mode 100644
-index 0000000..88367c5
+index 00000000..d4b8510d
 --- /dev/null
 +++ b/NEMOFLASH.md
 @@ -0,0 +1,15 @@
@@ -38,4 +38,4 @@ index 0000000..88367c5
 +
 +| Series | RFC | Commits (by tag) | Upstream files touched | Tests added | Status |
 +|---|---|---|---|---|---|
-+| 1 | 0002 | `[rfc0002 1/1]` | `NEMOFLASH.md` (new) | none | written |
++| 1 | 0002 | `[rfc0002 1/2]` | `NEMOFLASH.md` (new) | none | written |

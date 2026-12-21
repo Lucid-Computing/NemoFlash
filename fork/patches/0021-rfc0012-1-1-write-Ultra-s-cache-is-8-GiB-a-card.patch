@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Sun, 20 Dec 2026 09:41:41 +0000
+Subject: [PATCH 21/23] [rfc0012 1/1] write: Ultra's cache is 8 GiB a card
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Why: for Nemotron, run/write.py settings() sets no
+kv_cache_memory_bytes, so vLLM gives its cache all that
+gpu_memory_utilization 0.85 leaves beside the weights. On 8xH200 with
+Ultra's FP8 experts that is some 40 GB a card, and asleep (--sleeps)
+the cache waits in host memory beside the weights, some 0.9 TB pinned
+instead of 0.65 (RFC 0012 §3, §4; estimates). As for Maverick's
+CACHE_BYTES, a bound fixes it: 8 GiB a card, which holds 128 seats at
+1K and 64 at 8K by RFC 0012 §3's estimate. The trigger is the
+config's width: NemotronH (ssm_state_size) 8192 wide or more is Ultra;
+Super is 4096 and Nano 2688 wide, and their settings are unchanged.
+--seats stays the knob for max_num_seqs (RFC 0012 §2: 128 at 1K).
+No hf_overrides for layers_block_type: whether vLLM 0.32 reads Ultra's
+list form is RFC 0012's V1, which has not run, and an override for it
+can't be written without that; a comment says so. The writer's
+settings change no proof, score or verdict: functions/versions.py
+stays.
+Touches: run/write.py, tests/ultra_writer.py (new), tests/quick.sh,
+tests/README.md
+Tests: python3 tests/ultra_writer.py | says ok (in quick.sh): widths
+8192, 4096 and 2688, with and without --seats, list form and a
+quantized copy; vLLM itself was not run
+NemoFlash-RFC: 0012
+---
+ NEMOFLASH.md          |  1 +
+ run/write.py          |  3 +++
+ tests/README.md       |  1 +
+ tests/quick.sh        |  2 +-
+ tests/ultra_writer.py | 31 +++++++++++++++++++++++++++++++
+ 5 files changed, 37 insertions(+), 1 deletion(-)
+ create mode 100644 tests/ultra_writer.py
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 946f66c0..cb17d735 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -19,6 +19,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 5 | 0006 | `[rfc0006 1/4]` to `[rfc0006 4/4]` | `functions/hybrid/experts.py`, `functions/hybrid/rules.py`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MixExperts.lean`, `lean/README.md`, `spec/TAKEN.md`, `tests/takes.py` | rows in `tests/takes.py` (shared 16384, 2^19 rows a card); two `decide +kernel` examples in `lean/KL/MixExperts.lean` | written, not run: no Lean build or `check.sh`; 2^19 rows (Plan A) provisional until RFC 0007's planner dry run |
+ | 6 | 0009 | `[rfc0009 1/4]` to `[rfc0009 4/4]` | `functions/exact/card.py`, `functions/exact/takes.py`, `prover/main.cpp`, `prover/program.cpp`, `run/long/fit.py`, `run/long/setup.py`, `run/setup.py`, `start.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_card.py` | `tests/ultra_card.py` (unset or 84.9e9 gives upstream's rooms byte for byte; refused values; fit; `kept_gib`) | written, not run: rooms for H200 are [est] until RFC 0003's A1 measures the card; the PK-digest test has not run |
+ | 7 | 0008 | `[rfc0008 1/1]` | `functions/hybrid/gains.py`, `run/long/setup.py`, `run/setup.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_gains.py` | `tests/ultra_gains.py` (the file's form, Super's and Ultra's layers) | written, not run: no conversion has met a gains file; the real file waits on the calibration run |
++| 8 | 0012 | `[rfc0012 1/1]` | `run/write.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_writer.py` | `tests/ultra_writer.py` (8 GiB for 8192 wide; Super and Nano unchanged) | written, not run: vLLM has not run; no `hf_overrides` fallback until V1 runs |
+ 
+ ## Open items
+ 
+diff --git a/run/write.py b/run/write.py
+index 239ff3f2..1661ed80 100644
+--- a/run/write.py
++++ b/run/write.py
+@@ -199,6 +199,9 @@ def settings(weights, most, cards, seats=None, sleeps=False):
+             if "quantization_config" in config
+             else dict(quantization="online", quantization_config={"moe": "fp8_per_channel"})
+         )
++        if inner.get("hidden_size", 0) >= 8192:  # Nemotron 3 Ultra; Super is 4096 wide (NEMOFLASH.md)
++            own["kv_cache_memory_bytes"] = 8 << 30  # a card's cache, as for Maverick: else vLLM takes the card's rest, and asleep it waits on the host
++        # Ultra gives its blocks as words (layers_block_type). Whether vLLM reads them is NemoFlash RFC 0012's V1, not run; till then hf_overrides adds no pattern.
+     elif inner.get("num_local_experts") == 128 and config["model_type"].startswith("llama4"):
+         own = dict(
+             max_num_seqs=1024,
+diff --git a/tests/README.md b/tests/README.md
+index 8d186bf6..2cc38c80 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -38,6 +38,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | ultra_config.py | Nemotron 3 Ultra's config form, its blocks as words, reads as Super's form; a list that disagrees or names an unknown kind is refused. setup.py --pinned names files missing from a SHA-256 list or other than it. On safetensors heads alone, Ultra's dtypes and its layers that predict further tokens pass bf16's checks, a router in F32 doesn't, and the frame names its 108 blocks (NEMOFLASH.md). |
+ | ultra_card.py | Rooms of planner and setup by NEMOFLASH_CARD_BYTES: upstream's when it is unset or an H100's, and larger by what a larger card holds more. A fit's card without nvidia-smi, or an H200 that it reads by name. Setup's disk for kept trees past codes of 2^34 (NEMOFLASH.md). |
+ | ultra_gains.py | A reviewed file of gains gives a pair for each layer of the frame with a MoE block; other forms, lengths and ranges are refused (setup.py --gains, NEMOFLASH.md). |
++| ultra_writer.py | The writer's settings for a NemotronH config as wide as Nemotron 3 Ultra bound its cache to 8 GiB a card, and are otherwise those of Super's width (NEMOFLASH.md). |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/quick.sh b/tests/quick.sh
+index fe963e11..4a90826a 100755
+--- a/tests/quick.sh
++++ b/tests/quick.sh
+@@ -39,7 +39,7 @@ sh tests/tape.sh $D --cards 2 --sides 2 --set '{"tape": "11 6 24 112 16", "posit
+ python3 tests/indexed.py $D | says ok
+ for x in 1 2 8; do python3 tests/reading.py $D/$x $x | says ok; done
+ python3 tests/cells.py; python3 tests/cells.py bent; python3 tests/cells.py wider; python3 tests/formats.py; python3 tests/schema.py; python3 tests/budgets.py
+-python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok; python3 tests/ultra_config.py | says ok; python3 tests/ultra_card.py | says ok; python3 tests/ultra_gains.py | says ok
++python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok; python3 tests/ultra_config.py | says ok; python3 tests/ultra_card.py | says ok; python3 tests/ultra_gains.py | says ok; python3 tests/ultra_writer.py | says ok
+ python3 tests/each_field.py | says ok
+ python3 tests/harm.py $D | says ok
+ python3 tests/served.py | says ok; python3 tests/labels.py | says ok
+diff --git a/tests/ultra_writer.py b/tests/ultra_writer.py
+new file mode 100644
+index 00000000..19dff421
+--- /dev/null
++++ b/tests/ultra_writer.py
+@@ -0,0 +1,31 @@
++# Copyright 2026 NemoFlash authors
++# SPDX-License-Identifier: Apache-2.0
++"""The writer's settings (run/write.py): a NemotronH config 8192 wide, as Nemotron 3 Ultra is, gets a cache of 8 GiB a card and else
++what one 4096 wide, as Super is, gets; Super's and Nano's get no bound, as before; --seats still sets the seats (NEMOFLASH.md)."""
++
++import json
++import sys
++import tempfile
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
++from run import write
++
++NEMOTRON = dict(model_type="nemotron_h", ssm_state_size=128, num_attention_heads=64, num_key_value_heads=2, intermediate_size=5120)
++
++
++def settings(config, **more):
++    with tempfile.TemporaryDirectory() as folder:
++        Path(folder, "config.json").write_text(json.dumps(config))
++        own = write.settings(Path(folder), 1024, 8, **more)
++        return own | {"model": None}
++
++
++for seats in None, 128:
++    wide, usual = (settings(NEMOTRON | {"hidden_size": d}, seats=seats) for d in (8192, 4096))
++    assert wide == usual | {"kv_cache_memory_bytes": 8 << 30} and "kv_cache_memory_bytes" not in usual, seats
++    assert wide["max_num_seqs"] == (seats or 64) and wide["tensor_parallel_size"] == 8 and wide["hf_overrides"] == {"head_dtype": "float32"}
++    assert settings(NEMOTRON | {"hidden_size": 2688}, seats=seats) == usual
++    listed = NEMOTRON | {"hidden_size": 8192, "layers_block_type": ["mamba", "moe", "attention"]}
++    assert settings(listed, seats=seats) == wide and settings(listed | {"quantization_config": {}}, seats=seats)["kv_cache_memory_bytes"] == 8 << 30
++print("ok")

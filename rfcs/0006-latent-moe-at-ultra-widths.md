@@ -129,7 +129,7 @@ This changes the frame's matrix names and the pick gather (`gathered`). It adds 
 
 `E.latent ≤ 2 ^ 11` (`MixExperts.lean:14`), `c["latent"] <= 2**11` (`experts.py:37`) and `latent=(…, 128, 128, 2048)` (`takes.py:12`) are all inclusive, so Ultra is admitted with **no change**.
 
-The 2^267 latent term in `total.size` above, and the `_ < (2 : ℚ) ^ (267 : ℕ)` step in `MixExpertsTotal.lean:112`, were proved for every latent ≤ 2^11, so 2048 is covered.
+The 2^267 latent term in `total.size` above, and the `_ < (2 : ℚ) ^ (267 : ℕ)` step in `MixExpertsTotal.lean:111`, were proved for every latent ≤ 2^11, so 2048 is covered.
 
 The variable `entry : Var := ⟨E.latent - 1, 144⟩` reaches 2047, and the latent axes `l1 = latent // 128 = 16, l2 = 2, l3 = 2, l4 = 32` (`experts.py:41`) take it.
 
@@ -200,6 +200,16 @@ Lean bounds each sum exactly through these lemmas. The GPU computes them exactly
 2. **R2. A table indexed by `fellow` or `band` has a fixed size** that 16383 or 511 exceeds. *Action:* grep `146` (their tag) across `lean/KL` and `functions/hybrid`, and build.
 3. **R3. Latent 2048 shows a GPU-side bug** unseen at 1024. *Action:* test 3 at full widths before any full-size run.
 4. **R4. Ultra's shared-expert activations** hit relu²'s clamp (2^15) more often than Super's. *Action:* [RFC 0008](0008-numerics-calibration.md) measures this.
+
+## Implementation status
+
+Written, not run. Series 5 is `[rfc0006 1/4]` to `[rfc0006 4/4]` in `fork/patches/`; `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The B5 spike is in [docs/research/06-b5-spike.md](../docs/research/06-b5-spike.md).
+- 1/4: `Experts.ok`'s shared bound to `2 ^ 14`, with two `decide +kernel` examples at Ultra's sizes. `total.size`'s closing goal keeps its shape (2^267 + 2^228 ≤ 2^272). Not built.
+- 2/4, 3/4: Python's shared bound to 16384; B5 by Plan A, 2^19 rows a card (`takes.py` pool·max ≤ 2^22, the cards line ≤ 2^19). The spike read the planner and kernels and found no fixed-size structure behind 2^18; Plan A stays provisional until RFC 0007's planner dry run and test 4.
+- 4/4: `ULTRA_WIDE` beside `WIDE`. It keeps `WIDE`'s gated half, which in 64 layers gives about 2.40e12 weights against `51*LAYER` = 1.33e12 [ours, arithmetic; `functions/exact/takes.py:45`]; RFC 0010 shrinks it.
+- The soundness review also found prover thresholds exactly at 2^19: `prover/gram.cu:19`, `product.cu:30`, `sumcheck.cu:773`, `foldrows.cu:17` and `varying.cu:55` [up]. Each chooses a path, and none refuses. They are added to the spike note. Rows past 2^18 a card are untested ground until a toy steps past them.
+- `tests/lean_sums.sh` fails from series 4 on, by design: `run/lean.sums` is a listed-key file and names upstream's Lean sum. `NEMOFLASH.md` lists this as an open item.
+- Found while implementing: the 2^267 step is at `MixExpertsTotal.lean:111` (fixed above); upstream's edge row in `tests/takes.py` (1024×2176 refused) is taken under 2^22 and moves to 1024×4096 / 1024×4224.
 
 ## References
 

@@ -7,15 +7,21 @@ The FlashProve fork's patch queue (RFC 0002), kept here until the fork repositor
 | `patches/` | `git format-patch` files on upstream `c0b901329435f3060a9b98720529ef1d5575ae69` (v0.20.0), branch `ultra/0.20.0`, in order |
 | `ultrawide-limits.json` | The bounds the queue proposes (status `proposed`), as an overlay on `configs/flashprove-limits.json` for `tools/nemotron_params.py --overlay` |
 
-The series written so far:
+The series written so far (`NEMOFLASH.md` in the queue has a row for each, with the files it touches and its tests):
 
 | Patches | Series | What |
 |---|---|---|
-| 0001 | `[rfc0002 1/1]` | `NEMOFLASH.md`: the series index and the fork's rules |
-| 0002–0004 | `[rfc0004 1/3..3/3]` | The NemotronH config normaliser at every `config.json` reader, and `examples/nemotron-ultra.model` |
-| 0005 | `[rfc0007 1/1]` | The hybrid depth cap, 48 to 64 |
+| 0001–0002 | 1 `[rfc0002 1/2..2/2]` | `NEMOFLASH.md`, and the fork's own CI under `.github/` |
+| 0003–0007 | 2 `[rfc0004 1/5..5/5]` | The NemotronH config normaliser at every `config.json` reader, `examples/nemotron-ultra.model`, `--pinned`, and tests 5 to 7 |
+| 0008 | 3 `[rfc0007 1/1]` | The hybrid depth cap, 48 to 64 |
+| 0009–0011 | 4 `[rfc0005 1/3..3/3]` | Mamba2 to 256 heads and 32 a group: Lean `Scan.ok` and ten proofs, a two-pass `addStates`, the Python bounds |
+| 0012–0015 | 5 `[rfc0006 1/4..4/4]` | Shared hidden to 2^14 (Lean and Python), 2^19 expert rows a card, `ULTRA_WIDE` |
+| 0016–0019 | 6 `[rfc0009 1/4..4/4]` | Rooms that grow by `NEMOFLASH_CARD_BYTES`; H200s taken; disk for kept trees |
+| 0020 | 7 `[rfc0008 1/1]` | `run/setup.py --gains` |
+| 0021 | 8 `[rfc0012 1/1]` | An 8 GiB KV cache a card for Ultra in the writer |
+| 0022–0023 | 9 `[rfc0010 1/2..2/2]` | Ultra's bf16 texts (1K, 8K) and RFC 0014's rung 5 |
 
-**None of it has run.** The patches are replayed on the pin and linted by `tools/fork.py check`, and every Python file they change compiles. No upstream test or script has run on them. Running them needs the fork's machine and an unprivileged account (upstream's `AGENTS.md`).
+**Little of it has run.** The patches are replayed on the pin and linted by `tools/fork.py check`, and every Python file they change compiles. On CPU, upstream's `tests/takes.py`, `spec.py`, `members.py` and `host.py` (with an H200's card) and the queue's `ultra_*` tests end ok on CPU, run as an unprivileged account with upstream's `PYTHONPATH=.:tests` and torch 2.9.1+cpu, not the hash-pinned wheel [ours, 2026-12-20; the open item in `NEMOFLASH.md`]. `python3 start.py test` (all of `quick.sh`, which builds and proves toys), every Lean build, every compile of the CUDA and C++ changes, and every GPU run have not run. Running them needs the fork's machine and an unprivileged account (upstream's `AGENTS.md`).
 
 ```
 python3 tools/fork.py check                  # replay on the pin (clones from GitHub) and lint; CI runs it

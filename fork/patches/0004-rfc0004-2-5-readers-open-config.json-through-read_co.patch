@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 08:27:29 +0000
-Subject: [PATCH 3/5] [rfc0004 2/3] readers: open config.json through
+Subject: [PATCH 04/23] [rfc0004 2/5] readers: open config.json through
  read_config
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -17,22 +17,27 @@ hybrid_override_pattern and otherwise takes Llama's tensor names
 - statement/weights.py own_settings (family hybrid, by HYBRID's names)
   and held;
 - run/setup.py, whose inner feeds probed().
-Unchanged, as RFC 0004 §2 decides: run/setup.py same_checkpoint and
-run/long/setup.py compare raw files; run/text.py reads token ids;
+- run/long/setup.py, whose raw config became inner and reached
+  probed() through steps.unconverted, so a length key of Ultra's would
+  raise KeyError (found in review; RFC 0004 §2 had it unchanged).
+Unchanged, as RFC 0004 §2 decides: run/setup.py same_checkpoint
+compares raw files; run/text.py reads token ids;
 run/write.py hands the native form to vLLM.
 A config in Super's form is read as before, so functions/versions.py
 stays.
-Touches: functions/exact/frame.py, statement/weights.py, run/setup.py
-Tests: tests/ultra_config.py (commit 3/3)
+Touches: functions/exact/frame.py, statement/weights.py, run/setup.py,
+run/long/setup.py
+Tests: tests/ultra_config.py (commit 3/5)
 NemoFlash-RFC: 0004
 ---
  functions/exact/frame.py | 6 +++---
+ run/long/setup.py        | 3 ++-
  run/setup.py             | 3 ++-
  statement/weights.py     | 7 +++++--
- 3 files changed, 10 insertions(+), 6 deletions(-)
+ 4 files changed, 12 insertions(+), 7 deletions(-)
 
 diff --git a/functions/exact/frame.py b/functions/exact/frame.py
-index 498265e..6568558 100644
+index 498265ee..65685584 100644
 --- a/functions/exact/frame.py
 +++ b/functions/exact/frame.py
 @@ -24,7 +24,7 @@ from torch.nn.functional import pad
@@ -62,8 +67,29 @@ index 498265e..6568558 100644
          self.about, self.read, self.alike, self.hollow = self.model.about, self.model.tensor, [], []
          self.pins = frame.get("fixes", {}).get("pins", {})
          if frame.get("cold") and self.model.family == "llama4_text" and self.model.config.get("attn_temperature_tuning", True):
+diff --git a/run/long/setup.py b/run/long/setup.py
+index 4870c654..925f3a10 100644
+--- a/run/long/setup.py
++++ b/run/long/setup.py
+@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
+ sys.path.insert(0, str(ROOT))
+ from batches import Shape
+ from faults import pad
++from functions.ints.known import read_config
+ from own import begun, fence, marked, set_aside, private as closed, sheltered
+ from plan.master import follows
+ from record import APART, chunked, folder_sum
+@@ -547,7 +548,7 @@ def setup():
+     if o.plan not in (None, private / "plans") and o.plan.exists():  # Later calls read it too.
+         steps.mine(o.plan, False) or listed(o.plan) or trusted()
+     (why := not o.plan and rooms.unready(rows)) and sys.exit(why)
+-    config = json.loads((o.checkpoint / "config.json").read_text())
++    config = read_config(o.checkpoint)
+     if config.get("model_type") != "llama4" and not config.get("drawn") and any(x["record"]["function"] in ("ints", "far") for x in rows.values()):
+         sys.exit("These keys are for Llama 4 Maverick.")
+     toy = all(row.get("toy") for row in rows.values())
 diff --git a/run/setup.py b/run/setup.py
-index c6d1615..9398df8 100644
+index c6d1615a..9398df86 100644
 --- a/run/setup.py
 +++ b/run/setup.py
 @@ -61,6 +61,7 @@ from functions.exact.takes import ROOMY, SIZES as BOUNDS
@@ -84,7 +110,7 @@ index c6d1615..9398df8 100644
      toy = header(setup := o.plan / "0/setup.jsonl")["toy"]
      if toy != ("toy" in config) or toy and o.converted and not o.beside:
 diff --git a/statement/weights.py b/statement/weights.py
-index 45645db..8c6b01b 100644
+index 45645db2..8c6b01b0 100644
 --- a/statement/weights.py
 +++ b/statement/weights.py
 @@ -89,11 +89,12 @@ def own_settings(family, folder):

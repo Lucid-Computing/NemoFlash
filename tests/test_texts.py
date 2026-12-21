@@ -5,8 +5,7 @@ doesn't exist yet and fork/patches/ is written only by `tools/fork.py export`, s
 repository can test; once the series is in fork/patches/, the copies must equal what its patches add, as
 texts/nemotron-ultra.model is held to its patch (tests/test_fork.py).
 
-These tests read the texts; they run nothing of FlashProve. `./fp lower`, `./fp check` and the planner have
-not met them ("written, not run").
+These tests read the texts. See test_texts_cli.py to lower and check them with a local FlashProve fork.
 
 Run: python3 -m unittest discover -s tests -v
 """

@@ -17,12 +17,13 @@ e, and both ends are whole powers of two, so the histograms give the hits and fa
 any e exactly; we still mark every override `requires_remeasure`, as §6 asks, because the
 proved function's end-to-end check (§5) must be redone on the member converted with it.
   1. e0 = the converter's exponent (stats.converter_power_exponent of :57).
-  2. Accept if at e0 the headroom is >= 2 octaves over all slices with no hits, and the faint
-     share (mass under the floor) is <= 2^-12.
+  2. Accept if the converter does not refuse e0, the headroom is >= 2 octaves over all slices
+     with no hits, and the faint share (mass under the floor) is <= 2^-12.
   3. Else try e0 +- 1, +- 2 (a larger e moves sums away from the clamp and toward the floor;
      experts_frame.py:69 stores gain / 2^e): the nearest that passes 2 and that the converter
      itself would take (its weight-side assert, experts_frame.py:65-67, and no bit lost, :68,
-     where the run recorded them) is a data change.
+     where the run recorded them) is a data change. A refused e0 needs a fully checked
+     replacement. Without one E3 goes to review and no setup gains are written.
   4. Else: Lean (E2) if every candidate has hits on non-stress texts; Lean (E1) if every
      candidate has a faint share > 2^-10; Lean if none clears both. Otherwise the nearest
      candidate with no non-stress hits and a faint share <= 2^-10 is a partial data change
@@ -117,13 +118,12 @@ def _converter_takes(info: dict, e: int) -> tuple[bool | None, list[str]]:
         if not float(info["sizes_max"]) * float(info["reach"]) < 2.0 ** (e + 15):
             ok = False
             why.append(f"weight-side clamp test fails at 2^{e} (experts_frame.py:66)")
-        faint, usual = (info.get("faint_by_e") or {}).get(str(e)), info.get("usual")
-        if faint is not None and usual is not None and not float(faint) <= float(usual) / 2**12:
-            ok = False
-            why.append(f"weight-side faint test fails at 2^{e} (experts_frame.py:66)")
-    else:
-        ok = None if ok else ok
-    return ok, why
+    faint, usual = (info.get("faint_by_e") or {}).get(str(e)), info.get("usual")
+    if faint is not None and usual is not None and not float(faint) <= float(usual) / 2**12:
+        ok = False
+        why.append(f"weight-side faint test fails at 2^{e} (experts_frame.py:66)")
+    complete = all(x is not None for x in (lossless, info.get("sizes_max"), info.get("reach"), faint, usual))
+    return (ok if complete or not ok else None), why
 
 
 def _state(all_: Accumulator, main: Accumulator | None, e: int) -> dict:
@@ -172,15 +172,19 @@ def decide_gain(stats: Stats, block: int, side: str, hook: str) -> dict:
         return out | {"outcome": "not measured", "cause": [], "e0": None,
                       "reasons": ["the converter's exponent is unknown: the run recorded no weight-side sizes"]}
     s0 = _state(all_, main, e0)
-    out |= {"e0": e0, "at_e0": s0}
+    takes0, why0 = _converter_takes(info, e0)
+    refused = takes0 is False
+    out |= {"e0": e0, "at_e0": s0, "converter_takes": takes0, "converter_why": why0}
     if s0["e1"] == "not measured":
-        return out | {"outcome": "not measured", "cause": ["E1"], "chosen": e0,
+        return out | {"outcome": "not measured", "cause": ["E1"], "chosen": None if refused else e0,
                       "reasons": [f"{hook} kept no mass: the faint share cannot be read"]}
-    if s0["e2"] == "ok" and s0["e1"] == "ok":
+    if not refused and s0["e2"] == "ok" and s0["e1"] == "ok":
         return out | {"outcome": "accept", "cause": [], "chosen": e0, "shift": 0,
                       "reasons": [f"at the converter's 2^{e0}: headroom {_fmt(s0['headroom_octaves'], 2)} "
                                   f"octaves, 0 hits, faint share {_fmt(s0['faint_share'])}"]}
     cause = [r for r, bad in (("E2", s0["e2"] != "ok"), ("E1", s0["e1"] != "ok")) if bad]
+    if refused:
+        cause.append("E3")
     # Toward the clamp's relief first if E2 is the problem, toward the floor's if E1 is.
     up_first = "E2" in cause
     shifts = []
@@ -194,15 +198,19 @@ def decide_gain(stats: Stats, block: int, side: str, hook: str) -> dict:
         takes, why = _converter_takes(info, e)
         cands.append((k, _state(all_, main, e), takes, why))
     out["candidates"] = [{"shift": k, **st, "converter_takes": t, "converter_why": w} for k, st, t, w in cands]
-    usable = [(k, st) for k, st, t, _ in cands if t is not False]
+    usable = [(k, st) for k, st, t, _ in cands if t is True or (t is None and not refused)]
     takes = {k: t for k, _, t, _ in cands}
     unknown = " (the converter's weight-side test at it was not recorded)"
+    original = ", ".join(why0) if refused else _describe(s0)
     for k, st in usable:
         if st["e2"] == "ok" and st["e1"] == "ok":
             return out | {"outcome": "data", "cause": cause, "chosen": e0 + k, "shift": k, "partial": False,
-                          "reasons": [f"at the converter's 2^{e0}: {_describe(s0)}; 2^{e0 + k} clears both "
+                          "reasons": [f"at the converter's 2^{e0}: {original}; 2^{e0 + k} clears both "
                                       f"(headroom {_fmt(st['headroom_octaves'], 2)} octaves, faint share "
                                       f"{_fmt(st['faint_share'])}){unknown if takes[k] is None else ''}; re-measure"]}
+    if refused:
+        return out | {"outcome": "review", "cause": cause, "chosen": None,
+                      "reasons": [f"{original}. No checked shift by one or two powers clears both activation limits."]}
     pool = [(0, s0)] + usable
     if all(st["e2"] == "main_hits" for _, st in pool):
         return out | {"outcome": "lean", "cause": ["E2"], "chosen": e0,
@@ -282,6 +290,9 @@ def _gain_rows(gains: list[dict]) -> dict:
                 rows["E3"]["reasons"].append(f"{where}: override 2^{s['e0']} -> 2^{s['chosen']}")
             elif o == "not measured":
                 rows["E3"]["outcome"] = _worse(rows["E3"]["outcome"], "not measured")
+            elif "E3" in cause:
+                rows["E3"]["outcome"] = _worse(rows["E3"]["outcome"], o)
+                rows["E3"]["reasons"].append(f"{where}: {s['reasons'][0]}")
             elif o in ("lean", "review"):
                 rows["E3"]["reasons"].append(f"{where}: no override settles it ({o}); see E1/E2")
     rows["E1"]["worst"] = None if worst_faint is None else f"faint share {_fmt(worst_faint[0])} at the converter's exponent ({worst_faint[1]})"
@@ -543,7 +554,7 @@ def gain_file(result: dict, stats: Stats) -> dict:
             e0, chosen = s.get("e0"), s.get("chosen", s.get("e0"))
             conv.append(e0)
             pair.append(chosen)
-            source[letter] = "override" if s["outcome"] == "data" else ("converter" if e0 is not None else "unknown")
+            source[letter] = "override" if s["outcome"] == "data" else ("converter" if chosen is not None else "unknown")
             why.append(f"{letter}: {s['outcome']}: {s['reasons'][0]}")
         pairs.append(pair)
         reasons.append("; ".join(why))
@@ -563,7 +574,7 @@ def gain_file(result: dict, stats: Stats) -> dict:
         "note": ("pairs[i] = [p, q] for the i-th MoE layer in block order; the converter divides the latent and shared "
                  "gains by 2^p and 2^q (upstream:functions/hybrid/experts_frame.py:53-70,126-128). gain_bits_by_layer "
                  "is the same, indexed by FlashProve layer as the converter reads it; null where unread. A null in a "
-                 "pair means the converter's exponent is unknown: the file must not be ingested until it is filled."),
+                 "pair means no usable exponent was selected. Do not ingest a file containing an incomplete pair."),
         "pairs": pairs, "reasons": reasons, "moe_layers": moe_layers, "blocks": blocks,
         "gain_bits_by_layer": by_layer, "entries": entries,
     }
@@ -701,6 +712,8 @@ def write_outputs(result: dict, stats: Stats, out_dir, control: Stats | None = N
     }
     if (setup := setup_gains_file(gain)) is not None:
         texts["gains.json"] = json.dumps(setup, indent=1, allow_nan=False)
+    elif (out / "gains.json").exists():
+        raise FileExistsError(f"{out / 'gains.json'} would be stale. Use a fresh output directory.")
     if eval_ is not None:
         texts["eval-sample.json"] = json.dumps(eval_, indent=1, sort_keys=True, allow_nan=False)
     files = {}

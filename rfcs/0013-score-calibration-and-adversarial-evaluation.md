@@ -135,14 +135,14 @@ This replaces the first draft's interval, the percentile interval of 2,000 boots
   | 0.995 | 0.00 | 0.67 | 0.94 | 1.00 |
   | 1.0 | 0.00 | 1.00 | 1.00 | 1.00 |
 
-  When one miss fails a group (`--allowed 0`), the gate passes about as often as a cell has no miss at all: 0.67 at 0.99 with 1,800 prompts.
+  When one miss fails a group (`--allowed 0`), the gate passes 0.67 of the time at 0.99 with 1,800 prompts. A cell with no miss at all, chance 0.99^60 ≈ 0.55 there, always clears it; some cells with one miss do too [ours: `eval/analyze.py power --allowed 0`].
 - *Choice.*
   - The eight gated honest cells (en, ja, pl, es × T ∈ {0, 1} at 1K) get 1,800 prompts (m = 60).
   - D8's English cells at 8K get 1,800. Its Japanese and Polish cells (bar 0.75) get 900: the gate passes 0.81 of the time at a true 0.95 and 0.99 at 0.98 [ours].
   - D8's A3 cells at 8K get 1,200 (m = 40). An A3 that never passes clears ≤ 0.10 every time; one that passes 1% of groups clears it 0.09 of the time [ours].
-  - Ungated cells keep 300 (m = 10). That still separates "≥ 90%" from "≤ 30%" at α = 0.05 with power > 0.95 on disjoint groups (exact binomial), and the redrawn upper bound is about 0.27 when no group passes.
+  - Ungated cells keep 300 (m = 10). That still separates "≥ 90%" from "≤ 30%" at α = 0.05 with power > 0.95 on disjoint groups (exact binomial), and the redrawn upper bound is about 0.27 when no group passes [ours: critical value 6 of 10, size 0.047, power 0.998; `u_bounds`].
   - Headline cells (A1, A3 in English; H in the thin languages at T = 0) keep 900 prompts (m = 30).
-- The first draft's 300 prompts per gated cell, and 120 at 8K, could not pass the gates under any valid interval.
+- The first draft's 300 prompts per gated cell, and 120 at 8K, could not pass the gates under any valid interval [ours: `u_needed_m` gives m ≥ 31 for 0.90 and m ≥ 11 for 0.75, against m = 10 and 4].
 
 **Power (AUC).** Upstream's honest and sibling means differ by several units per token [up: `guide/scores.md:29`]. At n = 300 per arm, a true AUC of 0.90 has a 95% interval half-width of ≈ 0.03 (Hanley–McNeil) [est].
 

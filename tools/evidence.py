@@ -7,8 +7,8 @@ proxy: a *numeric block* is a paragraph, list item or table row that holds a num
 would hold (a size, a count, a unit, a rate), once the numbers that are names are taken out
 (RFC and issue numbers, dates, versions, section marks, hashes, line numbers, code spans,
 link targets, bound names like B4). A numeric block is *covered* when it carries a tag, or:
-  - a table row, when its table's header does, or its caption (the heading or paragraph just
-    above it), or the paragraph just after it (a source note);
+  - a table row, when its table's header does, or its caption (the heading, paragraph or list
+    item just above it), or the paragraph just after it (a source note);
   - a list item, when its list's lead-in (a heading just above it, or a paragraph ending in ':') does.
 Blocks under a "References" heading are citations, not claims, and are skipped.
 
@@ -117,8 +117,8 @@ def blocks(text: str) -> list[Block]:
         if new_group:
             state["group"] += 1
             last = out[-1] if out else None
-            leads = last and (last.kind == "head" or (last.kind == "para" and (
-                kind == "row" or last.text.rstrip().endswith(":"))))
+            leads = last and (last.kind == "head" or (kind == "row" and last.kind == "item") or (
+                last.kind == "para" and (kind == "row" or last.text.rstrip().endswith(":"))))
             state["lead"] = len(out) - 1 if kind in ("item", "row") and leads else -1
         state["kind"], state["start"] = kind, n
 

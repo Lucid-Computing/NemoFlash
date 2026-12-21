@@ -108,6 +108,12 @@ class Blocks(unittest.TestCase):
         bad = [b.text for i, b in enumerate(bl) if evidence.numbers(b.text) and not evidence.covered(bl, i)]
         self.assertEqual(bad, ["- 60 layers"])
 
+    def test_item_captions_a_nested_table(self):
+        doc = "- Power, simulated [ours]:\n\n  | rate | 900 |\n  |---|---|\n  | 0.99 | 0.29 |\n"
+        bl = evidence.blocks(doc)
+        self.assertEqual([b.kind for b in bl], ["item", "row", "row"])
+        self.assertTrue(all(evidence.covered(bl, i) for i in range(len(bl))))
+
     def test_tag_one_sentence_covers_the_paragraph(self):
         self.assertNotIn("Ultra has 256 heads [hf]. It has 60 layers.", self.bad)
 

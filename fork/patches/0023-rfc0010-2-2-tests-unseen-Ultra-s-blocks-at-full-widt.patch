@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:34:53 +0000
-Subject: [PATCH 23/23] [rfc0010 2/2] tests/unseen: Ultra's blocks at full
+Subject: [PATCH 23/24] [rfc0010 2/2] tests/unseen: Ultra's blocks at full
  width, two layers
 
 Why: RFC 0014's rung 5 takes Ultra's text from texts to a verdict at

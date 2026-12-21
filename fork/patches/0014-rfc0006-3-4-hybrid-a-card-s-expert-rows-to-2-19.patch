@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:34:07 +0000
-Subject: [PATCH 14/23] [rfc0006 3/4] hybrid: a card's expert rows to 2^19
+Subject: [PATCH 14/24] [rfc0006 3/4] hybrid: a card's expert rows to 2^19
 
 Why: With 8 cards one holds pool / 8 experts (functions/hybrid/
 experts.py:40), and picked_down lies on (card, member, hidden) rows

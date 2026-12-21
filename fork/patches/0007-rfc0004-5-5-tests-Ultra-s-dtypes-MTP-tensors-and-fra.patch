@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:33:55 +0000
-Subject: [PATCH 07/23] [rfc0004 5/5] tests: Ultra's dtypes, MTP tensors and
+Subject: [PATCH 07/24] [rfc0004 5/5] tests: Ultra's dtypes, MTP tensors and
  frame names on heads alone
 
 Why: RFC 0004's tests 5 to 7. The release's headers hold every tensor in

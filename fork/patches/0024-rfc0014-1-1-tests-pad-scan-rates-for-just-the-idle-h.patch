@@ -1,0 +1,126 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Mon, 21 Dec 2026 13:38:50 +0100
+Subject: [PATCH 24/24] [rfc0014 1/1] tests: pad scan rates for just the idle
+ heads
+
+Why: scan_calls.py added one idle group even with all 256 heads live.
+With OWN=32 and GROUPS=8,8 it wrote 1152 words into room for 1024
+and stopped before the GPU test. The two group counts say how much
+padding to add, from none at Ultra's width to two groups in the new
+test. The original two in three case keeps the same input bytes.
+Touches: tests/scan_calls.py, tests/ultra_scan.py, tests/quick.sh,
+tests/README.md, NEMOFLASH.md
+Tests: python3 tests/ultra_scan.py on CPU. GPU comparison not run.
+NemoFlash-RFC: 0014
+---
+ NEMOFLASH.md        |  1 +
+ tests/README.md     |  1 +
+ tests/quick.sh      |  1 +
+ tests/scan_calls.py |  7 ++++---
+ tests/ultra_scan.py | 35 +++++++++++++++++++++++++++++++++++
+ 5 files changed, 42 insertions(+), 3 deletions(-)
+ create mode 100644 tests/ultra_scan.py
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 4eda3e61..e05b7e2a 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -21,6 +21,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 7 | 0008 | `[rfc0008 1/1]` | `functions/hybrid/gains.py`, `run/long/setup.py`, `run/setup.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_gains.py` | `tests/ultra_gains.py` (the file's form, Super's and Ultra's layers) | written; `tests/ultra_gains.py` ends ok on CPU (see the open item); no conversion has met a gains file |
+ | 8 | 0012 | `[rfc0012 1/1]` | `run/write.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_writer.py` | `tests/ultra_writer.py` (8 GiB for 8192 wide; Super and Nano unchanged) | written; `tests/ultra_writer.py` ends ok on CPU (see the open item); vLLM has not run; no `hf_overrides` fallback until V1 runs |
+ | 9 | 0010 | `[rfc0010 1/2]` to `[rfc0010 2/2]` | `THIRD_PARTY.md`, `examples/ultra-bf16-8K.par`, `examples/ultra-bf16.constraints`, `examples/ultra-bf16.model`, `examples/ultra-bf16.par`, `tests/README.md`, `tests/unseen/ultra.constraints`, `tests/unseen/ultra.model`, `tests/unseen/ultra.par`, `tests/members.py`, `tests/quick.sh`, `tests/slow.sh` | `tests/unseen/ultra.*` (rung 5 of RFC 0014, two layers at Ultra's widths) | written; `tests/members.py` (Ultra's source a member of `ultra-bf16`) and `tests/host.py` with an H200's card end ok on CPU (see the open item); no `./fp lower`, `./fp check` or plan has met the texts; rung 5 needs P1 |
++| 10 | 0014 | `[rfc0014 1/1]` | `tests/README.md`, `tests/quick.sh`, `tests/scan_calls.py`, `tests/ultra_scan.py` | `tests/ultra_scan.py` checks the rate words with zero, one and two idle groups | CPU input generation only. GPU comparison not run. |
+ 
+ ## Open items
+ 
+diff --git a/tests/README.md b/tests/README.md
+index f2dc429a..fcd47b26 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -39,6 +39,7 @@ These first name what the machine lacks, then build verifier/, client/, proved/
+ | ultra_card.py | Rooms of planner and setup by NEMOFLASH_CARD_BYTES: upstream's when it is unset or an H100's, and larger by what a larger card holds more. A fit's card without nvidia-smi, or an H200 that it reads by name. Setup's disk for kept trees past codes of 2^34 (NEMOFLASH.md). |
+ | ultra_gains.py | A reviewed file of gains gives a pair for each layer of the frame with a MoE block; other forms, lengths and ranges are refused (setup.py --gains, NEMOFLASH.md). |
+ | ultra_writer.py | The writer's settings for a NemotronH config as wide as Nemotron 3 Ultra bound its cache to 8 GiB a card, and are otherwise those of Super's width (NEMOFLASH.md). |
++| ultra_scan.py | scan_calls.py writes four rate words per head and pads just the idle heads, including no padding at 256 live heads. Runs on CPU. |
+ | fitted.py, opened.py (slow) | A converter's settings give a text with files, which gives them back; other texts are refused by field. Members of a class give texts that just their own files keep. |
+ | catalog.py | The pages have the catalog's tables, and the semantics name all its words. |
+ | takes.py, unnamed.py (slow) | Texts on both sides of each limit of spec/TAKEN.md. A tree without examples and lists plans the same keys, unless plan/written.txt lists a program. |
+diff --git a/tests/quick.sh b/tests/quick.sh
+index 79f46383..32b23a29 100755
+--- a/tests/quick.sh
++++ b/tests/quick.sh
+@@ -40,6 +40,7 @@ python3 tests/indexed.py $D | says ok
+ for x in 1 2 8; do python3 tests/reading.py $D/$x $x | says ok; done
+ python3 tests/cells.py; python3 tests/cells.py bent; python3 tests/cells.py wider; python3 tests/formats.py; python3 tests/schema.py; python3 tests/budgets.py
+ python3 tests/curves.py; python3 tests/guards.py; python3 tests/noise.py; python3 tests/spec.py | says ok; python3 tests/keys.py $D | says ok; python3 tests/members.py | says ok; python3 tests/catalog.py | says ok; python3 tests/fitted.py; python3 tests/pins_read.py | says ok; python3 tests/ultra_config.py | says ok; python3 tests/ultra_card.py | says ok; python3 tests/ultra_gains.py | says ok; python3 tests/ultra_writer.py | says ok
++python3 tests/ultra_scan.py | says ok
+ python3 tests/each_field.py | says ok
+ python3 tests/harm.py $D | says ok
+ python3 tests/served.py | says ok; python3 tests/labels.py | says ok
+diff --git a/tests/scan_calls.py b/tests/scan_calls.py
+index e1feb176..3cf1acfa 100644
+--- a/tests/scan_calls.py
++++ b/tests/scan_calls.py
+@@ -8,8 +8,8 @@
+ 
+ Kinds may follow DIR. With LONG set, a slot has so many positions, and 1,120 at least. With OWN set, alike for write
+ and check, a group has so many heads, an even number up to 32; past 16 scan_states takes two passes (NEMOFLASH.md,
+-series 4). With GROUPS set, as two numbers such as 8,8, the two layers have so many groups: OWN=32 GROUPS=8,8 is
+-Nemotron 3 Ultra's 256 heads, which scan_steps takes in one block of 256 threads.
++series 4). GROUPS gives the number of live groups and the total, in that order. For Nemotron 3 Ultra's 256 heads,
++use env OWN=32 GROUPS=8,8 before both Python calls. No group is idle in this case.
+ """
+ 
+ import json
+@@ -183,7 +183,8 @@ class Case:
+         self.data[layout][0, -3:] = (positions // 32 - 3) * (mode != "time")
+         model.fill(self.data[numbers], np.array([64 * own, 0, 0, 0, 2**-7, 0, 0, 0]))
+         layout, rate = {"layout": self.fetch(layout)}, self.buffer("int", 4 * heads[1])
+-        self.data[rate][:] = rates(np.r_[rng.uniform(*(-3, 2) if usual else (-30, 30), heads[0]), [256] * own]).ravel()
++        live = rng.uniform(*(-3, 2) if usual else (-30, 30), heads[0])
++        self.data[rate][:] = rates(np.pad(live, (0, heads[1] - heads[0]), constant_values=256)).ravel()
+         for _ in range(1 + (mode == "time")):
+             s = call(
+                 "scan_in",
+diff --git a/tests/ultra_scan.py b/tests/ultra_scan.py
+new file mode 100644
+index 00000000..6d5819e9
+--- /dev/null
++++ b/tests/ultra_scan.py
+@@ -0,0 +1,35 @@
++# Copyright 2026 NemoFlash authors
++# SPDX-License-Identifier: Apache-2.0
++"""Check the scan kernel test inputs on CPU, including the 256-head case (NemoFlash RFC 0014)."""
++
++import json
++import os
++import subprocess
++import sys
++from pathlib import Path
++from tempfile import TemporaryDirectory
++
++import numpy as np
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
++from functions.hybrid.scan_frame import rates
++
++
++def check(own, live, groups):
++    env = dict(os.environ, OWN=str(own), GROUPS=f"{live},{groups}")
++    env.pop("LONG", None)
++    with TemporaryDirectory() as work:
++        script = Path(__file__).with_name("scan_calls.py")
++        subprocess.run([sys.executable, script, "write", work, "usual"], env=env, check=True)
++        first, *lines = map(json.loads, Path(work, "program").read_text().splitlines())
++        assert first["config"]["scan_heads"] == own * groups
++        (name,) = [line["bufs"]["rate"] for line in lines if line.get("name") == "scan_steps"]
++        words = np.fromfile(Path(work, name), "<u2").reshape(own * groups, 4)
++        idle = rates(np.array([256.0])).reshape(4)
++        assert np.array_equal((words == idle).all(1), np.arange(len(words)) >= own * live)
++
++
++check(4, 2, 3)
++check(4, 1, 3)
++check(32, 8, 8)
++print("ok")

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:33:06 +0000
-Subject: [PATCH 02/23] [rfc0002 2/2] ci: the fork's jobs, and the queue's lint
+Subject: [PATCH 02/24] [rfc0002 2/2] ci: the fork's jobs, and the queue's lint
  in the fork
 
 Why: RFC 0002 section 6 gives the fork six CI jobs. Upstream has no

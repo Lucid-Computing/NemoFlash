@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:40:38 +0000
-Subject: [PATCH 20/23] [rfc0008 1/1] setup: --gains FILE hands reviewed gains
+Subject: [PATCH 20/24] [rfc0008 1/1] setup: --gains FILE hands reviewed gains
  to the conversion
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

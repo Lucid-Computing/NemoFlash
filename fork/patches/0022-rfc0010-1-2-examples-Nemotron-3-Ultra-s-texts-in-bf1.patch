@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:34:36 +0000
-Subject: [PATCH 22/23] [rfc0010 1/2] examples: Nemotron 3 Ultra's texts in
+Subject: [PATCH 22/24] [rfc0010 1/2] examples: Nemotron 3 Ultra's texts in
  bf16
 
 Why: RFC 0010 sections 2 to 4 give the texts that say what NemoFlash

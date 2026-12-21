@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:38:23 +0000
-Subject: [PATCH 11/23] [rfc0005 3/3] hybrid: Mamba2 to 256 heads and 32 a
+Subject: [PATCH 11/24] [rfc0005 3/3] hybrid: Mamba2 to 256 heads and 32 a
  group in bf16
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

@@ -75,7 +75,7 @@ These need no dependencies:
 ```
 python3 tools/nemotron_params.py configs/nemotron-3-ultra.json    # exact params, layer grouping, bound verdicts
 python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json       # per-card slots on 80/141/192 GB cards (estimate)
-python3 tools/check_docs.py                                       # RFC front matter, index, links
+python3 tools/check_docs.py                                       # RFC front matter, index, links, evidence tags (tools/evidence.py)
 python3 tools/pin_checkpoint.py --help                            # SHA-256 pin of a checkpoint revision (network)
 python3 tools/nemotron_source.py text configs/nemotron-3-ultra.json --start-token 10   # FlashProve source text
 python3 tools/manifest.py --help                                  # run manifests (RFC 0016)

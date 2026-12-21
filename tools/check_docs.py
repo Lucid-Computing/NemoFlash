@@ -10,6 +10,8 @@ Checks, with no third-party dependencies:
   3. Every relative Markdown link in the repository's .md files resolves to an
      existing file (anchors are not checked; `upstream:` references are not
      links and are ignored).
+  4. No numeric claim in docs/ or rfcs/ goes untagged beyond the listed debt
+     (tools/evidence.py: the ratchet on AGENTS.md's evidence standard).
 
 Exit 0 when clean, 1 with one line per problem otherwise.
 Usage: python3 tools/check_docs.py [REPO_ROOT]
@@ -161,6 +163,9 @@ def main(argv: list[str]) -> int:
     rfcs = check_rfcs(root, errors)
     check_index(root, rfcs, errors)
     check_links(root, errors)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import evidence
+    evidence.check(root, errors)
     for e in errors:
         print(e)
     print(f"check_docs: {len(rfcs)} RFCs, {len(errors)} problem(s)")

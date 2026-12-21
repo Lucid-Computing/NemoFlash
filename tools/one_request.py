@@ -11,7 +11,7 @@ After setup, keep one nonblank UTF-8 prompt line in a fresh D/prompt.
 Use one greedy ask and two fresh writer outputs in this order. Stop on
 any mismatch. Do not retry or select between replies. From the fork run
 
-  ./fp request ask T/text T/commitments.json D/prompt D/asked --limit 1
+  ./fp request ask T/text T/commitments.json D/prompt D/asked --limit 16
   ./fp run SITE D/asked D/control-replies
   ./fp run SITE D/asked D/replies
   cmp D/control-replies D/replies
@@ -32,11 +32,14 @@ RFC 0016 manifests in D/{setup,control,run,take,prove,verify}.json (use
 step other for control, run and take, otherwise the name, key ultra-bf16).
 Use the pinned setup from ops/RUNBOOKS.md or the pinned ./fp commit.
 Only --pinned, --log, --mark and --safeguards (alias --guard) are accepted.
+Record the absolute pin path, kind "other" and its SHA-256 in the setup
+manifest's inputs. The capture helper time_stage.py does this automatically.
 End each manifest promptly. Keep setup and prover logs private and outside D.
 Start the verify manifest after inputs. The inputs line binds the local
 snapshot to the check log.
 
-For process timing, have the launcher bracket only subprocess.run(argv, ...)
+Use time_stage.py to capture a stage after manifest begin. It also handles
+the inputs stamp, sampler and manifest end. For manual timing, bracket the command
 with these samples, after staging and before waiting for the sampler.
 
   started_at = datetime.now(timezone.utc).isoformat()
@@ -245,8 +248,9 @@ def pinned_setup(command, site):
         value = value if joined else next(args, "")
         require(value and not value.startswith("-"), "expected setup option value")
         options[flag] = value
-    require(Path(options.get("--pinned", "")).name == manifest.PIN.name, "expected pinned setup")
-    return "--guard" in options
+    pin = Path(options.get("--pinned", ""))
+    require(pin.is_absolute() and pin.name == manifest.PIN.name, "expected an absolute checkpoint pin")
+    return "--guard" in options, pin
 
 
 def timestamp(m, field):
@@ -271,6 +275,12 @@ def process_interval(path, m, started, ended):
             and abs((after - before).total_seconds() - (end - start) / 1e9) <= 0.01,
             "invalid process interval")
     return start, end
+
+
+def verifier_command(d, trusted):
+    return ["python3", "check.py", str(trusted / "verifier"), str(trusted / "commitments.json"),
+            str(d / "proved/verifier"), "--requests", str(d / "requests"), "--text", str(trusted / "text"),
+            "--exact", "--show", "--kept", "--lean", "needed"]
 
 
 def runs(d, trusted):
@@ -304,7 +314,9 @@ def runs(d, trusted):
     require(len({m["run_id"] for m in records.values()}) == len(records), "repeated run ID")
     run, take, prove, verify = (records[k] for k in ("run", "take", "prove", "verify"))
     site = run["command"][2]
-    supplied = pinned_setup(records["setup"]["command"], site)
+    supplied, pin_path = pinned_setup(records["setup"]["command"], site)
+    pins = [x for x in records["setup"]["inputs"] if x["name"] == str(pin_path)]
+    require(len(pins) == 1 and pins[0].get("sha256") == sha(manifest.PIN), "setup pin digest mismatch")
     for stage, output in WRITERS.items():
         m = records[stage]
         require(m["command"] == ["./fp", "run", site, str(d / "asked"), str(d / output)]
@@ -316,10 +328,7 @@ def runs(d, trusted):
             and take["hardware"]["hostname_hash"] == verify["hardware"]["hostname_hash"]
             and prove["command"] == ["./fp", "prove", site, str(d / "replies"), str(d / "proved")],
             "expected the same client and only the second output for take and prove")
-    require(verify["command"] == ["python3", "check.py", str(trusted / "verifier"), str(trusted / "commitments.json"),
-                                  str(d / "proved/verifier"), "--requests", str(d / "requests"), "--text",
-                                  str(trusted / "text"), "--exact", "--show", "--kept", "--lean", "needed"],
-            "unexpected verifier call")
+    require(verify["command"] == verifier_command(d, trusted), "unexpected verifier call")
     require(prove["last_line"] == f"proved: {d / 'proved'}", "missing proof release")
     return records, process, supplied
 

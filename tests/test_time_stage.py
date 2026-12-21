@@ -1,0 +1,97 @@
+"""Use tiny local processes to exercise the actual timing and manifest path."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import one_request as audit
+
+
+class Stage(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.d = self.base / "operator"
+        self.d.mkdir()
+        self.stage = "control"
+        self.cmd = [sys.executable, "-c", "import sys; sys.stderr.write('first\\n'); print('last', end='')"]
+        self.ident = "20261221T090000Z-P1-control-synthetic"
+        self.live = self.base / "runs" / self.ident / "MANIFEST.json"
+        self.live.parent.mkdir(parents=True)
+
+    def begin(self, step="other"):
+        m = audit.read(next((ROOT / "tests/fixtures/manifests").glob("*-P1-commit-ultra-bf16.json")))
+        m.update(run_id=self.ident, step=step, cwd=str(self.base), started_at=audit.manifest.now(),
+                 command=self.cmd, status="running", last_line=None, exit_code=None, inputs=[],
+                 wall_seconds=None, ended_at=None, log_sha256=None)
+        self.live.write_text(json.dumps(m))
+
+    def capture(self, code, *options):
+        cli = [sys.executable, str(ROOT / "tools/time_stage.py"), str(self.d), self.stage, self.ident,
+               *options, "--", *self.cmd]
+        result = subprocess.run(cli, cwd=self.base, capture_output=True, text=True,
+                                env=dict(os.environ, NEMOFLASH_OUT=str(self.base)), timeout=20)
+        self.assertEqual(code, result.returncode, result.stdout + result.stderr)
+        return result
+
+    def test_command_log_and_sidecar(self):
+        self.begin()
+        self.capture(0)
+        m = audit.read(self.live)
+        self.assertEqual(m, audit.read(self.d / "control.json"))
+        self.assertEqual(audit.log(self.d, "control", m), ["first", "last"])
+        start, end = audit.process_interval(self.d / "control.timing.json", m, audit.timestamp(m, "started_at"),
+                                            audit.timestamp(m, "ended_at"))
+        self.assertGreater(end, start)
+        self.assertEqual(m["exit_code"], 0)
+        self.assertLessEqual((end - start) / 1e9, m["wall_seconds"] + 0.05)
+
+    def test_failure_retains_the_exit_code_and_last_line(self):
+        self.cmd[-1] = "print('NO (synthetic)'); raise SystemExit(2)"
+        self.begin()
+        self.capture(2)
+        m = audit.read(self.live)
+        self.assertEqual((m["status"], m["last_line"], m["exit_code"]), ("failed", "NO (synthetic)", 2))
+        self.assertEqual(audit.read(self.d / "control.timing.json")["exit_code"], 2)
+
+    def test_refuse_different_invocation_and_reusing_an_existing_log(self):
+        self.begin()
+        self.cmd.append("other")
+        self.capture(3)
+        self.assertFalse(any(self.d.iterdir()))
+        self.cmd.pop()
+        log = self.d / "control.log"
+        log.write_text("existing control")
+        self.capture(3)
+        self.assertEqual(log.read_text(), "existing control")
+        self.assertEqual(audit.read(self.live)["status"], "running")
+
+    def test_setup_records_the_actual_pin_and_keeps_log_separate(self):
+        self.stage = "setup"
+        script = self.base / "run/setup.py"
+        script.parent.mkdir()
+        script.write_text("print('synthetic setup only')\n")
+        pin = self.base / audit.manifest.PIN.name
+        self.cmd = ["python3", "run/setup.py", "/checkpoint", "/keys", "/site", "--pinned", str(pin)]
+        self.begin("setup")
+        pin.write_text("wrong bytes")
+        private = self.base / "setup.log"
+        self.capture(3, "--private-log", str(private))
+        self.assertFalse(private.exists())
+        pin.write_bytes(audit.manifest.PIN.read_bytes())
+        self.capture(3, "--private-log", str(self.d / "setup.log"))
+        self.capture(0, "--private-log", str(private))
+        self.assertEqual(audit.read(self.live)["inputs"],
+                         [dict(name=str(pin), kind="other", sha256=audit.sha(audit.manifest.PIN))])
+        self.assertFalse((self.d / "setup.log").exists())
+        self.assertTrue(private.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

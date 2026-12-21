@@ -74,6 +74,8 @@ class OneRequest(unittest.TestCase):
         raw = f"{lines}\nexit code {code}\n".encode()
         (self.d / f"{name}.log").write_bytes(raw)
         order = ["setup", "control", "run", "take", "prove", "verify"]
+        if name == "setup":
+            m["inputs"] = [{"name": str(one.manifest.PIN), "kind": "other", "sha256": one.sha(one.manifest.PIN)}]
         start = datetime(2027, 1, 15, 8, 15, tzinfo=timezone.utc) + timedelta(minutes=2 * order.index(name))
         m.update(run_id=f"{start:%Y%m%dT%H%M%SZ}-P1-{name}-synthetic",
                  step="other" if name in ("control", "run", "take") else name,
@@ -288,6 +290,15 @@ class OneRequest(unittest.TestCase):
         for args in (["--log", "--converted=/other"], ["--guard", "/a", "--safeguards", "/b"],
                      ["--log=/log"]):
             write(setup, m | dict(command=m["command"] + args))
+            self.transcript()
+            self.cli(3)
+
+    def test_setup_filename_does_not_establish_the_pin(self):
+        setup = self.d / "setup.json"
+        m = one.read(setup)
+        pin, = m["inputs"]
+        for inputs in ([], [pin, pin], [pin | {"sha256": "0" * 64}], [pin | {"name": "/other/" + one.manifest.PIN.name}]):
+            write(setup, m | {"inputs": inputs})
             self.transcript()
             self.cli(3)
 

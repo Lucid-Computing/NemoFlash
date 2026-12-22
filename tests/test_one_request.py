@@ -118,11 +118,13 @@ class OneRequest(unittest.TestCase):
                                "--requests", d / "requests", "--text", t / "text", "--exact", "--show",
                                "--kept", "--lean", "needed"], 3, raw, code)
 
-    def cli(self, expected, action="report", show=False):
+    def cli(self, expected, action="report", show=False, rescaled=False):
         out, err = io.StringIO(), io.StringIO()
         args = [action, str(self.d), "--trusted", str(self.t)]
         if show:
             args.append("--show-text")
+        if rescaled:
+            args.append("--rescaled-ultra")
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = one.main(args)
         self.assertEqual(code, expected, err.getvalue())
@@ -266,6 +268,58 @@ class OneRequest(unittest.TestCase):
                 self.transcript()
                 self.cli(3)
                 write(d / f"{stage}.json", original)
+
+    def test_rescaled_identity_across_all_six_stages(self):
+        # Parser fixtures only. The client sees the provider's recorded paths,
+        # without needing a copy of the derived checkpoint.
+        self.transcript()
+        self.assertNotIn("rescaled_ultra", self.cli(0))
+        self.cli(3, rescaled=True)
+        stages = ("setup", "control", "run", "take", "prove", "verify")
+        for stage in stages:
+            path = self.d / f"{stage}.json"
+            if stage == "verify":
+                self.transcript()
+            m = one.read(path)
+            m["model"]["weights"] = "converted"
+            if stage == "setup":
+                m["command"] = ["./fp", "commit", "/keys", "/derived/checkpoint", "/site",
+                                "--pinned", "/derived/derived.sha256"]
+                m["inputs"].append(dict(name=m["command"][-1], kind="other", sha256=one.DERIVED_SHA256))
+            write(path, m)
+        self.cli(3)
+        self.assertEqual(self.cli(0, rescaled=True)["rescaled_ultra"],
+                         dict(derivation="RFC 0018", source_manifest_sha256=one.SOURCE_SHA256,
+                              derived_manifest_sha256=one.DERIVED_SHA256))
+        for stage in stages:
+            path = self.d / f"{stage}.json"
+            row = one.read(path)
+            write(path, row | {"model": one.manifest.pinned_model()})
+            with self.assertRaisesRegex(one.Invalid, f"wrong {stage} manifest"):
+                one.runs(self.d, self.t, rescaled=True)
+            write(path, row)
+
+    def test_rescaled_setup_requires_the_derived_checkpoint_and_both_pins(self):
+        pin = Path("/derived/derived.sha256")
+        self.assertEqual(one.sha(one.manifest.PIN), one.SOURCE_SHA256)
+        for prefix in (["./fp", "commit", "/keys", "/derived/checkpoint"],
+                       ["python3", "run/setup.py", "/derived/checkpoint", "/keys"]):
+            cmd = [*prefix, "/site", "--pinned", str(pin)]
+            self.assertEqual(one.pinned_setup(cmd, "/site", rescaled=True), (False, pin))
+            with self.assertRaises(one.Invalid):
+                one.pinned_setup(cmd, "/site")
+            for wrong in (cmd[:-1] + ["/other/derived.sha256"], cmd + ["--converted", "/weights"],
+                          cmd[:-1] + [str(one.manifest.PIN)]):
+                with self.assertRaises(one.Invalid):
+                    one.pinned_setup(wrong, "/site", rescaled=True)
+        source = dict(name="/operator/" + one.manifest.PIN.name, kind="other", sha256=one.SOURCE_SHA256)
+        derived = dict(name=str(pin), kind="other", sha256=one.DERIVED_SHA256)
+        one.check_setup_inputs([source, derived], pin, True)
+        for a, b in ((source, derived), (derived, source)):
+            for wrong in ([a], [a, b, b], [a, b | {"sha256": a["sha256"]}],
+                          [a, b | {"kind": "other-model"}], [a, b | {"name": Path(b["name"]).name}]):
+                with self.assertRaises(one.Invalid):
+                    one.check_setup_inputs(wrong, pin, True)
 
     def test_only_pinned_fresh_setup_modes(self):
         setup = self.d / "setup.json"

@@ -116,6 +116,12 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 
 [ours] The run retained hashes and measurement records. The large files were in temporary job memory. This measured a full conversion using the planner prefix. A serving site still needs its own pinned setup with the actual programs. This result does not establish logit equivalence, a calibration corpus pass, a model commitment or an inference proof.
 
+## Recording one derived request
+
+[ours] For this member, use the `checkpoint` directory and its sibling `derived.sha256` from the same derivation. Supply the latter to setup with `--pinned`. Begin each of the six run manifests with `--weights converted`. Use `--rescaled-ultra` on each `tools/time_stage.py` call and on `tools/one_request.py report`. Omit it on `inputs`, which records the same verifier input snapshot for either member.
+
+[ours] Capture checks both file lists before and after setup. The report checks both recorded digests and the model label at each stage. The default continues to require the release. Checking lists alone says nothing about the bytes read by the prover. Setup must still check the files, and the client needs independent commitments for the derived weights and a kept verifier key.
+
 ## References
 
 - [ours] [RFC 0008](0008-numerics-calibration.md) and [RFC 0011](0011-lean-keep-listing-and-trust.md).

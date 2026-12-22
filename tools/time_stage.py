@@ -7,11 +7,13 @@ Then run this helper under the allocation in place of that command. For example
 
     python3 /path/to/tools/time_stage.py D control ID -- ./fp run SITE D/asked D/control-replies
 
-Give all paths as absolute paths. For setup and prove, supply --private-log FILE
+Give canonical absolute paths. For setup and prove, supply --private-log FILE
 outside D. For verify, supply --trusted T. The helper adds the input snapshot,
 separates verifier stderr, samples resource use, records a monotonic interval,
 ends the manifest and copies it into D. It never schedules a job or selects a
 command from disk. Use on operator-owned inputs only. No retries.
+For RFC 0018, begin every manifest with --weights converted and pass
+--rescaled-ultra before -- on every stage. Setup records both pin files.
 """
 import argparse
 from contextlib import ExitStack
@@ -61,14 +63,14 @@ def measure(command, run_id, log, stderr, stamp=None):
                 start_ns=start, end_ns=end, log_sha256=audit.sha(Path(log.name))), sampler.wait()
 
 
-def capture(d, stage, run_id, command, private_log=None, trusted=None):
+def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescaled=False):
     require(re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-P[123]-[a-z0-9-]+", run_id), "invalid run ID")
     m = manifest.read(run_id)
     require(not manifest.validate(m) and m["status"] == "running" and m["run_id"] == run_id
             and m["command"] == command and m["step"] == STEPS[stage] and m["cwd"] == str(Path.cwd())
-            and m["key"] == "ultra-bf16" and m["model"] == manifest.pinned_model() and not m["fork_dirty"],
+            and m["key"] == "ultra-bf16" and m["model"] == audit.expected_model(rescaled) and not m["fork_dirty"],
             "expected the active Ultra manifest for this exact command and directory")
-    require(d.is_dir() and d.is_absolute(), "expected an absolute operator directory")
+    require(d.is_dir() and d == d.resolve(), "expected a canonical absolute operator directory")
     timing, record = d / f"{stage}.timing.json", d / f"{stage}.json"
     require(not any(p.exists() or p.is_symlink() for p in (timing, record)), "stage already recorded")
     if stage in ("setup", "prove"):
@@ -79,15 +81,15 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None):
         require(not private_log, "unexpected --private-log")
         log = d / f"{stage}.log"
     if stage == "setup":
-        _, pin = audit.pinned_setup(command, command[4])
-        require(pin.read_bytes() == manifest.PIN.read_bytes(), "setup pin differs from the project")
-        require(all(x["name"] != str(pin) for x in m["inputs"]), "pin already recorded")
-        m["inputs"].append(dict(name=str(pin), kind="other", sha256=audit.sha(manifest.PIN)))
+        _, pin = audit.pinned_setup(command, command[4], rescaled=rescaled)
+        pins = audit.setup_inputs(pin, rescaled)
+        m["inputs"].extend(pins)
+        audit.check_setup_inputs(m["inputs"], pin, rescaled)
         manifest.write(m)
     stamp = None
     if stage == "verify":
-        require(trusted and trusted.is_absolute(), "verify needs --trusted")
-        stamp = audit.inventory(d.resolve(), trusted.resolve())[0]
+        require(trusted and trusted == trusted.resolve(), "verify needs a canonical absolute --trusted directory")
+        stamp = audit.inventory(d, trusted)[0]
         require(command == audit.verifier_command(d, trusted), "unexpected verifier call")
     with ExitStack() as stack:
         stdout = stack.enter_context(log.open("x+b"))
@@ -98,7 +100,8 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None):
     require(not sampler and interval["log_sha256"] == completed["log_sha256"]
             and interval["exit_code"] == completed["exit_code"], "incomplete capture")
     if stage == "setup":
-        require(audit.sha(pin) == m["inputs"][-1]["sha256"], "setup pin changed")
+        require(audit.setup_inputs(pin, rescaled) == pins, "setup pin changed")
+        audit.check_setup_inputs(completed["inputs"], pin, rescaled)
     save(timing, interval)
     save(record, completed)
     return interval["exit_code"]
@@ -111,6 +114,7 @@ def main(argv):
     parser.add_argument("run_id")
     parser.add_argument("--private-log", type=Path)
     parser.add_argument("--trusted", type=Path)
+    parser.add_argument("--rescaled-ultra", action="store_true", help="require the RFC 0018 derived member")
     if "--" not in argv or argv[-1] == "--":
         if "-h" in argv or "--help" in argv:
             parser.print_help()
@@ -120,7 +124,8 @@ def main(argv):
     args = parser.parse_args(argv[:i])
     os.umask(0o077)
     try:
-        return capture(args.directory, args.stage, args.run_id, argv[i+1:], args.private_log, args.trusted)
+        return capture(args.directory, args.stage, args.run_id, argv[i+1:], args.private_log, args.trusted,
+                       rescaled=args.rescaled_ultra)
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
         print(f"time_stage: {error}", file=sys.stderr)
         return 3

@@ -4,14 +4,14 @@ r"""Audit one local Ultra BF16 exact-writer run. Never launches FlashProve.
 Use an operator-owned directory D and an independent client directory T.
 T holds commitments.json (model, safeguards, vk, text, optional vouched),
 the unpacked verifier/ key and text/. Never use pins from the proof sender.
-Use absolute paths and the same client's state for ask, take and check. Use
+Use canonical absolute paths and the same client's state for ask, take and check. Use
 the first check of this fresh ask. Commit checks can still be cached.
 
 After setup, keep one nonblank UTF-8 prompt line in a fresh D/prompt.
 Use one greedy ask and two fresh writer outputs in this order. Stop on
 any mismatch. Do not retry or select between replies. From the fork run
 
-  ./fp request ask T/text T/commitments.json D/prompt D/asked --limit 16
+  ./fp request ask T/text T/commitments.json D/prompt D/asked --limit 1
   ./fp run SITE D/asked D/control-replies
   ./fp run SITE D/asked D/replies
   cmp D/control-replies D/replies
@@ -34,6 +34,11 @@ Use the pinned setup from ops/RUNBOOKS.md or the pinned ./fp commit.
 Only --pinned, --log, --mark and --safeguards (alias --guard) are accepted.
 Record the absolute pin path, kind "other" and its SHA-256 in the setup
 manifest's inputs. The capture helper time_stage.py does this automatically.
+For RFC 0018 use --weights converted at manifest begin and --rescaled-ultra
+on all six time_stage.py calls and the report. Give setup the absolute
+CHECKPOINT_DIR/checkpoint and --pinned CHECKPOINT_DIR/derived.sha256
+from the same derive run. Keep both the source and derived pin records.
+The verifier still needs independent commitments for the derived member.
 End each manifest promptly. Keep setup and prover logs private and outside D.
 Start the verify manifest after inputs. The inputs line binds the local
 snapshot to the check log.
@@ -75,6 +80,9 @@ from nemotron_source import layer_list
 
 MODEL = manifest.ROOT / "texts/ultra-bf16/ultra-bf16.model"
 WRITERS = {"control": "control-replies", "run": "replies"}
+# RFC 0018 and run/ultra_ingest.py. These identify two different file lists.
+SOURCE_SHA256 = "ce700824401beb1733ee31ede75fa9f5e2000b2ce69e85d2d660150e8f313ba8"
+DERIVED_SHA256 = "d3fd831462e3a7793849c95f6899529c524ad2626f4b85b2ef8ce871aacb2847"
 
 
 class Invalid(ValueError):
@@ -232,7 +240,14 @@ def request(d, trusted):
     return own, receipt, prompt, decoded, ending, padding, facts, hits
 
 
-def pinned_setup(command, site):
+def expected_model(rescaled):
+    if rescaled:
+        require(sha(manifest.PIN) == SOURCE_SHA256, "wrong RFC 0018 source manifest")
+        return manifest.pinned_model() | {"weights": "converted"}
+    return manifest.pinned_model()
+
+
+def pinned_setup(command, site, *, rescaled=False):
     # fp:199-203 rejects assignment syntax. run/setup.py:1285-1297 accepts
     # it, including for options that reuse another site's weights.
     direct = command[:2] == ["python3", "run/setup.py"]
@@ -249,8 +264,35 @@ def pinned_setup(command, site):
         require(value and not value.startswith("-"), "expected setup option value")
         options[flag] = value
     pin = Path(options.get("--pinned", ""))
-    require(pin.is_absolute() and pin.name == manifest.PIN.name, "expected an absolute checkpoint pin")
+    name = "derived.sha256" if rescaled else manifest.PIN.name
+    require(pin.is_absolute() and pin.name == name, "expected an absolute checkpoint pin")
+    if rescaled:
+        checkpoint = Path(command[2 if direct else 3])
+        require(checkpoint == pin.parent / "checkpoint", "expected the checkpoint from the same derive directory")
     return "--guard" in options, pin
+
+
+def setup_inputs(pin, rescaled):
+    """Compare local lists before and after setup. Native --pinned checks the files themselves."""
+    if not rescaled:
+        require(pin.read_bytes() == manifest.PIN.read_bytes(), "setup pin differs from the project")
+        return [dict(name=str(pin), kind="other", sha256=sha(manifest.PIN))]
+    require(sha(pin) == DERIVED_SHA256, "wrong RFC 0018 derived manifest")
+    require(sha(manifest.PIN) == SOURCE_SHA256, "wrong RFC 0018 source manifest")
+    return [dict(name=str(pin), kind="other", sha256=DERIVED_SHA256),
+            dict(name=str(manifest.PIN), kind="other", sha256=SOURCE_SHA256)]
+
+
+def check_setup_inputs(inputs, pin, rescaled):
+    """The client can audit the setup manifest on a different host without provider files."""
+    pins = [x for x in inputs if x["name"] == str(pin)]
+    expected = DERIVED_SHA256 if rescaled else sha(manifest.PIN)
+    require(len(pins) == 1 and pins[0]["kind"] == "other" and pins[0].get("sha256") == expected,
+            "setup pin digest mismatch")
+    if rescaled:
+        sources = [x for x in inputs if Path(x["name"]).name == manifest.PIN.name]
+        require(len(sources) == 1 and Path(sources[0]["name"]).is_absolute() and sources[0]["kind"] == "other"
+                and sources[0].get("sha256") == SOURCE_SHA256, "source pin digest mismatch")
 
 
 def timestamp(m, field):
@@ -283,15 +325,16 @@ def verifier_command(d, trusted):
             "--exact", "--show", "--kept", "--lean", "needed"]
 
 
-def runs(d, trusted):
+def runs(d, trusted, *, rescaled=False):
     stages = {"setup": "setup", "control": "other", "run": "other", "take": "other", "prove": "prove", "verify": "verify"}
     records = {k: read(d / f"{k}.json") for k in stages}
     pin = read(manifest.LIMITS)["upstream_commit"]
+    model = expected_model(rescaled)
     previous, process = None, {}
     last_gpu_end = 0
     for k, m in records.items():
         require(not manifest.validate(m) and m["step"] == stages[k] and m["key"] == "ultra-bf16"
-                and m["upstream_pin"] == pin and m["model"] == manifest.pinned_model()
+                and m["upstream_pin"] == pin and m["model"] == model
                 and m["fork_dirty"] is False and m["fork_commit"] == records["run"]["fork_commit"]
                 and hex64(m["hardware"]["hostname_hash"]),
                 f"wrong {k} manifest, key, fork or model")
@@ -314,9 +357,8 @@ def runs(d, trusted):
     require(len({m["run_id"] for m in records.values()}) == len(records), "repeated run ID")
     run, take, prove, verify = (records[k] for k in ("run", "take", "prove", "verify"))
     site = run["command"][2]
-    supplied, pin_path = pinned_setup(records["setup"]["command"], site)
-    pins = [x for x in records["setup"]["inputs"] if x["name"] == str(pin_path)]
-    require(len(pins) == 1 and pins[0].get("sha256") == sha(manifest.PIN), "setup pin digest mismatch")
+    supplied, pin_path = pinned_setup(records["setup"]["command"], site, rescaled=rescaled)
+    check_setup_inputs(records["setup"]["inputs"], pin_path, rescaled)
     for stage, output in WRITERS.items():
         m = records[stage]
         require(m["command"] == ["./fp", "run", site, str(d / "asked"), str(d / output)]
@@ -409,9 +451,9 @@ def writer(d, stage, m, tokens, hits, wall):
     return {"up_seconds_rounded": float(up[1]), "loop_seconds_rounded": float(end[2]), "tokens": int(end[3])}
 
 
-def report(d, trusted, show_text=False):
+def report(d, trusted, show_text=False, *, rescaled=False):
     stamp, sizes = inventory(d, trusted)
-    records, process, supplied = runs(d, trusted)
+    records, process, supplied = runs(d, trusted, rescaled=rescaled)
     operation = {k: m["wall_seconds"] for k, m in records.items()}
     seconds = {k: ns / 1e9 for k, ns in process.items()}
     own, receipt, prompt, decoded, ending, padding, facts, hits = request(d, trusted)
@@ -432,6 +474,8 @@ def report(d, trusted, show_text=False):
         "scope": "one greedy request, operator capture only, no independent verification by this analyzer",
         "fork_commit": records["run"]["fork_commit"], "upstream_pin": records["run"]["upstream_pin"],
         "model": records["run"]["model"], "key": records["run"]["key"],
+        **({"rescaled_ultra": {"derivation": "RFC 0018", "source_manifest_sha256": SOURCE_SHA256,
+                               "derived_manifest_sha256": DERIVED_SHA256}} if rescaled else {}),
         "inputs_sha256": stamp.split()[-1], "verify_log_sha256": records["verify"]["log_sha256"],
         "run_ids": {k: m["run_id"] for k, m in records.items()},
         "files": ["prompt", "asked", *WRITERS.values(), "requests", "proved/verifier", "control.log", "run.log", "verify.log"],
@@ -457,13 +501,15 @@ def main(argv=None):
     parser.add_argument("directory", type=Path)
     parser.add_argument("--trusted", type=Path, required=True)
     parser.add_argument("--show-text", action="store_true", help="include the prompt and decoded reply in the local report")
+    parser.add_argument("--rescaled-ultra", action="store_true", help="require the RFC 0018 derived member in the report")
     args = parser.parse_args(argv)
     try:
         d, trusted = args.directory.resolve(), args.trusted.resolve()
         if args.action == "inputs":
+            require(not args.rescaled_ultra, "--rescaled-ultra applies to report only")
             print(inventory(d, trusted)[0])
             return 0
-        result = report(d, trusted, args.show_text)
+        result = report(d, trusted, args.show_text, rescaled=args.rescaled_ultra)
         print(json.dumps(result, indent=2, allow_nan=False))
         return result["client"]["exit_code"]
     except Invalid as error:

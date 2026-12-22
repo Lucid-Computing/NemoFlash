@@ -72,6 +72,40 @@ class Stage(unittest.TestCase):
         self.assertEqual(log.read_text(), "existing control")
         self.assertEqual(audit.read(self.live)["status"], "running")
 
+    def test_operator_path_alias_is_refused_before_capture(self):
+        self.begin()
+        alias = self.base / "alias"
+        alias.symlink_to(self.d, target_is_directory=True)
+        self.d = alias
+        self.assertIn("canonical absolute", self.capture(3).stderr)
+        self.assertFalse((alias / "control.log").exists())
+
+    def test_converted_stage_needs_an_explicit_opt_in(self):
+        self.begin()
+        self.capture(3, "--rescaled-ultra")
+        m = audit.read(self.live)
+        m["model"]["weights"] = "converted"
+        self.live.write_text(json.dumps(m))
+        self.capture(3)
+        self.assertFalse((self.d / "control.log").exists())
+        self.capture(0, "--rescaled-ultra")
+        self.assertEqual(audit.read(self.d / "control.json")["model"], audit.expected_model(True))
+
+    def test_rescaled_setup_rejects_the_original_pin_even_if_renamed(self):
+        self.stage = "setup"
+        pin = self.base / "derived.sha256"
+        pin.write_bytes(audit.manifest.PIN.read_bytes())
+        self.cmd = ["python3", "run/setup.py", str(self.base / "checkpoint"), "/keys", "/site", "--pinned", str(pin)]
+        self.begin("setup")
+        m = audit.read(self.live)
+        m["model"]["weights"] = "converted"
+        self.live.write_text(json.dumps(m))
+        private = self.base / "setup.log"
+        result = self.capture(3, "--private-log", str(private), "--rescaled-ultra")
+        self.assertIn("wrong RFC 0018 derived manifest", result.stderr)
+        self.assertFalse(private.exists())
+        self.assertEqual(audit.read(self.live)["inputs"], [])
+
     def test_setup_records_the_actual_pin_and_keeps_log_separate(self):
         self.stage = "setup"
         script = self.base / "run/setup.py"

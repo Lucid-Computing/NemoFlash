@@ -24,7 +24,21 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 | 0025 | 11 `[rfc0011 1/1]` | Bind the lowerer to the two changed KL fingerprints and check the branch's FV source identity and build products |
 | 0026 | 12 `[rfc0018 1/1]` | Derive the reversible Ultra BF16 representation and run the unmodified native filler with a separate 1K, eight-slot profile |
 
-**Little of it has run.** The patches are replayed on the pin and linted by `tools/fork.py check`, and every Python file they change compiles. On CPU, upstream's `tests/takes.py`, `spec.py`, `members.py` and `host.py` (with an H200's card) and the queue's `ultra_*` tests end ok on CPU, run as an unprivileged account with upstream's `PYTHONPATH=.:tests` and torch 2.9.1+cpu, not the hash-pinned wheel [ours, 2026-12-20; the open item in `NEMOFLASH.md`]. `python3 start.py test` (all of `quick.sh`, which builds and proves toys), every Lean build, every compile of the CUDA and C++ changes, and every GPU run have not run. Running them needs the fork's machine and an unprivileged account (upstream's `AGENTS.md`).
+## Checks on the queue
+
+[ours] `tools/fork.py check` replays the patches on the pin, lints the queue and compiles changed Python files. The 2026-12-20 CPU checks covered `takes.py`, `spec.py`, `members.py`, `host.py` with H200 parameters and the queue's `ultra_*` tests. That environment used `PYTHONPATH=.:tests` and torch 2.9.1+cpu. The hash-pinned wheel check remains open in `NEMOFLASH.md`.
+
+[measured] The following runs used Linux x86-64 on 2026-12-22. The first used the queue through 0025 (`c1f0619`). The others included 0026 (`8910397`). Logs are in the private run archive.
+
+| Run | Result | Log |
+|---|---|---|
+| `20261222T081752Z-P3-natlean-1-job-14049` | Built KL, lower and emit. `kld check` returned `provable` for both Ultra parameter files. | `natlean-14049/build.log`, `check.log` and `small.log` |
+| `20261222T085227Z-P3-natproof-1-job-14124` | Proof checks reached the build comparison. `check.sh: FAILED: builds: not all are in ../SUMS`. The historical release list is unchanged. | `natproof-14124/proofs.log` |
+| `20261222T085021Z-P3-natcuda-1-job-14139` | Built the CPU and CUDA programs, including the dry planner and the SM90a prover. | `natcuda-14139/CPU.log`, `CUDA.log` and `dry.log` |
+| `20261222T090041Z-P3-natcard-1-job-14196` | On one H200, the card test checked and cleared 3.2 GB. | `natcard-14196/health.log` |
+| `20261222T093348Z-P3-nattrans-4-job-14280` | The verifier translation and compiler MIR comparison passed. | `nattrans-14280/translate.log` and `alike.log` |
+
+[measured] [RFC 0018](../rfcs/0018-reversible-ultra-ingest.md#implementation-status) records the full CPU conversion and its independent checks. [ours] These runs leave `python3 start.py test`, release approval, model commitment and a verified reply open.
 
 ```
 python3 tools/fork.py check                  # replay on the pin (clones from GitHub) and lint; CI runs it

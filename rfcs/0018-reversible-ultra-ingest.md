@@ -71,7 +71,7 @@ upstream-pin: c0b901329435f3060a9b98720529ef1d5575ae69
 
 [est] One complete original occupies 1,121,078,233,729 bytes. The 15 new payload files add about 69.65 GiB. One complete set of transposed expert matrices alone takes `48 × 512 × 2 × 5120 × 2048 × 2 = 1,030,792,151,040` bytes. The forecast for all conversion binaries is 1,040,442,245,072 bytes, plus text and path-dependent layout data. On a 2,688 GiB CPU allocation this leaves about 605 GiB for work buffers and other costs. Do not copy the other shards. This estimate excludes the provider's trees, keys, software and GPU work.
 
-[est] GPU HBM use for this CPU conversion is zero. At 400 MB/s, fetching 1.12 TB takes about 47 minutes. Full conversion time, commitment time, proving time and proof size are unknown until measured. Changing only the member does not justify a performance claim.
+[measured] The CPU run below used no GPUs. The timings cover input processing. Commitment time, proving time, proof size and verification time need separate measurements.
 
 ## Test and acceptance plan
 
@@ -100,7 +100,21 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 
 ## Implementation status
 
-[ours] The draft is in series 12, patch 0026. [measured] Job 14098 on a Linux x86-64 CPU allocation passed the first five pinned shard checks, the native guard layout and the 31,006,720-word round trip for block 1 (`natprefix-14098/first5.log`). The full conversion is a separate measurement. No key or proof is established by that component test.
+[ours] The draft is in series 12, patch 0026. [measured] Job 14098 on a Linux x86-64 CPU allocation passed the first five pinned shard checks, the native guard layout and the 31,006,720-word round trip for block 1 (`natprefix-14098/first5.log`). That component test covered one block.
+
+[measured] Full run `20261222T084017Z-P2-natconvert-2-job-14102` on fork `8910397ad2566173c7a865a3eed2a2d7f176113d` finished in 4,807.5 s on a 128-CPU, 2,688 GiB allocation. The private run log is `out-mi355x-02/logs/20261222T084017Z-P2-natconvert-2-job-14102.log`. Timings below are wall seconds for individual commands from `natconvert-14102/*.time`. They exclude the wrapper and preflight.
+
+| Stage | Seconds | Evidence under `natconvert-14102/` |
+|---|---:|---|
+| Prepare the source files, including 220 network transfers | 2,312.20 | `transfer.json`, `verified.jsonl` |
+| Check all source pins, derive 15 shards, reverse and recheck | 372.55 | `derived/identity.json` |
+| Compare the changed BF16 words and unmodified bytes in all 15 shards independently | 19.04 | `words.json` |
+| Check all derived pins, run the unmodified filler and hash the output | 1,866.28 | `fill.log`, `conversion.json`, `converted.sha256` |
+| Verify the derived pins, routed stacks and length tables independently | 221.66 | `stacks.log`, `stacks/summary.json` |
+
+[measured] All 232 files matched the original pins. The predicted derived list matched the actual list. The total changed was 336,168 neuron pairs and 1,376,944,128 BF16 words. Filling took 1,674.70 s within the fourth stage. The 60-layer frame includes 108 blocks, both ends and a stand-in safeguard. The 714 binary files took 1,040,442,245,072 bytes, excluding the path-dependent layout and text files. The independent stack check matched all 49,152 routed matrices across 48 blocks, or 515,396,075,520 BF16 words. It ended with `PASS`.
+
+[ours] The run retained hashes and measurement records. The large files were in temporary job memory. This measured a full conversion using the planner prefix. A serving site still needs its own pinned setup with the actual programs. This result does not establish logit equivalence, a calibration corpus pass, a model commitment or an inference proof.
 
 ## References
 

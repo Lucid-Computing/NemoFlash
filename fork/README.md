@@ -21,6 +21,8 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 | 0021 | 8 `[rfc0012 1/1]` | An 8 GiB KV cache a card for Ultra in the writer |
 | 0022–0023 | 9 `[rfc0010 1/2..2/2]` | Ultra's bf16 texts (1K, 8K) and RFC 0014's rung 5 |
 | 0024 | 10 `[rfc0014 1/1]` | `tests/ultra_scan.py` checks the scan test inputs on CPU, including 256 live heads with no padding |
+| 0025 | 11 `[rfc0011 1/1]` | Bind the lowerer to the two changed KL fingerprints and check the branch's FV source identity and build products |
+| 0026 | 12 `[rfc0018 1/1]` | Derive the reversible Ultra BF16 representation and run the unmodified native filler with a separate 1K, eight-slot profile |
 
 **Little of it has run.** The patches are replayed on the pin and linted by `tools/fork.py check`, and every Python file they change compiles. On CPU, upstream's `tests/takes.py`, `spec.py`, `members.py` and `host.py` (with an H200's card) and the queue's `ultra_*` tests end ok on CPU, run as an unprivileged account with upstream's `PYTHONPATH=.:tests` and torch 2.9.1+cpu, not the hash-pinned wheel [ours, 2026-12-20; the open item in `NEMOFLASH.md`]. `python3 start.py test` (all of `quick.sh`, which builds and proves toys), every Lean build, every compile of the CUDA and C++ changes, and every GPU run have not run. Running them needs the fork's machine and an unprivileged account (upstream's `AGENTS.md`).
 

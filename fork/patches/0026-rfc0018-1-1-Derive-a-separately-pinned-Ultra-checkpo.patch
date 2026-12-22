@@ -1,0 +1,606 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Tue, 22 Dec 2026 08:35:35 +0000
+Subject: [PATCH 26/26] [rfc0018 1/1] Derive a separately pinned Ultra
+ checkpoint before native conversion
+
+Why: three latent expert gains fail the original floor and clamp check.
+Keep that refusal and use exact paired BF16 powers of two on the inputs
+of the squared-ReLU experts. Require recovery of each entire source shard
+and pin the derived files separately before running the native filler.
+
+Touches: run/ultra_ingest.py, run/ultra_header.py, run/ultra-1k-8.par,
+tests/ultra_ingest.py and NEMOFLASH.md. No converter predicate, trusted
+key, plan or version number changes.
+
+Tests: python3 -I -B tests/ultra_ingest.py. The first 5 shards match the
+predicted files and inverse digests. The full conversion is a separate run.
+
+NemoFlash-RFC: 0018
+---
+ NEMOFLASH.md          |  15 ++
+ run/ultra-1k-8.par    |   7 +
+ run/ultra_header.py   |  55 +++++++
+ run/ultra_ingest.py   | 354 ++++++++++++++++++++++++++++++++++++++++++
+ tests/ultra_ingest.py | 109 +++++++++++++
+ 5 files changed, 540 insertions(+)
+ create mode 100644 run/ultra-1k-8.par
+ create mode 100644 run/ultra_header.py
+ create mode 100644 run/ultra_ingest.py
+ create mode 100644 tests/ultra_ingest.py
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index e452274..5d71e70 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -23,6 +23,21 @@ Rules (NemoFlash RFC 0002 §3):
+ | 9 | 0010 | `[rfc0010 1/2]` to `[rfc0010 2/2]` | `THIRD_PARTY.md`, `examples/ultra-bf16-8K.par`, `examples/ultra-bf16.constraints`, `examples/ultra-bf16.model`, `examples/ultra-bf16.par`, `tests/README.md`, `tests/unseen/ultra.constraints`, `tests/unseen/ultra.model`, `tests/unseen/ultra.par`, `tests/members.py`, `tests/quick.sh`, `tests/slow.sh` | `tests/unseen/ultra.*` (rung 5 of RFC 0014, two layers at Ultra's widths) | written; `tests/members.py` (Ultra's source a member of `ultra-bf16`) and `tests/host.py` with an H200's card end ok on CPU (see the open item); no `./fp lower`, `./fp check` or plan has met the texts; rung 5 needs P1 |
+ | 10 | 0014 | `[rfc0014 1/1]` | `tests/README.md`, `tests/quick.sh`, `tests/scan_calls.py`, `tests/ultra_scan.py` | `tests/ultra_scan.py` checks the rate words with zero, one and two idle groups | CPU input generation only. GPU comparison not run. |
+ | 11 | 0011 | `[rfc0011 1/1]` | `proved/FV/Exe/Lower.lean`, `proved/FV/Sources.lean`, `proved/README.md`, `readable/README.md`, `run/ultra_build.sh`, `tests/ultra_lower.sh` | `bash tests/ultra_lower.sh` checks the source identities. `KL=/absolute/new/folder bash run/ultra_build.sh` requires a fresh build of KL, lower and emit. | Local build inputs. No listed Ultra key. |
++| 12 | 0018 | `[rfc0018 1/1]` | `run/ultra_ingest.py`, `run/ultra_header.py`, `run/ultra-1k-8.par`, `tests/ultra_ingest.py` | Matched BF16 rows and columns, reversibility, refusal controls and native layout | Separate derived checkpoint. No change to the original converter, verifier or existing keys. |
++
++## Opt-in Ultra ingest
++
++Run with the verified source mounted read-only and the external, pinned SHA-256 list. Use fresh destinations outside both inputs.
++
++```sh
++python3 -I -B tests/ultra_ingest.py
++python3 -I -B -u run/ultra_ingest.py derive "$ORIGINAL" "$PINS" "$DERIVED"
++python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
++```
++
++`derive` first requires the three original refusals. It rewrites 15 shards in new files and links to the unchanged files. Keep the mount in place. The postcondition includes each inverse SHA-256 and the precomputed digest of `derived.sha256`. The paired rescaling preserves a squared-ReLU neuron's value in real arithmetic. It makes no promise of equal rounding.
++
++`fill` independently checks the derived pins and builds the full weight frame, with the stock stand-in safeguard. Its parameter file has one whole 1K slot per card on eight cards. Its header comes from the planner's prefix. Compare with the emitted headers before using a key. The output is conversion evidence only. A provider must separately run normal setup with `$DERIVED/checkpoint` as the member and `--pinned "$DERIVED/derived.sha256"`. Keep the two identities distinct. The key, commitments, proof and independent client acceptance are separate steps.
+
+ ## Open items
+
+diff --git a/run/ultra-1k-8.par b/run/ultra-1k-8.par
+new file mode 100644
+index 0000000..f1f6c1a
+--- /dev/null
++++ b/run/ultra-1k-8.par
+@@ -0,0 +1,7 @@
++protocol P {
++  commitment = Commitment(field = prime128_binary128, code = reed_solomon, hash = blake2b, security = 128, proofs = 17000)
++  work = 23
++  batching = whole
++  keys = [Key(length = 1024, slots = 8)]
++  shown = [batch_count, places, lengths, renewals]
++}
+diff --git a/run/ultra_header.py b/run/ultra_header.py
+new file mode 100644
+index 0000000..92b79cd
+--- /dev/null
++++ b/run/ultra_header.py
+@@ -0,0 +1,55 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Derive the native conversion settings and public guard layout before indexing.
++
++This runs the prefix of the stock planner in a separate process. It cannot
++certify a key or provide any part of a provider's private state.
++"""
++import json
++from pathlib import Path
++import sys
++
++if not __debug__:
++    raise RuntimeError("Ultra layout requires all Python assertions enabled")
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++
++import record
++from functions.hybrid import rules
++from plan import named
++from plan.indexed import Index
++from statement import derive, specified
++
++
++def layout():
++    model, constraints = (ROOT / "examples" / f"ultra-bf16.{k}" for k in ("model", "constraints"))
++    spec, params = specified.given(str(model), str(constraints), str(ROOT / "run/ultra-1k-8.par"))
++    description = derive.recorded(spec, params, ROOT) | {"moves": True, "plans": True}
++    command = record.planner(description, "proof", ROOT, False)
++    assert command[0] == "functions.hybrid.rules" and command[-1] == "25MB"
++    program = rules.planner(rules.WIDE | rules.settings(command[3:]))
++    ends = program.ends()
++    program.all_words()
++    program.start(ends)
++    header = dict(program.F.program.header)
++    named.name_frames(header, program.F.engine.settings.states)
++    header["guarded"] = program.F.guarded
++    config = header["config"]
++    assert header["name"] == "exact" and header["toy"] is False and header["cards"] == 8 and program.F.plan
++    assert config["slots"] == ends.spans == 1 and config["positions"] == config["longest"] == ends.rows == 1024
++    assert not program.layout and not ends.shut and not any(k in header["guards"] for k in ("judge", "classifier"))
++    assert config["turns"] == 8192 and config["ends"] == {"start": 10, "lines": 131072, "at_once": 14}
++    shape = {k: config[k] for k in ("long", *record.SHAPE) if k in config}
++    frame = rules.WIDE | {"positions": config["longest"], "turns": config["turns"], "long": None} | shape
++    fixes = description.get("fixes", {})
++    if "rotary" in fixes and not fixes.get("query_factor"):
++        frame["cold"] = True
++    frame.update(fixes=fixes, begins=config["ends"]["start"])
++    return dict(header=header, frame=frame)
++
++
++if __name__ == "__main__":
++    data = layout()
++    # The planner also runs its rehearsal in a child. Only the parent emits.
++    if Index.pipe is None:
++        with Path(sys.argv[1]).open("x") as out:
++            print(json.dumps(data, sort_keys=True, allow_nan=False), file=out)
+diff --git a/run/ultra_ingest.py b/run/ultra_ingest.py
+new file mode 100644
+index 0000000..4515c12
+--- /dev/null
++++ b/run/ultra_ingest.py
+@@ -0,0 +1,354 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Derive a separately pinned BF16 checkpoint for Ultra, then convert it with the native filler.
++
++    python3 -I -B run/ultra_ingest.py derive ORIGINAL ORIGINAL.sha256 NEW
++    python3 -I -B run/ultra_ingest.py fill NEW FRESH
++
++Keep ORIGINAL mounted read-only and available for the lifetime of NEW.
++The derived model has its own identity. The real-valued ReLU² operation is
++unchanged. This does not imply equality of rounded intermediate computations.
++"""
++import argparse
++import collections
++import hashlib
++import json
++import math
++import os
++from pathlib import Path
++import subprocess
++import sys
++import time
++from concurrent.futures import ThreadPoolExecutor
++
++if not __debug__:
++    raise RuntimeError("Ultra ingest requires all Python assertions enabled")
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++
++import numpy as np
++import torch
++
++from functions.hybrid.frame import Filler
++from functions.ints.known import unpinned
++
++REVISION = "77df655d5e9f8362164ed14dd8b48f8bce657498"
++SOURCE = "ce700824401beb1733ee31ede75fa9f5e2000b2ce69e85d2d660150e8f313ba8"
++DERIVED = "d3fd831462e3a7793849c95f6899529c524ad2626f4b85b2ef8ce871aacb2847"
++BYTES = 1_121_078_233_729
++# Checkpoint block -> original exponent, target exponent, shifted pairs, table SHA-256.
++BLOCKS = {
++    1: (-7, -23, 7570, "2bc236b96025d122b4aadefafae0406fedc0a98e145e1099d28439da47e0fa64"),
++    3: (-4, -20, 72094, "87f1439ff764d7743ca8b02688cbf82cb2d1d24d186937279cc79937025a6b9e"),
++    5: (-3, -11, 256504, "21f40e5ae5e8f709b8eb56b4deea88b3f6b597de2d6eb0383c34d7d30d6daf08"),
++}
++
++
++def digest(path):
++    with path.open("rb") as f:
++        return hashlib.file_digest(f, "sha256").hexdigest()
++
++
++def record(path, value):
++    with path.open("x") as f:
++        print(json.dumps(value, indent=2, sort_keys=True, allow_nan=False), file=f)
++
++
++def roster(path, pins, expected):
++    assert digest(pins) == expected, f"unexpected pin file: {pins}"
++    names = {name: h for h, name in (line.split() for line in pins.read_text().splitlines() if line and not line.startswith("#"))}
++    assert len(names) == 232 and set(names) == {p.name for p in path.iterdir()}, "checkpoint roster"
++    if expected == SOURCE:
++        assert all(not (path / n).is_symlink() for n in names), "mount original files directly"
++    assert sum((path / n).stat().st_size for n in names) == BYTES
++    if why := unpinned(path, pins):
++        raise ValueError(why)
++    print("verified", path, len(names), BYTES, expected, flush=True)
++    return names
++
++
++def shifts(sizes, target):
++    """Only decrease magnitudes. Use multiples of four binary exponents."""
++    assert sizes.dtype == torch.float64 and torch.isfinite(sizes).all() and (sizes >= 0).all()
++    excess = torch.frexp(sizes).exponent - target
++    return torch.where(sizes > 0, -4 * torch.div(excess + 3, 4, rounding_mode="floor").clamp_min(0), 0)
++
++
++def rescale(lines, powers):
++    """Every changed word must be representable exactly and invert bit for bit."""
++    assert lines.dtype == torch.bfloat16 and lines.ndim == 2 and powers.shape == (len(lines),)
++    assert powers.dtype in (torch.int16, torch.int32, torch.int64) and ((powers >= -32) & (powers <= 32)).all()
++    scaled = torch.ldexp(lines.double(), powers[:, None])
++    result = scaled.bfloat16()
++    assert torch.isfinite(result).all() and torch.equal(result.double(), scaled), "inexact or nonfinite BF16 scaling"
++    recovered = torch.ldexp(result.double(), -powers[:, None]).bfloat16()
++    assert torch.equal(recovered.view(torch.int16), lines.view(torch.int16)), "BF16 inverse"
++    return result
++
++
++def changes(filler, block, index, directory, edits):
++    old, target, count, table_hash = BLOCKS[block]
++    kind, norm, source = filler.blocks()[block]
++    assert kind == "E" and source == f"backbone.layers.{block}.mixer."
++    gain = filler.read(norm + ".weight")
++    fc = filler.read(source + "fc1_latent_proj.weight")
++    assert fc.shape == (2048, 8192) and gain.shape == (8192,) and gain.dtype == fc.dtype == torch.bfloat16
++    scale = (fc.double() * gain).norm(dim=1).square().mean().sqrt()
++    sizes = torch.empty((512, 5120), dtype=torch.float64)
++    downs = torch.empty_like(sizes)
++    for expert in range(512):
++        up, down = (filler.read(f"{source}experts.{expert}.{side}_proj.weight") for side in ("up", "down"))
++        assert up.shape == down.T.shape == (5120, 2048) and up.dtype == down.dtype == torch.bfloat16
++        # The same memory order as the native stacked matrices.
++        sizes[expert] = up.T.contiguous().double().norm(dim=0)
++        downs[expert] = down.T.contiguous().double().norm(dim=1)
++    sizes *= scale
++    assert math.frexp(float(sizes.max()))[1] == old and torch.isfinite(downs).all()
++    assert torch.equal((gain / 2.0**target) * 2.0**target, gain)
++    name = f"layer{(block - 1) // 2}/rest/latent_gain"
++    refusal = name + ": floor or clamp would change this model"
++    try:
++        filler.lowered(name, gain, None, sizes, downs, 1.01 * fc.numel() ** 0.5)
++    except AssertionError as error:
++        if str(error) != refusal:
++            raise
++    else:
++        raise AssertionError(f"expected original refusal for {name}")
++    q = shifts(sizes, target)
++    assert int(q.min()) == target - old and int(q.max()) == 0 and not torch.any(q % 4)
++    adjusted = torch.ldexp(sizes, q)
++    assert math.frexp(float(adjusted.max()))[1] == target
++    assert torch.equal(sizes.square() * downs, adjusted.square() * torch.ldexp(downs, -2 * q))
++    which = q != 0
++    table = np.c_[which.nonzero().numpy(), q[which].numpy()].astype("<i2", order="F")
++    path = directory / f"block-{block}-shifts.npy"
++    with path.open("xb") as f:
++        np.save(f, table, allow_pickle=False)
++    assert table.shape == (count, 3) and digest(path) == table_hash, "unexpected shift schedule"
++    for expert in range(512):
++        rows = which[expert].nonzero().flatten()
++        if len(rows):
++            for side, multiplier in (("up", 1), ("down", -2)):
++                tensor = f"{source}experts.{expert}.{side}_proj.weight"
++                edits[index[tensor]].append((tensor, side, rows, multiplier * q[expert, rows]))
++    print("original control", refusal, "shifted pairs", count, flush=True)
++    return dict(block=block, original_refusal=refusal, original_exponent=old, exponent=target, pairs=count, shifts_sha256=table_hash)
++
++
++def rewrite(path, edits, direction):
++    """Apply one side of the round trip in a private, copy-on-write mapping."""
++    assert direction in (1, -1) and edits
++    raw = np.memmap(path, mode="c", dtype=np.uint8)
++    start = 8 + int.from_bytes(raw[:8], "little")
++    assert 8 < start <= min(len(raw), 1 << 20)
++    tensors = json.loads(raw[8:start].tobytes())
++    count = 0
++    assert len({name for name, *_ in edits}) == len(edits)
++    for name, side, rows, powers in edits:
++        entry = tensors[name]
++        lo, hi = entry["data_offsets"]
++        assert entry["dtype"] == "BF16" and side in ("up", "down")
++        assert entry["shape"] == ([5120, 2048] if side == "up" else [2048, 5120])
++        assert 0 <= lo < hi <= len(raw) - start and hi - lo == 2 * 5120 * 2048
++        matrix = torch.from_numpy(raw[start + lo : start + hi]).view(torch.bfloat16).reshape(entry["shape"])
++        lines = matrix if side == "up" else matrix.T
++        before = lines[rows]
++        after = rescale(before, direction * powers)
++        # On this exact release every selected element is nonzero and changes.
++        assert torch.all(before.view(torch.int16) != after.view(torch.int16)), f"unchanged word: {name}"
++        count += before.numel()
++        lines[rows] = after
++    return raw, count
++
++
++def write_shard(original, destination, edits, expected):
++    view, count = rewrite(original, edits, 1)
++    with destination.open("xb") as out:
++        for i in range(0, len(view), 1 << 26):
++            piece = view[i : i + (1 << 26)]
++            assert out.write(piece) == len(piece)
++        out.flush()
++        os.fsync(out.fileno())
++    del piece, view
++    derived = digest(destination)
++    assert count > 0 and derived != expected
++    restored, changed = rewrite(destination, edits, -1)
++    assert count == changed and hashlib.sha256(restored).hexdigest() == expected, f"inverse: {original.name}"
++    print("verified inverse", original.name, count, flush=True)
++    return dict(original=expected, derived=derived, restored=expected, changed_words=count)
++
++
++def layout(directory):
++    # Isolate the planner's forked rehearsal from all threads and checkpoint mappings.
++    path = directory / "conversion-layout.json"
++    assert digest(ROOT / "run/ultra-1k-8.par") == "dce2de178bc575cc409f7b1096bf8df9f880b708a1944e137b75835d5c437943"
++    subprocess.run([sys.executable, "-I", "-B", ROOT / "run/ultra_header.py", path], check=True)
++    data = json.loads(path.read_text())
++    assert data["header"]["config"]["kinds"] == data["frame"]["kinds"]
++    return data
++
++
++def reader(checkpoint, out, frame):
++    filler = Filler(frame, checkpoint, out)
++    assert not any(filler.frame.get(k) for k in ("unlike", "taken", "skipped"))
++    assert not filler.unlike(), filler.unlike()
++    assert filler.frame["layers"] == 60 and filler.frame["pool"] == 512 and filler.frame["width"] == 8192
++    assert filler.frame["ends"] == {"start": 10, "lines": 131072, "at_once": 14}
++    assert collections.Counter(b[0] for b in filler.blocks()) == {"M": 48, "E": 48, "*": 12}
++    config = filler.model.config
++    assert config["model_type"] == "nemotron_h" and config["mlp_hidden_act"] == "relu2"
++    assert config["norm_topk_prob"] is True and config["routed_scaling_factor"] == 5.0
++    assert not config.get("drawn") and "gain_bits_by_layer" not in config
++    assert filler.about["positions"] >= frame["positions"]
++    return filler
++
++
++def separate(source, new):
++    assert not new.is_symlink() and not new.exists(), f"fresh destination required: {new}"
++    assert not new.resolve().is_relative_to(source.resolve()), "never write into the source"
++    new.mkdir(mode=0o700)
++
++
++def materialize(original, pins, new):
++    start = time.monotonic()
++    original = original.resolve(strict=True)
++    names = roster(original, pins, SOURCE)
++    separate(original, new)
++    checkpoint = new / "checkpoint"
++    checkpoint.mkdir()
++    index = json.loads((original / "model.safetensors.index.json").read_text())["weight_map"]
++    assert len(index) == 51023 and set(index.values()) == {n for n in names if n.endswith(".safetensors")}
++    filler = reader(original, new / "original-control", layout(new)["frame"])
++    edits = collections.defaultdict(list)
++    blocks = [changes(filler, b, index, new, edits) for b in BLOCKS]
++    assert len(edits) == 15 and not (new / "original-control").exists()
++    changed = {n: write_shard(original / n, checkpoint / n, edits[n], names[n]) for n in sorted(edits)}
++    for n in names.keys() - edits.keys():
++        (checkpoint / n).symlink_to(original / n)
++    manifest = new / "derived.sha256"
++    with manifest.open("x", encoding="ascii", newline="\n") as out:
++        for name in sorted(names):
++            h = changed[name]["derived"] if name in changed else names[name]
++            print(f"{h}  {name}", file=out)
++    roster(checkpoint, manifest, DERIVED)
++    words = sum(value["changed_words"] for value in changed.values())
++    assert words == 1_376_944_128
++    identity = dict(
++        representation="Ultra BF16 ReLU2 paired powers of two v1",
++        revision=REVISION, original_manifest=SOURCE, derived_manifest=DERIVED, bytes=BYTES,
++        blocks=blocks, shards=changed, changed_words=words, unchanged_files=217, seconds=time.monotonic() - start,
++    )
++    record(new / "identity.json", identity)
++    print("derived", DERIVED, words, "changed BF16 words", flush=True)
++
++
++def prepare(checkpoint, output, data):
++    """Apply the same token mapping as run/setup.py for one whole 1K slot per card."""
++    from run import fill, guard, text
++
++    frame, header = data["frame"], data["header"]
++    planned = guard.planned(header)
++    assert planned["question"] == 23 and planned["clear"] == 3775 and planned["room"] == (60, 8192)
++    assert planned["stated"]["asks"] and planned["stated"]["patterns"] == 2
++    chat_dir = output / "text"
++    text.make(checkpoint, chat_dir, frame["ends"]["start"], planned["clear"], "No", frame["positions"] - planned["question"])
++    chat = text.Chat(chat_dir)
++    assert chat.own_start == chat.start == frame["begins"] == 10 and chat.moved == [4753, 3775] and chat.most == 1001
++    lengths = [len(f["prompt"] + f["reply"]) for f in (fill.filler(chat, i) for i in (0, 1))]
++    assert lengths == [20, 23] and max(lengths) <= chat.most
++    filler = reader(checkpoint, output / "weights", frame)
++    assert not frame["long"] and filler.about["vocabulary"] == frame["ends"]["lines"]
++    order = np.arange(filler.about["vocabulary"])
++    order[chat.moved] = chat.moved[::-1]
++    read = filler.read
++    filler.read = lambda name: read(name)[order] if name in ("model.embed_tokens.weight", "lm_head.weight") else read(name)
++    return filler, planned
++
++
++def safeguard(output, weights, planned):
++    from run import guard
++
++    asked = guard.lay(output / "text", weights, 60, 8192, 131072, own=None, cut=False, **planned)
++    assert len(asked) == planned["question"]
++    assert digest(weights / "safeguard/steps") == "f2c9de960fff8e3ae9f65648dfb5ead3e1f8a0796246dcfb1a8e7068f64525ae"
++    assert digest(weights / "safeguard/words") == "97a4146f5d8d4a4a45ed1d560e8e65c1dcc711d959c69b4e39bfa6e2356ce5f6"
++
++
++def inventory(filler, output):
++    weights = output / "weights"
++    assert {p.name for p in weights.glob("layer*")} == {f"layer{i}" for i in range(60)}
++    assert (weights / "private.json").is_file()
++    for b in BLOCKS:
++        _, target, _, _ = BLOCKS[b]
++        gain = filler.read(f"backbone.layers.{b}.norm.weight") / 2.0**target
++        raw = np.fromfile(weights / f"layer{(b - 1) // 2}/rest/latent_gain", dtype="<i2")
++        assert np.array_equal(raw, gain.view(torch.int16).numpy()), f"gain for block {b}"
++    expected = {}
++    for kind, _, source, *_ in filler.blocks():
++        if kind == "E":
++            expected.update({source + side: 2 * 512 * 2048 * 5120 for side in ("up", "down")})
++            expected[source + "lengths"] = 2 * 8 * 512 * 5120
++    assert len(expected) == 144 and expected == {p.name: p.stat().st_size for p in (weights / "stacks").iterdir()}
++    paths = sorted(p for p in weights.rglob("*") if p.is_file())
++    assert all(not p.is_symlink() for p in weights.rglob("*"))
++    size = sum(p.stat().st_size for p in paths if p.name != "private.json")
++    print("converted", len(paths) - 1, "binary files", size, "bytes", flush=True)
++    assert len(paths) - 1 == 714 and size == 1_040_442_245_072, "unexpected conversion footprint"
++    paths += sorted((output / "text").iterdir())
++    sums = output / "converted.sha256"
++    with ThreadPoolExecutor(8) as pool, sums.open("x") as out:
++        for path, h in zip(paths, pool.map(digest, paths)):
++            print(f"{h}  {path.relative_to(output)}", file=out)
++    return dict(binary_bytes=size, binary_files=714, stacks=144, inventory_sha256=digest(sums))
++
++
++def convert(new, output):
++    start = time.monotonic()
++    checkpoint = (new / "checkpoint").resolve(strict=True)
++    identity = json.loads((new / "identity.json").read_text())
++    assert identity["revision"] == REVISION and identity["original_manifest"] == SOURCE and identity["derived_manifest"] == DERIVED
++    for b, (_, _, _, expected) in BLOCKS.items():
++        assert digest(new / f"block-{b}-shifts.npy") == expected
++    roster(checkpoint, new / "derived.sha256", DERIVED)
++    separate(new, output)
++    data = layout(output)
++    assert data == json.loads((new / "conversion-layout.json").read_text())
++    filler, planned = prepare(checkpoint, output, data)
++    weights = output / "weights"
++    assert not weights.exists() and not weights.is_symlink()
++    prepared = time.monotonic()
++    print("starting native fill of 60 layers, 108 blocks, both ends", flush=True)
++    filler.fill()
++    filled = time.monotonic()
++    safeguard(output, weights, planned)
++    measured = inventory(filler, output)
++    (weights / "checkpoint").symlink_to(checkpoint)
++    report = dict(
++        derived_manifest=DERIVED, source_manifest=SOURCE, layers=60, blocks=108, routed_blocks=48,
++        guard="stand-in", layout_sha256=digest(output / "conversion-layout.json"),
++        prepare_s=prepared - start, fill_s=filled - prepared, audit_s=time.monotonic() - filled, **measured,
++    )
++    record(output / "conversion.json", report)
++    print("strict conversion complete", json.dumps(report, sort_keys=True), flush=True)
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    sub = parser.add_subparsers(dest="step", required=True)
++    for step, paths, function in (("derive", "original pins new", materialize), ("fill", "new output", convert)):
++        p = sub.add_parser(step)
++        for path in paths.split():
++            p.add_argument(path, type=Path)
++        p.set_defaults(function=function)
++    args = vars(parser.parse_args())
++    args.pop("step")
++    function = args.pop("function")
++    assert sys.byteorder == "little" and torch.__version__.split("+")[0] == "2.9.1"
++    torch.set_num_threads(min(8, len(os.sched_getaffinity(0))))
++    torch.set_num_interop_threads(1)
++    torch.set_grad_enabled(False)
++    function(**args)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/ultra_ingest.py b/tests/ultra_ingest.py
+new file mode 100644
+index 0000000..39a319b
+--- /dev/null
++++ b/tests/ultra_ingest.py
+@@ -0,0 +1,109 @@
++# SPDX-License-Identifier: Apache-2.0
++"""CPU controls for the optional, separately pinned Ultra representation. No model download."""
++import hashlib
++import json
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++
++import numpy as np
++import torch
++
++from run import ultra_ingest as ingest
++
++
++class Ingest(unittest.TestCase):
++    def test_schedule(self):
++        x = torch.tensor([0.0, 0.125, 0.249, 0.25, 2, 4], dtype=torch.float64)
++        self.assertEqual(ingest.shifts(x, -2).tolist(), [0, 0, 0, -4, -4, -8])
++        for bad in (-1.0, float("inf"), float("nan")):
++            with self.assertRaises(AssertionError):
++                ingest.shifts(torch.tensor([bad], dtype=torch.float64), -2)
++
++    def test_inverse_and_signed_zero(self):
++        x = torch.tensor([[0.0, -0.0, -1.0], [1.0, 3.0, 7.0]], dtype=torch.bfloat16)
++        q = torch.tensor([-16, 32])
++        y = ingest.rescale(x, q)
++        self.assertTrue(torch.equal(y.view(torch.int16), (x.double() * (2.0 ** q.float().double())[:, None]).bfloat16().view(torch.int16)))
++        self.assertTrue(torch.equal(ingest.rescale(y, -q).view(torch.int16), x.view(torch.int16)))
++
++    def test_inexact(self):
++        for value, shift in [(float("nan"), -4), (float("inf"), 4), (2.0**-133, -4), (2.0**127, 8), (1.0, 33)]:
++            with self.assertRaises(AssertionError):
++                ingest.rescale(torch.tensor([[value]], dtype=torch.bfloat16), torch.tensor([shift]))
++
++    def test_both_axes(self):
++        # A nontrivial, exact row/column pair and unselected neighbours.
++        size = 2 * 5120 * 2048
++        entries = {
++            "a": dict(dtype="BF16", shape=[5120, 2048], data_offsets=[0, size]),
++            "b": dict(dtype="BF16", shape=[2048, 5120], data_offsets=[size, 2 * size]),
++        }
++        header = json.dumps(entries).encode()
++        header += b" " * (-len(header) % 8)
++        start = 8 + len(header)
++        with tempfile.TemporaryDirectory() as work:
++            source, dest = Path(work) / "original", Path(work) / "derived"
++            with source.open("xb") as f:
++                f.write(len(header).to_bytes(8, "little") + header)
++                np.full(size, 0x3F80, dtype="<u2").tofile(f)
++            h = ingest.digest(source)
++            rows, shift = torch.tensor([0, 17, 5119]), torch.tensor([-4, -16, -8])
++            edits = [("a", "up", rows, shift), ("b", "down", rows, -2 * shift)]
++            info = ingest.write_shard(source, dest, edits, h)
++            self.assertEqual(info["changed_words"], 3 * 4096)
++            self.assertEqual(h, ingest.digest(source))
++            self.assertNotEqual(h, ingest.digest(dest))
++            with self.assertRaises(FileExistsError):
++                ingest.write_shard(source, dest, edits, h)
++            with self.assertRaises(AssertionError):
++                ingest.rewrite(source, edits * 2, 1)
++            raw = np.fromfile(dest, dtype="<u2", offset=start)
++            up, down = raw[: size // 2].reshape(5120, 2048), raw[size // 2 :].reshape(2048, 5120)
++            for i, exponent in zip(rows.tolist(), shift.tolist()):
++                self.assertTrue(np.all(up[i] == 0x3F80 + 128 * exponent))
++                self.assertTrue(np.all(down[:, i] == 0x3F80 - 256 * exponent))
++            self.assertTrue(np.all(up[1] == 0x3F80) and np.all(down[:, 1] == 0x3F80))
++            # Compare the real-valued operation on signed inputs with positive and negative preactivations.
++            a = (up[:, 0].astype("<u4") << 16).view("<f4").astype(float)
++            b = (down[0].astype("<u4") << 16).view("<f4").astype(float)
++            for x in (-7.0, 0.0, 3.0):
++                self.assertTrue(np.all(np.maximum(x * a, 0) ** 2 * b == max(x, 0) ** 2))
++
++    def test_roster_and_destinations(self):
++        with tempfile.TemporaryDirectory() as work:
++            root = Path(work)
++            pin = root / "pin"
++            pin.write_text(hashlib.sha256(b"").hexdigest() + "  a\n")
++            with self.assertRaises(AssertionError):
++                ingest.materialize(root, pin, root / "new")
++            with self.assertRaises(AssertionError):
++                ingest.roster(root, pin, ingest.digest(pin))
++            for path in (root, root / "new"):
++                with self.assertRaises(AssertionError):
++                    ingest.separate(root, path)
++            self.assertFalse((root / "new").exists())
++
++    def test_layout(self):
++        with tempfile.TemporaryDirectory() as work:
++            obj = ingest.layout(Path(work))
++            c = obj["header"]["config"]
++            self.assertEqual((c["cards"], c["slots"], c["longest"], c["turns"]), (8, 1, 1024, 8192))
++            self.assertEqual((obj["frame"]["layers"], obj["frame"]["width"]), (60, 8192))
++            self.assertFalse(obj["header"]["toy"])
++
++    def test_optimized_python_stops(self):
++        for path in ("ultra_ingest.py", "ultra_header.py"):
++            process = subprocess.run([sys.executable, "-I", "-B", "-O", ROOT / "run" / path, "-h"], capture_output=True)
++            self.assertNotEqual(process.returncode, 0)
++            self.assertIn(b"assertions enabled", process.stderr)
++
++
++if __name__ == "__main__":
++    torch.set_num_threads(1)
++    unittest.main()

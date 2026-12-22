@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Tue, 22 Dec 2026 08:14:07 +0000
+Subject: [PATCH 25/26] [rfc0011 1/1] Bind lower to the widened KL definitions
+
+Why: two independent evaluations of the branch's klv and klo marks
+agree. Keep the rfl assertion on those marks and on all three original
+lowering functions. Record the resulting source identities separately
+from the upstream results. Build against the pinned Lean libraries and
+require a fresh lower and emit even when the ordinary builder returns
+success after a failed subcommand. Keep every upstream key list intact.
+Touches: proved/FV/Exe/Lower.lean, proved/FV/Sources.lean, proved/README.md,
+readable/README.md, run/ultra_build.sh, tests/ultra_lower.sh, NEMOFLASH.md
+Tests: bash tests/ultra_lower.sh on Linux, bash -n on the scripts.
+A fresh build and a new keep are separate requirements.
+NemoFlash-RFC: 0011
+---
+ NEMOFLASH.md             |  1 +
+ proved/FV/Exe/Lower.lean |  2 +-
+ proved/FV/Sources.lean   |  2 +-
+ proved/README.md         |  2 ++
+ readable/README.md       |  5 +++++
+ run/ultra_build.sh       | 38 ++++++++++++++++++++++++++++++++++++++
+ tests/ultra_lower.sh     | 19 +++++++++++++++++++
+ 7 files changed, 67 insertions(+), 2 deletions(-)
+ create mode 100644 run/ultra_build.sh
+ create mode 100644 tests/ultra_lower.sh
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 0a43c6e..e452274 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -22,6 +22,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 8 | 0012 | `[rfc0012 1/1]` | `run/write.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_writer.py` | `tests/ultra_writer.py` (8 GiB for 8192 wide; Super and Nano unchanged) | written; `tests/ultra_writer.py` ends ok on CPU (see the open item); vLLM has not run; no `hf_overrides` fallback until V1 runs |
+ | 9 | 0010 | `[rfc0010 1/2]` to `[rfc0010 2/2]` | `THIRD_PARTY.md`, `examples/ultra-bf16-8K.par`, `examples/ultra-bf16.constraints`, `examples/ultra-bf16.model`, `examples/ultra-bf16.par`, `tests/README.md`, `tests/unseen/ultra.constraints`, `tests/unseen/ultra.model`, `tests/unseen/ultra.par`, `tests/members.py`, `tests/quick.sh`, `tests/slow.sh` | `tests/unseen/ultra.*` (rung 5 of RFC 0014, two layers at Ultra's widths) | written; `tests/members.py` (Ultra's source a member of `ultra-bf16`) and `tests/host.py` with an H200's card end ok on CPU (see the open item); no `./fp lower`, `./fp check` or plan has met the texts; rung 5 needs P1 |
+ | 10 | 0014 | `[rfc0014 1/1]` | `tests/README.md`, `tests/quick.sh`, `tests/scan_calls.py`, `tests/ultra_scan.py` | `tests/ultra_scan.py` checks the rate words with zero, one and two idle groups | CPU input generation only. GPU comparison not run. |
++| 11 | 0011 | `[rfc0011 1/1]` | `proved/FV/Exe/Lower.lean`, `proved/FV/Sources.lean`, `proved/README.md`, `readable/README.md`, `run/ultra_build.sh`, `tests/ultra_lower.sh` | `bash tests/ultra_lower.sh` checks the source identities. `KL=/absolute/new/folder bash run/ultra_build.sh` requires a fresh build of KL, lower and emit. | Local build inputs. No listed Ultra key. |
+
+ ## Open items
+
+diff --git a/proved/FV/Exe/Lower.lean b/proved/FV/Exe/Lower.lean
+index 07ee42f..88ef510 100644
+--- a/proved/FV/Exe/Lower.lean
++++ b/proved/FV/Exe/Lower.lean
+@@ -13,7 +13,7 @@ import KL.Main
+ open KL KL.Shell
+
+ /-- Checksums of all definitions under these, here and in ../lean, and the marks of klv and klo. -/
+-example : [checksum% FV.lower, checksum% FV.lowerTwin, checksum% FV.lowerJudge, FV.Note.mark, FV.Note.twinMark] = ["16664874762803081054", "6520822400312837870", "8059052028861321635", "1848485122094044509", "6532236323112095740"] := rfl
++example : [checksum% FV.lower, checksum% FV.lowerTwin, checksum% FV.lowerJudge, FV.Note.mark, FV.Note.twinMark] = ["16664874762803081054", "6520822400312837870", "8059052028861321635", "16861508091321854476", "501800931041180530"] := rfl
+
+ def hexOf (a : ByteArray) : String := Main.hex a.toList
+ def digestOf (a : ByteArray) : String := hexOf (Hash.blake false a)
+diff --git a/proved/FV/Sources.lean b/proved/FV/Sources.lean
+index e37ef37..05f8e8f 100644
+--- a/proved/FV/Sources.lean
++++ b/proved/FV/Sources.lean
+@@ -1,4 +1,4 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
+ /-- What "sh build.sh sources" prints. -/
+-def FV.sources : String := "e53536e0349fe977feb68fba141edd2a6151630332629f05fcb509689ed36efb"
++def FV.sources : String := "4b8eff7f5897d9eb2d7ffe68f103793bf3c4e3a98db1908ddce178e0af44ce50"
+diff --git a/proved/README.md b/proved/README.md
+index 3f50a8e..888335a 100644
+--- a/proved/README.md
++++ b/proved/README.md
+@@ -1,5 +1,7 @@
+ # The verifier
+
++**NemoFlash build inputs.** The Ultra branch uses KL `61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55`. The two build marks in `FV/Exe/Lower.lean` follow those definitions. The source tag is `4b8eff7f5897d9eb2d7ffe68f103793bf3c4e3a98db1908ddce178e0af44ce50` and the SHA-256 of `bash check.sh read` is `4ebb0222dc83b89d701b440ac9fda9ca6e535279a57d7b267cd3c1f87dd2081d`. The build, translation and proof results below describe the upstream release. Its published plans cannot certify this branch. Rebuild, check and keep a new key before relying on its results.
++
+ `fv` is the verifier that clients run, in Rust, for Linux and for the browser. Its core is proved to accept only what the Lean verifier (../lean) accepts, given its translation into Lean and files that Lean has checked or written. ../check.py and the page call it, as ../client/src/road decides. It has no dependencies but Rust's library (fv.wasm builds that too, with its crates). It uses up to 16 cores (a cross-origin isolated page 8; Safari and plain builds one).
+
+ `lower`, in Lean, turns a file that `klv seal` (for a twin `klo seal`) wrote into three programs, once for each key. What is sealed comes from `klv keep`, which checks a key's schedules; for listed keys `emit` writes and seals the file, from the text in [../readable](../readable/README.md). fv runs the programs on the proofs, and without them a check under a listed key passes nothing.
+diff --git a/readable/README.md b/readable/README.md
+index fce0f91..65cf58d 100644
+--- a/readable/README.md
++++ b/readable/README.md
+@@ -123,4 +123,9 @@ A second kernel, nanoda, accepted the proofs of this folder, ../lean, ../lean-sp
+     8466e7f653596f2416989e35e5d445a83a01ca2a11eb996b1d212c3385aace00  ../lean-spec
+     3aabc01b4be7b2b1d71f17b4c2f0ec5dbcc97b93d959542a34a9792b3cca7f10  ../proved/FV
+
++The table above records upstream. On the NemoFlash branch the following inputs differ because of the wider KL definitions and their binding in the lowerer. These sums identify sources only. A successful build of `emit` leaves the readable proofs and the status of every new key to be checked separately.
++
++    61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55  ../lean
++    364b6aab6f53ef56338c7b8c13dfd533d3b9b906bcde1da0c6ebf745723c220c  ../proved/FV
++
+ tools/emit.py calls emit, which also seals; `emit circuits` writes a key's circuits; `emit labels` prints what the planner writes into a key. `conform check WORK CHOICES NAME BATCH pin=.. ROLE=FILE ..` with klv's words but spec= and files=, for each key; `conform twin` alike; `conforms SET KEY BATCH [TWIN] ends=..` for closed sets; given a twin's file, conforms compares the twin alone, so key and twin take a call each. A yes is about the work and choices that were given, and doesn't test a circuit file against its law or label (keep and conforms do); CHOICES lists folders with commas, the set's own first, then those that it shares. For bf16-16K-128K conform check says no on the folder as it is: `cat KEY scripts` (totals: scripts-total) under the key's name into a first folder. The choices (Sets/SET/choices/PROGRAM) were taken from the planner by a tool that isn't included. tools/words.py wrote most of a class's file of words. Closed sets share files, and copies of these are read by conform check alone.
+diff --git a/run/ultra_build.sh b/run/ultra_build.sh
+new file mode 100644
+index 0000000..97c38a9
+--- /dev/null
++++ b/run/ultra_build.sh
+@@ -0,0 +1,38 @@
++#!/bin/bash
++# SPDX-License-Identifier: Apache-2.0
++# Build the branch's KL, lower and emit in a fresh operator checkout.
++set -euo pipefail
++umask 077
++cd "$(dirname "$0")"/..
++test "$(id -u)" != 0
++test "$#" = 0 || { test "$#" = 1 && test "$1" = --checked; }
++: "${KL:?set KL to a new absolute operator-owned build directory}"
++[[ $KL = /* && ! -e $KL && ! -L $KL ]]
++for old in lean/.lake/build proved/{.lake/build,out/lower} readable/{.lake/build,out/read}; do
++    if [[ -e $old || -L $old ]]; then
++        echo "Expected a new checkout. Found $old" >&2
++        exit 1
++    fi
++done
++
++# Lake loads the modules made by leanc -shared in readable/build.sh.
++# Use the operator's pinned toolchain for both the compiler and its shared objects.
++unset LD_LIBRARY_PATH
++prefix=$(realpath "$(lean --print-prefix)")
++test "$(realpath "$(command -v lean)")" = "$prefix/bin/lean" || {
++    command -v elan >/dev/null
++    test "$(realpath "$(elan which lean)")" = "$prefix/bin/lean"
++}
++test -f "$prefix/lib/lean/libLake_shared.so"
++export LD_LIBRARY_PATH="$prefix/lib/lean:$prefix/lib"
++lean --version | grep -F "version $(sed 's/.*:v//' lean/lean-toolchain),"
++python3 -I -c 'from ctypes import CDLL; CDLL("libLake_shared.so")'
++bash tests/ultra_lower.sh
++python3 -u run/lean.py build "$@"
++# The ordinary build may continue even if lower could not be made.
++for tool in klv klq klb klt klo klr kle kld emit; do test -x "$KL/$tool"; done
++test -s "$KL/certificates"
++test -x proved/out/lower
++test "$#" = 0 || test -s "$KL/checked"
++sha256sum proved/out/lower "$KL"/{klv,klo,emit}
++echo "Built KL, lower and emit for this checkout. No key or proof checked."
+diff --git a/tests/ultra_lower.sh b/tests/ultra_lower.sh
+new file mode 100644
+index 0000000..aef22c0
+--- /dev/null
++++ b/tests/ultra_lower.sh
+@@ -0,0 +1,19 @@
++#!/bin/bash
++# SPDX-License-Identifier: Apache-2.0
++# Compare the source inputs of the Ultra build with independently measured sums.
++set -euo pipefail
++export LC_ALL=C
++cd "$(dirname "$0")"/..
++test "$(bash lean/tools/check.sh sum)" = 61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55
++sources=$(sh proved/build.sh sources)
++test "$sources" = 4b8eff7f5897d9eb2d7ffe68f103793bf3c4e3a98db1908ddce178e0af44ce50
++grep -Fx "def FV.sources : String := \"$sources\"" proved/FV/Sources.lean
++reading=$(bash proved/check.sh read | sha256sum | cut -d' ' -f1)
++test "$reading" = 4ebb0222dc83b89d701b440ac9fda9ca6e535279a57d7b267cd3c1f87dd2081d
++grep -qF "$reading" proved/README.md
++rows=$(bash readable/build.sh sum)
++test "$(printf '%s\n' "$rows" | sha256sum | cut -d' ' -f1)" = 5604d0dae5532ed9d5b262935983157fbf88b9275ab89fa57d28d19f8d8073ff
++while read -r hash name; do
++    grep -qF "$hash" readable/README.md
++done <<< "$rows"
++echo "Ultra source fingerprints match. A build and a keep are separate checks."

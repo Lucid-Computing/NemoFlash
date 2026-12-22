@@ -34,6 +34,7 @@ An RFC says **how** NemoFlash implements one part of [the spec](../docs/SPEC.md)
 | [0015](0015-performance-targets.md) | Performance targets and measurement protocol | draft | M4 | 0010 |
 | [0016](0016-operations-and-provenance.md) | Operations, runbooks and provenance | draft | M0 | 0003 |
 | [0017](0017-beyond-phase-one.md) | Beyond phase 1: classes, integers, Blackwell, multi-node and Kimi K3 | draft | M6 | 0001 |
+| [0018](0018-reversible-ultra-ingest.md) | Ingest a reversible representation of Ultra experts | draft | M3 | 0004, 0008, 0010, 0011 |
 
 ## Dependency graph
 

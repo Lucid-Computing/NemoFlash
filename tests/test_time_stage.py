@@ -106,6 +106,51 @@ class Stage(unittest.TestCase):
         self.assertFalse(private.exists())
         self.assertEqual(audit.read(self.live)["inputs"], [])
 
+    def test_ultra_files_capture_requires_the_same_choice(self):
+        flag, rescaled = "--ultra-files", "--rescaled-ultra"
+        self.begin()
+        self.capture(3, rescaled, flag)
+        self.stage = "setup"
+        pin = self.base / "derived.sha256"
+        pin.write_bytes(audit.manifest.PIN.read_bytes())
+        private = self.base / "setup.log"
+        cmd = ["python3", "run/setup.py", str(self.base / "checkpoint"), "/keys", "/site", "--pinned", str(pin),
+               "--mark", "/marks", "--log", "/log"]
+        for suffix, options, code in (([], [rescaled, flag], 3), ([flag], [rescaled], 3), ([flag], [flag], 3),
+                                      ([flag], [rescaled, flag, flag], 3), ([flag, flag], [rescaled, flag], 3),
+                                      ([flag + "=1"], [rescaled, flag], 3), ([flag], [rescaled, flag + "=1"], 2),
+                                      ([flag], [rescaled, "--ultra-f"], 2), ([flag], [rescaled, flag], 3)):
+            self.cmd = cmd + suffix
+            self.begin("setup")
+            m = audit.read(self.live)
+            m["model"]["weights"] = "converted"
+            self.live.write_text(json.dumps(m))
+            result = self.capture(code, "--private-log", str(private), *options)
+            self.assertEqual("wrong RFC 0018 derived manifest" in result.stderr,
+                             suffix == [flag] and options == [rescaled, flag])
+            self.assertFalse(private.exists())
+            self.assertEqual(audit.read(self.live)["inputs"], [])
+
+    def test_ultra_files_requires_a_new_site(self):
+        self.stage = "setup"
+        private = self.base / "setup.log"
+        site = self.base / "existing-site"
+        self.cmd = ["python3", "run/setup.py", str(self.base / "checkpoint"), "/keys", str(site),
+                    "--pinned", str(self.base / "derived.sha256"), "--ultra-files", "--log", "/log", "--mark", "/marks"]
+        self.begin("setup")
+        m = audit.read(self.live)
+        m["model"]["weights"] = "converted"
+        self.live.write_text(json.dumps(m))
+        site.symlink_to("missing")
+        for broken_link in (True, False):
+            if not broken_link:
+                site.unlink()
+                site.mkdir()
+            result = self.capture(3, "--private-log", str(private), "--rescaled-ultra", "--ultra-files")
+            self.assertIn("expected fresh RFC 0019 setup", result.stderr)
+            self.assertFalse(private.exists())
+            self.assertEqual(audit.read(self.live)["inputs"], [])
+
     def test_setup_records_the_actual_pin_and_keeps_log_separate(self):
         self.stage = "setup"
         script = self.base / "run/setup.py"

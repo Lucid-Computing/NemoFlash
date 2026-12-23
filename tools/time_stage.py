@@ -14,6 +14,8 @@ ends the manifest and copies it into D. It never schedules a job or selects a
 command from disk. Use on operator-owned inputs only. No retries.
 For RFC 0018, begin every manifest with --weights converted and pass
 --rescaled-ultra before -- on every stage. Setup records both pin files.
+For standalone setup only, add --ultra-files before -- and also to the
+direct python3 run/setup.py command. Give the same option to the report.
 """
 import argparse
 from contextlib import ExitStack
@@ -63,7 +65,9 @@ def measure(command, run_id, log, stderr, stamp=None):
                 start_ns=start, end_ns=end, log_sha256=audit.sha(Path(log.name))), sampler.wait()
 
 
-def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescaled=False):
+def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescaled=False, ultra_files=False):
+    require(stage == "setup" or not ultra_files and not any(x.partition("=")[0] == "--ultra-files" for x in command),
+            "--ultra-files applies to setup capture only")
     require(re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-P[123]-[a-z0-9-]+", run_id), "invalid run ID")
     m = manifest.read(run_id)
     require(not manifest.validate(m) and m["status"] == "running" and m["run_id"] == run_id
@@ -81,7 +85,9 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
         require(not private_log, "unexpected --private-log")
         log = d / f"{stage}.log"
     if stage == "setup":
-        _, pin = audit.pinned_setup(command, command[4], rescaled=rescaled)
+        _, pin = audit.pinned_setup(command, command[4], rescaled=rescaled, ultra_files=ultra_files)
+        if ultra_files:
+            require(not m.get("resumes") and not os.path.lexists(command[4]), "expected fresh RFC 0019 setup")
         pins = audit.setup_inputs(pin, rescaled)
         m["inputs"].extend(pins)
         audit.check_setup_inputs(m["inputs"], pin, rescaled)
@@ -115,17 +121,18 @@ def main(argv):
     parser.add_argument("--private-log", type=Path)
     parser.add_argument("--trusted", type=Path)
     parser.add_argument("--rescaled-ultra", action="store_true", help="require the RFC 0018 derived member")
+    parser.add_argument("--ultra-files", action="store_true", help="require RFC 0019 setup with --rescaled-ultra")
     if "--" not in argv or argv[-1] == "--":
         if "-h" in argv or "--help" in argv:
             parser.print_help()
             return 0
         parser.error("supply the exact command after --")
     i = argv.index("--")
-    args = parser.parse_args(argv[:i])
-    os.umask(0o077)
     try:
+        args = audit.parse_modes(parser, argv[:i])
+        os.umask(0o077)
         return capture(args.directory, args.stage, args.run_id, argv[i+1:], args.private_log, args.trusted,
-                       rescaled=args.rescaled_ultra)
+                       rescaled=args.rescaled_ultra, ultra_files=args.ultra_files)
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
         print(f"time_stage: {error}", file=sys.stderr)
         return 3

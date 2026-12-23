@@ -1,0 +1,797 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Tue, 22 Dec 2026 20:20:21 +0000
+Subject: [PATCH 27/27] [rfc0019 1/1] Store direct Ultra BF16 views as full
+ files
+
+Why: Walking the full linked checkpoint with the converted binaries
+already exceeds the H200 node's memory before the tapes. Keep both
+checkpoints and write the direct views with the existing BF16 writer.
+
+Touches: run/setup.py, run/ultra_files.py, tests/ultra_files.py and
+NEMOFLASH.md. Bind the opt-in layout to this pinned Ultra program and a
+fresh site. Check files on fill and resume, and serialize setup before
+changing marks or logs. Keep the guard, cache, proof and verifier intact.
+
+Tests: python3 -I -B tests/ultra_files.py and tests/ultra_ingest.py,
+25 CPU controls on Linux. Full setup and proving require separate runs.
+
+NemoFlash-RFC: 0019
+---
+ NEMOFLASH.md         |   1 +
+ run/setup.py         |  47 +++++--
+ run/ultra_files.py   | 323 +++++++++++++++++++++++++++++++++++++++++++
+ tests/ultra_files.py | 293 +++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 654 insertions(+), 10 deletions(-)
+ create mode 100644 run/ultra_files.py
+ create mode 100644 tests/ultra_files.py
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 5d71e70..4c176ce 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -24,6 +24,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 10 | 0014 | `[rfc0014 1/1]` | `tests/README.md`, `tests/quick.sh`, `tests/scan_calls.py`, `tests/ultra_scan.py` | `tests/ultra_scan.py` checks the rate words with zero, one and two idle groups | CPU input generation only. GPU comparison not run. |
+ | 11 | 0011 | `[rfc0011 1/1]` | `proved/FV/Exe/Lower.lean`, `proved/FV/Sources.lean`, `proved/README.md`, `readable/README.md`, `run/ultra_build.sh`, `tests/ultra_lower.sh` | `bash tests/ultra_lower.sh` checks the source identities. `KL=/absolute/new/folder bash run/ultra_build.sh` requires a fresh build of KL, lower and emit. | Local build inputs. No listed Ultra key. |
+ | 12 | 0018 | `[rfc0018 1/1]` | `run/ultra_ingest.py`, `run/ultra_header.py`, `run/ultra-1k-8.par`, `tests/ultra_ingest.py` | Matched BF16 rows and columns, reversibility, refusal controls and native layout | Separate derived checkpoint. No change to the original converter, verifier or existing keys. |
++| 13 | 0019 | `[rfc0019 1/1]` | `run/setup.py`, `run/ultra_files.py`, `tests/ultra_files.py` | Opt-in parsing, site and writer identity, resume markers, rejection of incomplete weights | Full BF16 files for the pinned 1K Ultra program. No change to proof programs or verifier keys. |
+
+ ## Opt-in Ultra ingest
+
+diff --git a/run/setup.py b/run/setup.py
+index fdaf8d9..84b986e 100644
+--- a/run/setup.py
++++ b/run/setup.py
+@@ -3,7 +3,7 @@
+ """Converts a checkpoint, commits to it and to a safeguard under fresh secret PRF keys, and makes and checks the commit proofs.
+
+     python3 run/setup.py CHECKPOINT PK SITE [--safeguards DIR] [--converted DIR] [--samples FILE] [--member FILE] [--served DIR] [--beside SITE [--same-copy]] [--judge SITE]
+-        [--share BATCHES|alone] [--mark DIR] [--log FILE] [--turn COMMAND] [--ahead | --bare] [--cards] [--published] [--unkept] [--drawn] [--pinned FILE] [--gains FILE]
++        [--share BATCHES|alone] [--mark DIR] [--log FILE] [--turn COMMAND] [--ahead | --bare] [--cards] [--published] [--unkept] [--drawn] [--pinned FILE] [--gains FILE] [--ultra-files]
+
+ CHECKPOINT is a model as released, and PK the provider's own prover and commit keys (run/kit.py), which give the spec (run/README.md). Fastest needs --converted.
+ SITE/public is for all, SITE/text for clients, each sheet in SITE/hands for one of them, and SITE/private for nobody.
+@@ -23,6 +23,7 @@ Each client gets the bits on its own requests, with the judge's. So clients can
+ PK must be begun here, taken by own.py after a move, or listed in run/plans.sums, and then PK/1 is left out.
+ --drawn takes a made-up checkpoint (run/drawn.py, made_up.py), and no other. There is no model to compare it with, vLLM doesn't serve it, and its folder converted stands for --converted.
+ --pinned names a list in sha256sum's form, as NemoFlash pins a release (configs/ultra-checkpoint.sha256). Each call reads all files that it names, ahead of any step, and stops unless each lies in CHECKPOINT with that SHA-256.
++--ultra-files writes the full BF16 views inside weights on a new pinned Ultra 1K site. Keep both checkpoints. Repeat the flag and any --served path on every resume.
+ --gains names a reviewed file of the gains of latent experts in hybrid bf16 (functions/hybrid/gains.py), which the conversion takes in place of its own choice. It still refuses a pair that loses a bit, or under which sums could reach the clamp, and config.json must then give none.
+ --cards proves a toy on GPUs. --unkept takes a PK that Lean hasn't kept, whose proofs aren't shown sound.
+ --published commits to public weights under a PRF key that all know, so anyone can make the commitment again. It then hides them no more. The safeguard keeps a secret key.
+@@ -81,7 +82,7 @@ from statement.joined import judges as named_judges
+ from statement.keys import inputs
+ from statement.keys import beside as named_files
+ from statement.specified import FAULTS
+-from run import board, fill, further, guard, member, published, rooms, seeds
++from run import board, fill, further, guard, member, published, rooms, seeds, ultra_files
+ from run.ask import add, lines as records_in, text_sum, typed
+ from run.board import lay, unlogged
+ from run.keeps import opens
+@@ -337,11 +338,16 @@ def unconverted(out):
+     filler.read = lambda name: (
+         read(name)[order] if moved and name in ("model.embed_tokens.weight", "lm_head.weight") else read(name)
+     )
++    if getattr(o, "ultra_files", False):  # run/long/setup.py also calls unconverted
++        ultra_files.choose_local(filler, o.checkpoint, o.pinned)
+     for stacks in (earlier / "weights" if o.beside else o.converted or out).glob("stacks"):  # experts that were laid ahead
+         out.mkdir(), (out / stacks.name).symlink_to(stacks.resolve())
+     filler.fill()
+     guarded(out, probed(), inner["hidden_size"], frame["ends"]["lines"])
+-    (out / "checkpoint").symlink_to(o.checkpoint)  # for run/cache.py
++    if getattr(o, "ultra_files", False):
++        ultra_files.check(out, o.site / "text", attached=False)
++    else:
++        (out / "checkpoint").symlink_to(o.checkpoint)  # for run/cache.py
+
+
+ def held_to(plan):
+@@ -1243,6 +1249,15 @@ def size(folder):
+     return sum(os.lstat(os.path.join(at, name)).st_blocks for at, _, names in os.walk(folder) for name in names) * 512
+
+
++def lock_site(private):
++    try:
++        fcntl.flock(lock := os.open(private, os.O_RDONLY), fcntl.LOCK_EX | fcntl.LOCK_NB)
++    except BlockingIOError:
++        os.close(lock)
++        sys.exit(f"Another call, or a program that it started, is setting up {private.parent}.")
++    held.insert(0, lock)
++
++
+ def marks(private, given):
+     """Once there are keys, their folder stays."""
+     site = json.loads(path.read_text()) if (path := private / "site.json").exists() else {}
+@@ -1292,12 +1307,15 @@ if __name__ == "__main__":
+     parser.add_argument("--open")
+     parser.add_argument("--seating")
+     parser.add_argument("--share", type=str)
+-    for name in "--ahead", "--bare", "--cards", "--published", "--same-copy", "--unkept", "--drawn":
++    for name in "--ahead", "--bare", "--cards", "--published", "--same-copy", "--unkept", "--drawn", "--ultra-files":
+         parser.add_argument(name, action="store_true")
+     o, _ = parser.parse_args(), os.umask(0o77)
+     o.ahead |= o.bare
+     [sheltered(x) for name in ("plan", "served", "converted", "guard") if (x := getattr(o, name, None))]
+-    if rooms.recorded(o.plan):
++    length_keys = rooms.recorded(o.plan)
++    ultra_files.admit(o, sys.argv[1:], length_keys=length_keys)
++    layout_record = ultra_files.mode(o)
++    if length_keys:
+         (ROOT / "run/long").is_dir() or sys.exit("This tree lacks the setup for length keys.")
+         words = [*sys.argv[1:]]
+         [words.remove(x) for x in places]
+@@ -1350,6 +1368,9 @@ if __name__ == "__main__":
+     (begun(o.site) / "public").mkdir(exist_ok=True)
+     unlinked(o.site)
+     (closed(private) / "done").mkdir(exist_ok=True)
++    if o.ultra_files:
++        lock_site(private)
++        ultra_files.mode(o)
+     o.share and lay(private / "share", o.share.encode())
+     if o.served and (o.served / "cache").exists() and not marked((o.served / "cache").resolve()):
+         sys.exit(f"The writer couldn't write in {o.served}. If it is your own folder, own.py takes it.")
+@@ -1368,6 +1389,7 @@ if __name__ == "__main__":
+         "plain": plain,
+         "published": o.published,
+         "bare": o.bare,
++        **layout_record,
+     }
+     if not (path := private / "site.json").exists():
+         words = f"--check --defer --pin --searchers 8 {fit}"
+@@ -1375,11 +1397,13 @@ if __name__ == "__main__":
+     if not record.items() <= ({"published": False, "bare": False} | json.loads(path.read_text())).items():
+         sys.exit(f"{o.site} was begun with another checkpoint or PK, or otherwise as to --published or --bare")
+
+-    try:
+-        fcntl.flock(lock := os.open(private, os.O_RDONLY), fcntl.LOCK_EX | fcntl.LOCK_NB)
+-    except BlockingIOError:
+-        sys.exit(f"Another call, or a program that it started, is setting up {o.site}.")
+-    held.insert(0, lock)
++    if not o.ultra_files:
++        lock_site(private)
++    ultra_files.mode(o)
++    if o.ultra_files:
++        ultra_files.resume(o)
++        if not (private / "weights").exists():
++            GIB["converted"]["hybrid"] = max(GIB["converted"]["hybrid"], ultra_files.WEIGHT_GIB)
+     GIB["keep"][kind] = kept_gib(setup, GIB["keep"][kind])
+     due = sum(
+         sizes.get(kind, 10)
+@@ -1402,6 +1426,9 @@ if __name__ == "__main__":
+     for make_next in [bounded, *[scored] * (not (toy or o.ahead))] * bool(of_class):
+         step(make_next, private / make_next.__name__)
+     planning.result()
++    if o.ultra_files:
++        aside.result()
++        ultra_files.ready(o)
+     o.bare and sys.exit()
+     of_class or not tight or step(placed, private / "placed")
+     if making := not (private / "done/kit").exists():  # Its audits need no cards, so they run beside them.
+diff --git a/run/ultra_files.py b/run/ultra_files.py
+new file mode 100644
+index 0000000..50309a0
+--- /dev/null
++++ b/run/ultra_files.py
+@@ -0,0 +1,323 @@
++# SPDX-License-Identifier: Apache-2.0
++"""A complete, ordinary-file Ultra weight tree, bound to one conversion and one plan.
++
++The public inputs are still pinned and read. Only the backing chosen for the
++initial checkpoint views changes. The filler registers its own expert stacks
++later. Keep both the source and derived checkpoints for the life of the site.
++"""
++from concurrent.futures import ThreadPoolExecutor
++from hashlib import file_digest, sha256
++import json
++import math
++import os
++from pathlib import Path
++import stat
++import re
++
++# Job 14102 local binaries and text, step 15773.8 direct BF16 ranges.
++BINARY_PIN = "d8b930057957896a76825f071663a1d56f16bce5cde41b963807dd7f7f8b834b"
++TEXT_PIN = "ff7af49b46087bf040e5c31bf7d093cccf62c318324cdce7d1917ef95f6357c7"
++DIRECT_PIN = "aa5d841df7ba9a0d9818b26eb854452d52c2954cb58803ede41539ee286afb70"
++DESCRIPTOR = "15a39109a697e59cea57559760f42c5036a15fecb049530a838d2b5a30167f32"
++NAMES = "57a9018512f22f246281e390a2790338a1cf089efb68de5546631d4c0f7794a1"
++BINARY_BYTES, DIRECT_BYTES = 1_040_442_245_072, 60_309_569_536
++TAPES = {k: "../programs/own/" + k for k in ("tape", "tapes")}
++
++
++# One real, non-toy plan. These three program files are independent of site secrets.
++PROGRAMS = {
++    "proof.jsonl": (178739376, "1da90436224d9f660c17bcbbb1d3fde2d95e4fddbcf0c339c0a8374947b72393"),
++    "0/setup.jsonl": (4927867, "376ec463dd53e9295103e065a14600e1b5dc80954d7d46cc2518dabaf337be92"),
++    "0/guard.setup.jsonl": (5587, "4f507ba5e03b12d1fb9a62b867f8ac7a35a0efbf68e07b41e5e19a15eeb4977e"),
++}
++# Rounded up to GiB, including the private.json layout. The stock guard adds all other components.
++WEIGHT_GIB = (BINARY_BYTES + DIRECT_BYTES + 525883 + (1 << 30) - 1) >> 30
++
++
++def need(ok, why):
++    if not ok:
++        raise ValueError(why)
++
++
++def layout(raw):
++    need(sha256(raw).hexdigest() == DESCRIPTOR, "unexpected Ultra descriptor")
++    padding = json.loads(raw)["config"]["padding"]
++    sizes, direct = {}, set()
++    for name, view in padding.items():
++        need(view.keys() == {"at", "gap", "file", "blocks", "own", "room"}, "invalid view fields")
++        path, blocks, own = view["file"], view["blocks"], view["own"]
++        need(type(path) is str and path not in sizes and (path == name or path.startswith("stacks/"))
++             and type(own) is list and len(own) == 2 and all(type(n) is int and n > 0 for n in own)
++             and own[1] % 2 == 0 and view["room"] == own and all(type(n) is int for n in view["room"])
++             and all(type(view[k]) is int and view[k] == 0 for k in ("at", "gap"))
++             and type(blocks) is list and blocks and all(type(n) is int and n == i for i, n in enumerate(blocks)),
++             "invalid BF16 view")
++        sizes[path] = math.prod(own) * len(blocks)
++        # Original local views are transposed expert stacks, remapped ends, gains and reordered q/o heads.
++        if path == name and name.rsplit("/", 1)[-1] not in ("lines", "latent_gain", "shared_gain", "q", "o"):
++            direct.add(path)
++    need(len(sizes) == 1167 and len(direct) == 949 and sum(sizes[n] for n in direct) == DIRECT_BYTES,
++         "unexpected view roster")
++    return sizes, direct
++
++
++def stamp(st):
++    need(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 < st.st_size <= st.st_blocks * 512,
++         "expected dense individual regular file")
++    return st.st_size, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns
++
++
++def inventory(root, links):
++    need(root.resolve(strict=True) == root and root.is_dir(), "expected canonical directory")
++    files, found = {}, {}
++
++    def walk(folder, depth):
++        need(depth <= 2, "unexpected directory depth")
++        entries = list(folder.iterdir())
++        need(entries, "empty directory")
++        for p in entries:
++            name, st = p.relative_to(root).as_posix(), p.lstat()
++            if stat.S_ISDIR(st.st_mode):
++                walk(p, depth + 1)
++            elif stat.S_ISLNK(st.st_mode):
++                found[name] = os.readlink(p)
++            else:
++                files[name] = stamp(st)
++
++    walk(root, 0)
++    need(found == links, "unexpected links")
++    return files
++
++
++def read(path, expected, raw=False):
++    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
++        need(stamp(os.fstat(f.fileno())) == expected, "file changed before read")
++        data = f.read() if raw else file_digest(f, "sha256").hexdigest()
++        need(stamp(os.fstat(f.fileno())) == expected, "file changed during read")
++        return data
++
++
++def check(weights: Path, text: Path, *, attached: bool):
++    """Call before attachment or with both literal tape links. Program targets are checked separately."""
++    need(type(attached) is bool, "specify attachment stage")
++    links = TAPES if attached else {}
++    w, t = inventory(weights, links), inventory(text, {})
++    need(set(t) == {"bytes", "chat.json", "tokenizer.json"}, "unexpected text roster")
++    need(len(w) == 1664 and sha256("".join(n + "\n" for n in sorted(w)).encode()).hexdigest() == NAMES
++         and w["private.json"][0] <= 1 << 20, "unexpected weights roster")
++    sizes, direct = layout(read(weights / "private.json", w["private.json"], raw=True))
++    need(all(n in w and w[n][0] == size for n, size in sizes.items()), "bad view length")
++    other = w.keys() - direct - {"private.json"}
++    need(len(other) == 714 and sum(w[n][0] for n in other) == BINARY_BYTES, "bad local inventory")
++    with ThreadPoolExecutor(8) as pool:
++        for folder, table, names, prefix, pin in (
++            (text, t, t, "text", TEXT_PIN),
++            (weights, w, direct, "weights", DIRECT_PIN),
++            (weights, w, other, "weights", BINARY_PIN),
++        ):
++            ordered = sorted(names)
++            hashes = pool.map(lambda n: read(folder / n, table[n]), ordered)
++            rows = "".join(f"{h}  {prefix}/{n}\n" for n, h in zip(ordered, hashes, strict=True))
++            need(sha256(rows.encode()).hexdigest() == pin, "Ultra inventory digest mismatch")
++    need(inventory(weights, links) == w and inventory(text, {}) == t, "tree changed during audit")
++
++
++# Job 14102 conversion-layout.json frame after hybrid.rules.with_kinds().
++PROFILE = "635bb95db2062530c80b2f5748ca0ecfe2338e10fd4ad7f4d52cb58e3a6c8d7d"
++SHARDS = tuple(f"model-{i:05d}-of-00225.safetensors" for i in range(1, 226))
++
++
++def _profile(filler, checkpoint):
++    from functions.hybrid.frame import Filler
++    from functions.ints.known import read_config
++
++    need(type(filler) is Filler, "expected the stock hybrid filler")
++    frame = json.dumps(filler.frame, sort_keys=True, separators=(",", ":"), allow_nan=False)
++    need(sha256(frame.encode()).hexdigest() == PROFILE, "unexpected effective frame")
++    c = read_config(checkpoint)
++    shape = ("hidden_size", "num_attention_heads", "num_key_value_heads", "n_routed_experts",
++             "num_experts_per_tok", "moe_latent_size", "moe_intermediate_size", "moe_shared_expert_intermediate_size",
++             "mamba_num_heads", "n_groups")
++    need(tuple(c.get(k) for k in shape) == (8192, 64, 2, 512, 22, 2048, 5120, 10240, 256, 8),
++            "unexpected model dimensions")
++    need(c["model_type"] == "nemotron_h" and c["hybrid_override_pattern"] == "".join(filler.frame["kinds"])
++            and c["mlp_hidden_act"] == "relu2" and c["norm_topk_prob"] is True and c["routed_scaling_factor"] == 5
++            and not c.get("drawn") and "gain_bits_by_layer" not in c
++            and filler.model.config == c | {"rms_norm_eps": c["layer_norm_epsilon"]}
++            and filler.about["positions"] >= 1024 and filler.about["vocabulary"] == 131072 and not filler.unlike(),
++            "unexpected checkpoint profile")
++    need(not (filler.padding or filler.stacks or filler.alike or filler.hollow)
++            and not os.path.lexists(filler.folder), "need a fresh filler and absent output")
++
++
++def _external(filler, checkpoint):
++    """Match every source path and underlying storage pointer, including sliced views."""
++    from functions.ints.known import files_of, renamed
++
++    paths = list(files_of(checkpoint))
++    need(tuple(p.name for p in paths) == SHARDS, "incomplete shard set")
++    expected = {p.name: os.path.relpath(p, filler.folder) for p in paths}
++    need(type(filler.files) is dict and len(filler.files) == len(expected)
++            and set(filler.files.values()) == set(expected.values()), "unexpected backing paths")
++    index = json.loads((checkpoint / "model.safetensors.index.json").read_bytes())["weight_map"]
++    seen = set()
++    for name, shard in index.items():
++        w = filler.model.tensor(renamed(name))
++        pointer = w.untyped_storage().data_ptr()
++        need(pointer and filler.files.get(pointer) == expected[shard], "incorrect shard binding")
++        seen.add(pointer)
++    need(seen == filler.files.keys(), "unaccounted storage pointer")
++
++
++def choose_local(filler, checkpoint, pins):
++    """Discard only the initial source lookup, never tensor storage or later stack registrations."""
++    from run import ultra_ingest
++
++    need(isinstance(checkpoint, Path) and checkpoint.resolve(strict=True) == checkpoint
++            and pins == checkpoint.parent / "derived.sha256" and pins.resolve(strict=True) == pins,
++            "expected canonical derived paths")
++    ultra_ingest.roster(checkpoint, pins, ultra_ingest.DERIVED)
++    _profile(filler, checkpoint)
++    _external(filler, checkpoint)
++    filler.files.clear()
++
++
++def programs(root):
++    """Check the planned files before the first site operation and the copies after setup."""
++    for name, (size, pin) in PROGRAMS.items():
++        path = root / name
++        need(path.resolve(strict=True) == path and path.is_file() and path.stat().st_size == size, "wrong Ultra program")
++        with path.open("rb") as f:
++            need(file_digest(f, "sha256").hexdigest() == pin, "different Ultra program")
++
++
++def admit(o, argv, *, length_keys):
++    """Reserve this file format for the exact derived, eight-card Ultra program."""
++    if not o.ultra_files:
++        return
++    from run.ultra_ingest import DERIVED
++
++    flags = [x for x in argv if x.startswith("-")]
++    need(len(flags) == len(set(flags)) and "--ultra-files" in flags and "--pinned" in flags
++         and set(flags) <= {"--ultra-files", "--pinned", "--log", "--mark", "--ahead", "--served"},
++         "unsupported --ultra-files combination")
++    need(not length_keys and not any(o.plan.glob("judge-*")), "length keys or judge")
++    need(o.pinned and o.checkpoint == o.pinned.parent / "checkpoint"
++         and o.pinned.name == "derived.sha256" and o.pinned.is_file()
++         and sha256(o.pinned.read_bytes()).hexdigest() == DERIVED, "wrong derived checkpoint")
++    if o.served:
++        need(argv[argv.index("--served") + 1] == str(o.served), "noncanonical writer path")
++        writer_links(o, o.served, separate=True)
++    programs(o.plan)
++
++
++def writer_links(o, writer, *, separate):
++    """The public link geometry of run/write.py lay. unpinned checks all 232 files."""
++    from own import marked
++
++    checkpoint = o.checkpoint
++    need(writer.is_dir() and writer.resolve() == writer and checkpoint.is_dir() and not checkpoint.is_symlink()
++         and (not separate or all(not writer.is_relative_to(p) and not p.is_relative_to(writer) for p in (checkpoint, o.site))),
++         "wrong prelaid folder")
++    for name in ("weights", "cache", "venv", "venv/bin"):
++        path = writer / name
++        need(path.is_dir() and not path.is_symlink(), "wrong writer layout")
++    need(not separate or marked((writer / "cache").resolve()), "unmarked writer cache")
++    program = writer / "venv/bin/vllm"
++    need(program.is_file() and not program.is_symlink() and os.access(program, os.X_OK), "missing vllm")
++    python = (writer / "venv/bin/python").resolve()
++    need(python.is_file() and python.is_relative_to(writer) and os.access(python, os.X_OK),
++         "writer Python is missing or resolves outside its installation")
++    weights = writer / "weights"
++    names = ("config.json", *SHARDS)
++    need(set(os.listdir(weights)) == set(names), "wrong writer roster")
++    original = (checkpoint / "config.json").resolve().parent
++    for i, name in enumerate(names):
++        link, target = weights / name, checkpoint / name
++        need(link.is_symlink() and os.readlink(link) == str(target) and target.is_file()
++             and target.stat().st_size > 0, "wrong release link")
++        if 1 <= i <= 15:  # transformed shards in the pinned derived release
++            need(not target.is_symlink(), "wrong rewritten shard")
++        else:
++            need(target.is_symlink() and os.readlink(target) == str(original / name)
++                 and not (original / name).is_symlink(), "wrong original link")
++
++
++def mode(o):
++    """Check before marks/logs, again under lock. Add the returned fields to the native record."""
++    private = o.site / "private"
++    path = private / "site.json"
++    fields = {"ultra_files": True} if o.ultra_files else {}
++    if o.ultra_files and o.served:
++        # The same ownership mark as run/write.py lay. Device numbers need not survive a remount.
++        from own import mark, taken
++
++        marker = o.served / ".own"
++        need(marker.is_file() and not marker.is_symlink() and marker.stat().st_size == 16,
++             "expected writer begun by run/write.py lay")
++        need(marker.stat().st_uid == os.geteuid() and taken(o.served), "writer ownership mark missing")
++        fields["ultra_served"] = [str(o.served), mark(o.served)]
++    if os.path.lexists(path):
++        need(path.is_file() and not path.is_symlink(), "invalid setup record")
++        saved = json.loads(path.read_bytes())
++        need(saved.get("ultra_files", False) is o.ultra_files, "layout mismatch")
++        if o.ultra_files:
++            need(saved["checkpoint"] == str(o.checkpoint), "checkpoint changed")
++            need(saved.get("ultra_served") == fields.get("ultra_served"), "writer changed")
++    else:
++        need(not os.path.lexists(private / "done/weights"), "unrecorded completed weights")
++        if o.ultra_files:
++            need(not any(os.path.lexists(private / p) for p in ("weights", "programs", "served", "writer", "keep"))
++                 and not any((private / "done").glob("*")), "unrecorded setup")
++    return fields
++
++
++def resume(o):
++    """Under the site lock, before a completed step can be skipped."""
++    if not o.ultra_files:
++        return
++    p = o.site / "private"
++    need(not (p / "done").is_symlink(), "invalid marker directory")
++    done = set()
++    for name in ("text", "weights", "programs", "served"):
++        path = o.site / name if name == "text" else p / name
++        marker = p / "done" / name
++        need(os.path.lexists(path) == os.path.lexists(marker), "incomplete step")
++        if not os.path.lexists(marker):
++            continue
++        need(marker.is_file() and not marker.is_symlink() and marker.stat().st_size <= 256
++             and re.fullmatch(name + r": [0-9]+ s, [0-9]+\.[0-9] GiB\n", marker.read_text()), "invalid marker")
++        need(path.is_dir() and (path.is_symlink() == (name == "served")), "invalid step output")
++        done.add(name)
++    need(not done or "text" in done, "missing text")
++    need(("served" in done and not o.served) == os.path.lexists(p / "writer"),
++         "partial writer installation left in place for operator review")
++    if "served" in done:
++        writer(o)
++    if "weights" in done:
++        check(p / "weights", o.site / "text", attached=True)
++    need("programs" not in done or "weights" in done, "programs before weights")
++    need("programs" in done or not any(os.path.lexists(p / x) for x in ("keep", "done/master", "done/keep")),
++         "missing precommit steps")
++
++
++def writer(o):
++    private = o.site / "private"
++    path = o.served or private / "writer"
++    need(os.readlink(private / "served") == str(path), "wrong writer link")
++    writer_links(o, path, separate=bool(o.served))
++
++
++def ready(o):
++    """Both the new and resumed paths arrive here before setup launches any commitment."""
++    private = o.site / "private"
++    copied = private / "programs"
++    mode(o)
++    writer(o)
++    programs(copied)
++    need(os.readlink(copied / "own") == "0", "wrong Ultra program selector")
++    for name, target in TAPES.items():
++        path = private / "weights" / name
++        expected = copied / "0" / name
++        need(os.readlink(path) == target and path.resolve(strict=True) == expected
++             and expected.is_dir() and (o.plan / "0" / name).is_dir(), "wrong Ultra tape")
+diff --git a/tests/ultra_files.py b/tests/ultra_files.py
+new file mode 100644
+index 0000000..89db432
+--- /dev/null
++++ b/tests/ultra_files.py
+@@ -0,0 +1,293 @@
++# SPDX-License-Identifier: Apache-2.0
++"""CPU controls for --ultra-files: the flag, each site's own record, and the refusal of miniature data. No model, keys or cards."""
++import argparse
++import ast
++from itertools import takewhile
++import json
++from pathlib import Path
++import re
++import shlex
++import stat
++import sys
++import tempfile
++from types import SimpleNamespace
++import unittest
++from unittest.mock import patch
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++
++import own  # ahead of the first write, so that its fence and its watch hold
++from run import ultra_files
++
++
++def setup_parser():
++    """run/setup.py's own, which stands behind its main guard, without the rest of that program."""
++    main = ast.parse((ROOT / "run/setup.py").read_text()).body[-1]
++    lines = takewhile(lambda x: "parse_args" not in ast.unparse(x), main.body)
++    names = dict(argparse=argparse, Path=Path, shlex=shlex, sheltered=own.sheltered)
++    names |= dict(sys=SimpleNamespace(), ended=None, __doc__="")  # It sets a hook first.
++    exec(compile(ast.Module([*lines], []), "run/setup.py", "exec"), names)
++    return names["parser"]
++
++
++class Scratch(unittest.TestCase):
++    def setUp(self):
++        work = tempfile.TemporaryDirectory()
++        self.addCleanup(work.cleanup)
++        self.root = Path(work.name).resolve()
++        self.assertTrue(own.within(self.root))
++        self.fill(self.root / "checkpoint", "config.json")
++        self.pins = self.root / "derived.sha256"
++        self.pins.write_text(f"{'0' * 64}  config.json\n")
++
++    def refused(self, why):
++        """The whole message, since a JSON error is a ValueError too."""
++        return self.assertRaisesRegex(ValueError, f"^{re.escape(why)}$")
++
++    def fill(self, folder, *names):
++        for name in names:
++            (path := folder / name).parent.mkdir(parents=True, exist_ok=True)
++            path.write_text("{}\n")
++
++    def call(self, name, ultra=True, **more):
++        """A call's options, as run/setup.py hands them over."""
++        usual = dict(site=self.root / name, checkpoint=self.root / "checkpoint", served=None, ultra_files=ultra)
++        return SimpleNamespace(**usual | more)
++
++    def step(self, o, name, said=None):
++        """What a step of run/setup.py leaves: its output, and the marker behind it."""
++        private = o.site / "private"
++        out, marker = o.site / name if name == "text" else private / name, private / "done" / name
++        for folder in out, marker.parent:
++            folder.mkdir(parents=True, exist_ok=True)
++        marker.write_text(said or f"{name}: 3 s, 0.1 GiB\n")
++        return out, marker
++
++
++class Flag(Scratch):
++    def setUp(self):
++        super().setUp()
++        self.parser = setup_parser()
++        self.places = [str(self.root / x) for x in ("checkpoint", "plan", "site")]
++        self.asked = "--ultra-files", "--pinned", str(self.pins)
++        (self.root / "plan").mkdir()
++
++    def admit(self, *words, length_keys=False):
++        argv = [*self.places, *words]
++        return ultra_files.admit(self.parser.parse_args(argv), argv, length_keys=length_keys)
++
++    def test_off_unless_asked(self):
++        self.assertIs(self.parser.parse_args(self.places).ultra_files, False)
++        self.assertIs(self.parser.parse_args([*self.places, "--ultra-files"]).ultra_files, True)
++        for words in [], ["--cards"], ["--published", "--pinned", str(self.pins)]:
++            with self.subTest(words=words):
++                self.assertIsNone(self.admit(*words, length_keys=True))
++
++    def test_spelled_in_full_and_once(self):
++        _, *pinned = self.asked
++        for words in (
++            ["--ultra-files"],
++            ["--ultra", *pinned],  # argparse takes a prefix, and admit doesn't
++            [*self.asked, "--ultra-files"],
++            ["--ultra-files", "--pin", str(self.pins)],
++            ["--ultra-files", f"--pinned={self.pins}"],
++        ):
++            with self.subTest(words=words), self.refused("unsupported --ultra-files combination"):
++                self.admit(*words)
++
++    def test_every_other_option(self):
++        """Also one that setup gains later."""
++        taken = {"--ultra-files", "--pinned", "--log", "--mark", "--ahead", "--served"}
++        options = {x.option_strings[-1]: x.nargs != 0 for x in self.parser._actions if x.option_strings and x.dest != "help"}
++        self.assertLess(taken, {*options})
++        for option in sorted({*options} - taken):
++            with self.subTest(option=option), self.refused("unsupported --ultra-files combination"):
++                self.admit(*self.asked, option, *["1"] * options[option])
++        more = [x for name in ("log", "mark", "served") for x in (f"--{name}", str(self.root / name))]
++        with self.refused("wrong derived checkpoint"):  # They pass the flags' rule, and stop at the pin.
++            self.admit(*self.asked, "--ahead", *more)
++
++    def test_length_keys_and_judges(self):
++        with self.refused("length keys or judge"):
++            self.admit(*self.asked, length_keys=True)
++        (self.root / "plan/judge-1").touch()
++        with self.refused("length keys or judge"):
++            self.admit(*self.asked)
++
++    def test_miniature_release(self):
++        with self.refused("wrong derived checkpoint"):
++            self.admit(*self.asked)
++        self.assertFalse((self.root / "site").exists())
++
++
++class Record(Scratch):
++    def begin(self, o):
++        """The record as setup lays it, with the fields that mode returns."""
++        (path := o.site / "private/site.json").parent.mkdir(parents=True)
++        path.write_text(json.dumps({"checkpoint": str(o.checkpoint), "toy": False} | ultra_files.mode(o)))
++        return path
++
++    def test_each_site_has_its_own(self):
++        full, usual = self.call("full"), self.call("usual", False)
++        paths = self.begin(full), self.begin(usual)
++        before = [x.read_bytes() for x in paths]
++        self.assertEqual([json.loads(x).get("ultra_files") for x in before], [True, None])
++        self.assertEqual(ultra_files.mode(full), {"ultra_files": True})
++        self.assertEqual(ultra_files.mode(usual), {})
++        for name, ultra in ("full", False), ("usual", True):
++            with self.subTest(site=name), self.refused("layout mismatch"):
++                ultra_files.mode(self.call(name, ultra))
++        self.assertEqual([x.read_bytes() for x in paths], before)
++
++    def test_mismatch(self):
++        path = self.begin(o := self.call("site"))
++        with self.refused("checkpoint changed"):
++            ultra_files.mode(self.call("site", checkpoint=self.root / "other"))
++        for value in 1, "true", None:
++            path.write_text(json.dumps({"checkpoint": str(o.checkpoint), "ultra_files": value}))
++            for ultra in True, False:
++                with self.subTest(value=value, ultra=ultra), self.refused("layout mismatch"):
++                    ultra_files.mode(self.call("site", ultra))
++
++    def test_another_sites_record(self):
++        path = self.begin(self.call("first"))
++        (private := self.root / "second/private").mkdir(parents=True)
++        (private / "site.json").symlink_to(path)
++        for ultra in True, False:
++            with self.subTest(ultra=ultra), self.refused("invalid setup record"):
++                ultra_files.mode(self.call("second", ultra))
++
++    def test_stale_files_without_a_record(self):
++        for i, left in enumerate(("weights", "programs", "served", "writer", "keep", "done/text")):
++            (self.root / f"{i}/private" / left).mkdir(parents=True)
++            with self.subTest(left=left):
++                self.assertEqual(ultra_files.mode(self.call(str(i), False)), {})
++                with self.refused("unrecorded setup"):
++                    ultra_files.mode(self.call(str(i)))
++        (self.root / "site/private/done/weights").mkdir(parents=True)
++        for ultra in True, False:
++            with self.subTest(ultra=ultra), self.refused("unrecorded completed weights"):
++                ultra_files.mode(self.call("site", ultra))
++
++    def test_stale_writer(self):
++        self.enterContext(patch.object(own, "STATE", self.root / "state"))
++        for name in "writer", "other":
++            (self.root / name).mkdir()
++            own.take(self.root / name)
++        self.begin(o := self.call("site", served=self.root / "writer"))
++        self.assertEqual(ultra_files.mode(o)["ultra_served"], [str(o.served), own.mark(o.served)])
++        for served in None, self.root / "other":
++            with self.subTest(served=served), self.refused("writer changed"):
++                ultra_files.mode(self.call("site", served=served))
++        for mark, why in (b"x" * 16, "writer ownership mark missing"), (b"x", "expected writer begun by run/write.py lay"):
++            (o.served / ".own").write_bytes(mark)
++            with self.subTest(mark=mark), self.refused(why):
++                ultra_files.mode(o)
++
++
++class Resume(Scratch):
++    def test_marker_and_output_go_together(self):
++        self.assertIsNone(ultra_files.resume(self.call("new")))
++        for name in "text", "weights", "programs", "served":
++            for lost in 0, 1:
++                o = self.call(f"{name}{lost}")
++                out, marker = self.step(o, name)
++                marker.unlink() if lost else out.rmdir()
++                with self.subTest(name=name, lost=lost), self.refused("incomplete step"):
++                    ultra_files.resume(o)
++
++    def test_stale_markers(self):
++        good = "text: 3 s, 0.1 GiB\n"
++        for i, said in enumerate((good.replace("text", "weights"), good[:-1], "text: 3 s\n", good * 20)):
++            self.step(o := self.call(str(i)), "text", said)
++            with self.subTest(said=said), self.refused("invalid marker"):
++                ultra_files.resume(o)
++        _, marker = self.step(self.call("first"), "text")
++        (private := self.root / "second/private").mkdir(parents=True)
++        (private / "done").symlink_to(marker.parent)
++        with self.refused("invalid marker directory"):
++            ultra_files.resume(self.call("second"))
++
++    def test_order(self):
++        for i, (names, why) in enumerate((
++            (["weights"], "missing text"),
++            (["text", "programs"], "programs before weights"),
++            (["text", "served"], "invalid step output"),  # Setup leaves a link there.
++        )):
++            o = self.call(str(i))
++            for name in names:
++                self.step(o, name)
++            with self.subTest(names=names), self.refused(why):
++                ultra_files.resume(o)
++        for left, why in (
++            ("keep", "missing precommit steps"),
++            ("done/master", "missing precommit steps"),
++            ("writer", "partial writer installation left in place for operator review"),
++        ):
++            o = self.call(left.replace("/", "-"))
++            (o.site / "private" / left).mkdir(parents=True)
++            with self.subTest(left=left), self.refused(why):
++                ultra_files.resume(o)
++
++
++class Miniature(Scratch):
++    """The pins stay as they are, so nothing small may pass."""
++
++    def test_tree(self):
++        o = self.call("site")
++        (text, _), (weights, _) = (self.step(o, name) for name in ("text", "weights"))
++        self.fill(weights, "private.json", "embedding/lines", "stacks/0")
++        self.fill(text, "bytes", "chat.json")
++
++        def stops(why, attached):
++            with self.subTest(why=why, attached=attached), self.refused(why):
++                ultra_files.check(weights, text, attached=attached)
++
++        stops("specify attachment stage", 1)
++        stops("unexpected text roster", False)
++        self.fill(text, "tokenizer.json")
++        stops("unexpected weights roster", False)
++        stops("unexpected links", True)
++        for name, target in ultra_files.TAPES.items():
++            (weights / name).symlink_to(target)
++        stops("unexpected links", False)
++        stops("unexpected weights roster", True)
++        with self.refused("unexpected weights roster"):  # Good markers don't spare it the check.
++            ultra_files.resume(o)
++
++    def test_descriptor(self):
++        view = dict(at=0, gap=0, file="a", blocks=[0], own=[1, 2], room=[1, 2])
++        with self.refused("unexpected Ultra descriptor"):
++            ultra_files.layout(json.dumps({"config": {"padding": {"a": view}}}).encode())
++
++    def test_programs(self):
++        self.fill(plan := self.root / "plan", *ultra_files.PROGRAMS)
++        with self.refused("wrong Ultra program"):
++            ultra_files.programs(plan)
++        name, (size, _) = next(iter(ultra_files.PROGRAMS.items()))
++        with open(plan / name, "r+b") as file:
++            file.truncate(size)  # a hole of the right length
++        with self.refused("different Ultra program"):
++            ultra_files.programs(plan)
++
++    def test_dense_files_of_one_name(self):
++        usual = dict(st_mode=stat.S_IFREG | 0o600, st_nlink=1, st_size=4096, st_blocks=8)
++        usual |= dict(st_dev=1, st_ino=2, st_mtime_ns=3, st_ctime_ns=4)
++        self.assertEqual(ultra_files.stamp(SimpleNamespace(**usual)), (4096, 1, 2, 3, 4))
++        for odd in dict(st_size=0), dict(st_size=4097), dict(st_nlink=2), dict(st_mode=stat.S_IFLNK | 0o777):
++            with self.subTest(odd=odd), self.refused("expected dense individual regular file"):
++                ultra_files.stamp(SimpleNamespace(**usual | odd))
++
++    def test_source_lookup_stays(self):
++        filler = SimpleNamespace(files={1: "model.safetensors"})
++        self.fill(self.root, "other.sha256")
++        with self.refused("expected canonical derived paths"):
++            ultra_files.choose_local(filler, self.root / "checkpoint", self.root / "other.sha256")
++        with self.assertRaises(AssertionError):  # of ultra_ingest.roster
++            ultra_files.choose_local(filler, self.root / "checkpoint", self.pins)
++        self.assertEqual(filler.files, {1: "model.safetensors"})
++
++
++if __name__ == "__main__":
++    unittest.main()

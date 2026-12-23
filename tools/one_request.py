@@ -31,13 +31,18 @@ Use manifest.py end ID --log FILE on the corresponding log files. Save copies of
 RFC 0016 manifests in D/{setup,control,run,take,prove,verify}.json (use
 step other for control, run and take, otherwise the name, key ultra-bf16).
 Use the pinned setup from ops/RUNBOOKS.md or the pinned ./fp commit.
-Only --pinned, --log, --mark and --safeguards (alias --guard) are accepted.
+The standard timing audit accepts --pinned, --log, --mark and --safeguards (alias --guard).
 Record the absolute pin path, kind "other" and its SHA-256 in the setup
 manifest's inputs. The capture helper time_stage.py does this automatically.
 For RFC 0018 use --weights converted at manifest begin and --rescaled-ultra
 on all six time_stage.py calls and the report. Give setup the absolute
 CHECKPOINT_DIR/checkpoint and --pinned CHECKPOINT_DIR/derived.sha256
 from the same derive run. Keep both the source and derived pin records.
+For RFC 0019 add --ultra-files to the direct python3 run/setup.py command,
+the setup capture before -- and the report. Use --pinned, --mark and --log
+with separate absolute path arguments. Start with a fresh site and new
+manifest. The report records the requested layout. The operator checks
+actual mounts and bytes separately.
 The verifier still needs independent commitments for the derived member.
 End each manifest promptly. Keep setup and prover logs private and outside D.
 Start the verify manifest after inputs. The inputs line binds the local
@@ -247,22 +252,43 @@ def expected_model(rescaled):
     return manifest.pinned_model()
 
 
-def pinned_setup(command, site, *, rescaled=False):
+def parse_modes(parser, argv):
+    # Keep existing argument handling for legacy commands. No abbreviated options in the new mode.
+    parser.allow_abbrev = not any(arg.startswith("--u") for arg in argv)
+    args = parser.parse_args(argv)
+    if args.ultra_files:
+        require(argv.count("--ultra-files") == argv.count("--rescaled-ultra") == 1,
+                "supply --ultra-files and --rescaled-ultra exactly once")
+    return args
+
+
+def pinned_setup(command, site, *, rescaled=False, ultra_files=False):
     # fp:199-203 rejects assignment syntax. run/setup.py:1285-1297 accepts
     # it, including for options that reuse another site's weights.
     direct = command[:2] == ["python3", "run/setup.py"]
-    require((direct or command[:2] == ["./fp", "commit"]) and command[4] == site and Path(site).is_absolute()
+    require(len(command) >= 5 and (direct or command[:2] == ["./fp", "commit"])
+            and command[4] == site and Path(site).is_absolute()
             and all(x and not x.startswith("-") for x in command[2:4]), "expected setup of the same site")
     args, options = iter(command[5:]), {}
     for arg in args:
         flag, joined, value = arg.partition("=")
+        if arg == "--ultra-files":
+            require(ultra_files and rescaled and direct and flag not in options,
+                    "unexpected or repeated --ultra-files")
+            options[flag] = True
+            continue
         if flag == "--safeguards":
             flag = "--guard"
         require(flag in {"--pinned", "--guard", "--log", "--mark"} and flag not in options
-                and (direct or not joined), "unsupported setup option")
+                and (not joined or direct and not ultra_files), "unsupported setup option")
         value = value if joined else next(args, "")
         require(value and not value.startswith("-"), "expected setup option value")
         options[flag] = value
+    require(ultra_files == ("--ultra-files" in options), "setup lacks --ultra-files")
+    if ultra_files:
+        require(set(options) == {"--ultra-files", "--pinned", "--log", "--mark"}
+                and all(Path(options[key]).is_absolute() for key in ("--log", "--mark")),
+                "expected RFC 0019 setup with absolute mark and release log paths")
     pin = Path(options.get("--pinned", ""))
     name = "derived.sha256" if rescaled else manifest.PIN.name
     require(pin.is_absolute() and pin.name == name, "expected an absolute checkpoint pin")
@@ -325,7 +351,7 @@ def verifier_command(d, trusted):
             "--exact", "--show", "--kept", "--lean", "needed"]
 
 
-def runs(d, trusted, *, rescaled=False):
+def runs(d, trusted, *, rescaled=False, ultra_files=False):
     stages = {"setup": "setup", "control": "other", "run": "other", "take": "other", "prove": "prove", "verify": "verify"}
     records = {k: read(d / f"{k}.json") for k in stages}
     pin = read(manifest.LIMITS)["upstream_commit"]
@@ -345,7 +371,7 @@ def runs(d, trusted, *, rescaled=False):
                 and hex64(m["log_sha256"]) and (wall > 0 or k == "take" and wall == 0) and math.isfinite(wall)
                 and 0 <= span <= wall + 0.05 and wall <= span + 1, f"invalid {k} outcome or wall time")
         require(previous is None or previous <= started, f"overlapping or out-of-order {k} capture")
-        require(k == "setup" or not m.get("resumes"), "expected fresh command captures")
+        require((k == "setup" and not ultra_files) or not m.get("resumes"), "expected fresh command captures")
         path = d / f"{k}.timing.json"
         if path.exists() or path.is_symlink():
             start, end = process_interval(path, m, started, ended)
@@ -357,7 +383,7 @@ def runs(d, trusted, *, rescaled=False):
     require(len({m["run_id"] for m in records.values()}) == len(records), "repeated run ID")
     run, take, prove, verify = (records[k] for k in ("run", "take", "prove", "verify"))
     site = run["command"][2]
-    supplied, pin_path = pinned_setup(records["setup"]["command"], site, rescaled=rescaled)
+    supplied, pin_path = pinned_setup(records["setup"]["command"], site, rescaled=rescaled, ultra_files=ultra_files)
     check_setup_inputs(records["setup"]["inputs"], pin_path, rescaled)
     for stage, output in WRITERS.items():
         m = records[stage]
@@ -451,9 +477,9 @@ def writer(d, stage, m, tokens, hits, wall):
     return {"up_seconds_rounded": float(up[1]), "loop_seconds_rounded": float(end[2]), "tokens": int(end[3])}
 
 
-def report(d, trusted, show_text=False, *, rescaled=False):
+def report(d, trusted, show_text=False, *, rescaled=False, ultra_files=False):
     stamp, sizes = inventory(d, trusted)
-    records, process, supplied = runs(d, trusted, rescaled=rescaled)
+    records, process, supplied = runs(d, trusted, rescaled=rescaled, ultra_files=ultra_files)
     operation = {k: m["wall_seconds"] for k, m in records.items()}
     seconds = {k: ns / 1e9 for k, ns in process.items()}
     own, receipt, prompt, decoded, ending, padding, facts, hits = request(d, trusted)
@@ -476,6 +502,7 @@ def report(d, trusted, show_text=False, *, rescaled=False):
         "model": records["run"]["model"], "key": records["run"]["key"],
         **({"rescaled_ultra": {"derivation": "RFC 0018", "source_manifest_sha256": SOURCE_SHA256,
                                "derived_manifest_sha256": DERIVED_SHA256}} if rescaled else {}),
+        **({"ultra_files": True} if ultra_files else {}),
         "inputs_sha256": stamp.split()[-1], "verify_log_sha256": records["verify"]["log_sha256"],
         "run_ids": {k: m["run_id"] for k, m in records.items()},
         "files": ["prompt", "asked", *WRITERS.values(), "requests", "proved/verifier", "control.log", "run.log", "verify.log"],
@@ -502,14 +529,15 @@ def main(argv=None):
     parser.add_argument("--trusted", type=Path, required=True)
     parser.add_argument("--show-text", action="store_true", help="include the prompt and decoded reply in the local report")
     parser.add_argument("--rescaled-ultra", action="store_true", help="require the RFC 0018 derived member in the report")
-    args = parser.parse_args(argv)
+    parser.add_argument("--ultra-files", action="store_true", help="require RFC 0019 setup with --rescaled-ultra")
     try:
+        args = parse_modes(parser, sys.argv[1:] if argv is None else argv)
         d, trusted = args.directory.resolve(), args.trusted.resolve()
         if args.action == "inputs":
             require(not args.rescaled_ultra, "--rescaled-ultra applies to report only")
             print(inventory(d, trusted)[0])
             return 0
-        result = report(d, trusted, args.show_text, rescaled=args.rescaled_ultra)
+        result = report(d, trusted, args.show_text, rescaled=args.rescaled_ultra, ultra_files=args.ultra_files)
         print(json.dumps(result, indent=2, allow_nan=False))
         return result["client"]["exit_code"]
     except Invalid as error:

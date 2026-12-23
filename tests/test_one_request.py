@@ -118,7 +118,7 @@ class OneRequest(unittest.TestCase):
                                "--requests", d / "requests", "--text", t / "text", "--exact", "--show",
                                "--kept", "--lean", "needed"], 3, raw, code)
 
-    def cli(self, expected, action="report", show=False, rescaled=False):
+    def cli(self, expected, action="report", show=False, rescaled=False, extra=()):
         out, err = io.StringIO(), io.StringIO()
         args = [action, str(self.d), "--trusted", str(self.t)]
         if show:
@@ -126,7 +126,7 @@ class OneRequest(unittest.TestCase):
         if rescaled:
             args.append("--rescaled-ultra")
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = one.main(args)
+            code = one.main([*args, *extra])
         self.assertEqual(code, expected, err.getvalue())
         if not show or expected == 3:
             for value in ("synthetic-input", "synthetic-output"):
@@ -320,6 +320,68 @@ class OneRequest(unittest.TestCase):
                           [a, b | {"kind": "other-model"}], [a, b | {"name": Path(b["name"]).name}]):
                 with self.assertRaises(one.Invalid):
                     one.check_setup_inputs(wrong, pin, True)
+
+    def test_ultra_files_direct_only(self):
+        pin = "/derived/derived.sha256"
+        direct = ["python3", "run/setup.py", "/derived/checkpoint", "/keys", "/site"]
+        flag = "--ultra-files"
+        valid = [*direct, "--pinned", pin, flag, "--mark", "/marks", "--log", "/log"]
+        self.assertEqual(one.pinned_setup(valid, "/site", rescaled=True, ultra_files=True), (False, Path(pin)))
+        for command in (valid + [flag], valid + ["--mark", "/other"], valid + ["--pinned", pin],
+                        valid + ["--guard", "/guard"], valid + ["--safeguards", "/guard"],
+                        valid + ["--served", "/writer"], valid + ["--ahead"],
+                        valid[:-2], valid[:-4] + valid[-2:], valid[:-1] + ["relative"],
+                        valid[:-3] + ["relative", "--log", "/log"],
+                        direct + ["--pinned=" + pin, flag], direct + ["--pinned", flag, pin],
+                        direct + ["--pinned", pin, flag + "=1"], direct + ["--pinned", pin, "--ultra-f"],
+                        direct + ["--pinned", pin], direct + ["--pinned", "/other/derived.sha256", *valid[7:]],
+                        ["./fp", "commit", "/keys", "/derived/checkpoint", "/site", *valid[5:]]):
+            with self.subTest(command=command), self.assertRaises(one.Invalid):
+                one.pinned_setup(command, "/site", rescaled=True, ultra_files=True)
+        for rescaled, ultra_files in ((True, False), (False, True), (False, False)):
+            with self.assertRaises(one.Invalid):
+                one.pinned_setup(valid, "/site", rescaled=rescaled, ultra_files=ultra_files)
+
+    def test_ultra_files_report_requires_the_same_choice(self):
+        opt = ("--ultra-files",)
+        for stage in ("setup", "control", "run", "take", "prove", "verify"):
+            if stage == "verify":
+                self.transcript()
+            path = self.d / f"{stage}.json"
+            m = one.read(path)
+            m["model"]["weights"] = "converted"
+            if stage == "setup":
+                m["command"] = ["python3", "run/setup.py", "/derived/checkpoint", "/keys", "/site",
+                                "--pinned", "/derived/derived.sha256"]
+                m["inputs"].append(dict(name=m["command"][-1], kind="other", sha256=one.DERIVED_SHA256))
+            write(path, m)
+        stock = self.cli(0, rescaled=True)
+        self.assertNotIn("ultra_files", stock)
+        self.cli(3, rescaled=True, extra=opt)
+        setup = self.d / "setup.json"
+        m = one.read(setup)
+        m["command"].extend([*opt, "--log", "/log", "--mark", "/marks"])
+        write(setup, m)
+        self.transcript()
+        verify = self.d / "verify.json"
+        write(verify, one.read(verify) | {"model": one.expected_model(True)})
+        self.cli(3, rescaled=True)
+        self.cli(3, extra=opt)
+        self.cli(3, rescaled=True, extra=opt * 2)
+        self.cli(3, rescaled=True, extra=(*opt, "--rescaled-ultra"))
+        self.cli(3, action="inputs", rescaled=True, extra=opt)
+        result = self.cli(0, rescaled=True, extra=opt)
+        self.assertIs(result["ultra_files"], True)
+        self.assertEqual(result["rescaled_ultra"], stock["rescaled_ultra"])
+        self.assertEqual(result["client"], stock["client"])
+        write(setup, m | {"resumes": m["run_id"]})
+        with self.assertRaisesRegex(one.Invalid, "fresh command captures"):
+            one.runs(self.d, self.t, rescaled=True, ultra_files=True)
+        write(setup, m)
+        for bad in ("--ultra-f", "--ultra-files=yes"):
+            with self.assertRaises(SystemExit) as exc:
+                self.cli(2, rescaled=True, extra=(bad,))
+            self.assertEqual(exc.exception.code, 2)
 
     def test_only_pinned_fresh_setup_modes(self):
         setup = self.d / "setup.json"

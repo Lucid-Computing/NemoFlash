@@ -40,8 +40,9 @@ SCHEMA = ROOT / "schemas" / "manifest.schema.json"
 LIMITS = ROOT / "configs" / "flashprove-limits.json"
 PIN = ROOT / "configs" / "ultra-checkpoint.sha256"
 OUT = Path(os.environ.get("NEMOFLASH_OUT", "out"))
-ENV_ALLOWED = ("PICK", "JOBS", "GB", "GPUS", "PROVE_BESIDE", "KL", "AHEAD")
-PRIVATE = re.compile(r"(^|[/\s=])(SITE|site)/private(/|\s|$)")
+ENV_ALLOWED = ("PICK", "JOBS", "GB", "GPUS", "PROVE_BESIDE", "KL", "AHEAD", "PLANNERS",
+               "NEMOFLASH_CARD_BYTES")
+PRIVATE = re.compile(r"(^|[/\s=])(SITE|sites?)(/[^/\s]+)*/private(/|\s|$)")
 EXIT = re.compile(r"^exit code (-?\d+)\s*$")
 
 
@@ -216,7 +217,7 @@ def running_heavy(machine: str) -> list[str]:
             m = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        if m.get("status") == "running" and m.get("heavy") and m.get("hardware", {}).get("machine") == machine:
+        if m.get("status") in ("running", "resumed") and m.get("heavy") and m.get("hardware", {}).get("machine") == machine:
             out.append(m["run_id"])
     return out
 
@@ -326,6 +327,8 @@ def end(a) -> int:
     if code is None:
         print(f"manifest: {log} has no 'exit code' line yet; the run may still go on", file=sys.stderr)
         return 3
+    if last and PRIVATE.search(last):
+        last = "withheld: the last line names a private folder"
     start = datetime.fromisoformat(m["started_at"].replace("Z", "+00:00"))
     wall = (datetime.now(timezone.utc) - start).total_seconds()
     hours = wall / 3600

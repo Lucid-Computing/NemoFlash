@@ -167,7 +167,7 @@ def hex64(x):
     return isinstance(x, str) and re.fullmatch("[0-9a-f]{64}", x)
 
 
-def request(d, trusted):
+def request(d, trusted, *, ultra_files=False):
     # Upstream run/request.py:52-76, run/prove.py:43-50,80 and spec/ENDS.md §1.
     facts = read(trusted / "verifier/facts")
     model, layers = layer_list((trusted / "verifier/model").read_text())
@@ -181,6 +181,7 @@ def request(d, trusted):
             and number(facts["most"], rows - extra, rows - extra)
             and type(facts["spec"]) is list and len(facts["spec"]) == 2 and all(map(hex64, facts["spec"])),
             "unexpected trusted 1K hybrid key")
+    require(not ultra_files or slots == 8, "RFC 0019 is bound to the eight-slot program")
     ask, control, replies, own, receipt = (read(d / f, line=True) for f in
                                           ("asked", *WRITERS.values(), "requests", "proved/verifier/receipts"))
     require(ask.keys() == {"prompt", "seed", "temperature", "limit", "stops"}
@@ -448,9 +449,9 @@ def verdict(lines, code, pins, facts, receipt, decoded, ending, hits):
     marks = re.split(r", (?!and floors and clamps go untold)", last[len(decision) + 2:-1])
     proved = "with the proved verifier on " + ("all proofs" if code == 0 else "each yes")
     needed = {"an unlisted verifier key", "with Lean", proved, "one by one",
-              "its secret parts on trust" if facts.get("token_bytes") else "the safeguard on trust"}
-    allowed = needed | {"state space drops old tokens, and floors and clamps go untold",
-                        "with the total program", "its fast build in part unproved"}
+              "its secret parts on trust" if facts.get("token_bytes") else "the safeguard on trust",
+              "state space drops old tokens, and floors and clamps go untold"}
+    allowed = needed | {"with the total program", "its fast build in part unproved"}
     if code == 2:
         allowed.update({"padding by Rust alone", "by bars that weren't read on this class",
                         "greedy replies rest on the weights' scale", f"greedy replies rest on the word of {pins.get('vouched')}"})
@@ -482,7 +483,7 @@ def report(d, trusted, show_text=False, *, rescaled=False, ultra_files=False):
     records, process, supplied = runs(d, trusted, rescaled=rescaled, ultra_files=ultra_files)
     operation = {k: m["wall_seconds"] for k, m in records.items()}
     seconds = {k: ns / 1e9 for k, ns in process.items()}
-    own, receipt, prompt, decoded, ending, padding, facts, hits = request(d, trusted)
+    own, receipt, prompt, decoded, ending, padding, facts, hits = request(d, trusted, ultra_files=ultra_files)
     # Only a closed control after earlier text was dropped by chat.cut.
     generated = len(own["reply"]) + (ending == "cut")
     writers = {k: writer(d, k, records[k], generated, hits, seconds.get(k, operation[k])) for k in WRITERS}

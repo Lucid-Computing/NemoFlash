@@ -160,7 +160,8 @@ def summarize(suite, one, receipt, summary, rows, key=None):
     match(summary["release"], files=232, bytes=1121078233729, pin=PIN_SHA)
     if suite == "original":
         match(receipt, live_control_count=0, proof_bytes=summary["proof_bytes"])
-        require(len(summary["controls"]["rejected"]) == 8, "missing component checks")
+        rejected = summary["controls"]["rejected"]
+        require(type(rejected) in (dict, list) and len(rejected) == 8, "missing component checks")
     else:
         match(summary, selection=one, full_proof_verdict=True, live_rejections=0, revision=REVISION,
               profile=PROFILE, pin_sha256=PIN_SHA)
@@ -188,6 +189,8 @@ def summarize(suite, one, receipt, summary, rows, key=None):
         require(sha(encoded) == roster, "checked roster does not match the selected inputs")
     if one is None:
         require(roster == SUITES[suite].roster, "wrong complete roster")
+    for name, t in ("load_s", summary["release"]["load_s"]), ("wrapper_wall_s", receipt["wrapper_wall_s"]):
+        require(type(t) in (float, int) and math.isfinite(t) and t > 0, f"invalid {name}")
     size = sum(r["proof_bytes"] for r in rows)
     match(summary, proof_bytes=size)
     report = dict(suite=suite, selection=one or "all", public_replay_verified=True,

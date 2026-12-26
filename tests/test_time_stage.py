@@ -1,4 +1,6 @@
 """Use tiny local processes to exercise the actual timing and manifest path."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -6,10 +8,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import one_request as audit
+import time_stage
 
 
 class Stage(unittest.TestCase):
@@ -51,6 +55,29 @@ class Stage(unittest.TestCase):
         self.assertGreater(end, start)
         self.assertEqual(m["exit_code"], 0)
         self.assertLessEqual((end - start) / 1e9, m["wall_seconds"] + 0.05)
+
+    def test_a_failed_sampler_leaves_no_done_run(self):
+        self.begin()
+        real = subprocess.Popen
+
+        class Sampler:
+            def __init__(self, *a, **k): pass
+            def wait(self): return 1
+
+        def popen(command, **options):
+            return Sampler() if "watch" in command else real(command, **options)
+
+        old = os.getcwd()
+        os.chdir(self.base)
+        self.addCleanup(os.chdir, old)
+        with mock.patch.object(time_stage.manifest, "OUT", self.base), \
+             mock.patch.object(time_stage.subprocess, "Popen", popen), \
+             contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, "incomplete capture"):
+            time_stage.capture(self.d, self.stage, self.ident, self.cmd)
+        m = audit.read(self.live)
+        self.assertEqual((m["status"], m["exit_code"], audit.manifest.validate(m)), ("halted", 0, []))
+        self.assertIn("the sampler ended with 1", m["notes"])
+        self.assertFalse((self.d / "control.json").exists())
 
     def test_failure_retains_the_exit_code_and_last_line(self):
         self.cmd[-1] = "print('NO (synthetic)'); raise SystemExit(2)"

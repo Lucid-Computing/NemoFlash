@@ -184,6 +184,19 @@ class Life(unittest.TestCase):
         self.assertEqual(self.begin("20261220T120004Z-P2-test-c", "--heavy"), 0)  # another machine
         self.assertEqual(self.begin("20261220T120005Z-P1-test-d"), 0)  # a light run
 
+    def test_a_resumed_heavy_run_counts_too(self):
+        self.assertEqual(self.begin("20261220T120010Z-P1-test-a", "--heavy", "--resumes", "20261220T120002Z-P1-test-a"), 0)
+        self.assertEqual(manifest.running_heavy("P1"), ["20261220T120010Z-P1-test-a"])
+        self.assertEqual(self.begin("20261220T120011Z-P1-test-b", "--heavy"), 1)
+
+    def test_a_private_last_line_is_withheld(self):
+        run_id = "20261220T120012Z-P1-test-a"
+        self.assertEqual(self.begin(run_id), 0)
+        self.log(run_id, "refused: out/sites/ultra-bf16/private/HALTED\nexit code 1\n")
+        self.assertEqual(quiet(manifest.main, ["end", run_id]), 0)
+        m = manifest.read(run_id)
+        self.assertEqual((m["status"], m["last_line"]), ("failed", "withheld: the last line names a private folder"))
+
     def test_machine_must_match_the_id(self):
         self.assertEqual(self.begin("20261220T120008Z-P1-test-a", "--machine", "P2"), 1)
         self.assertEqual(self.begin("20261220T120009Z-P1-test-a", "--machine", "P1"), 0)
@@ -197,6 +210,10 @@ class Life(unittest.TestCase):
                                      "--", "cat", "SITE/private/x"])
         self.assertEqual(code, 1)
         self.assertFalse(manifest.path_of("20261220T120007Z-P1-test-a").exists())
+        for path in "out/sites/ultra-bf16/private/x", "/fast/site/a/b/private":
+            with self.subTest(path=path):
+                self.assertTrue(manifest.secrets({"command": ["cat", path]}))
+        self.assertEqual(manifest.secrets({"command": ["cat", "out/sites/ultra-bf16/public/x"]}), [])
 
     def test_tail(self):
         log = manifest.OUT / "x.log"

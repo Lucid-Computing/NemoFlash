@@ -4,8 +4,8 @@
     python3 tools/ultra_preflight.py CHECKPOINT [--pin configs/ultra-checkpoint.sha256] [--hash-shards] [--site DIR]
 
 By default it reads the small files whole and, of each shard, only its safetensors header (a few MB in
-all), so it ends in seconds. Run it right after a download: it finds a missing, truncated or half-written
-shard at once, and the layouts the fork's reader would trip on hours into setup. It checks:
+all), so it ends in seconds. Run it right after a download: it finds a missing or truncated
+shard at once (not damage inside a file of the right size, which needs --hash-shards), and the layouts the fork's reader would trip on hours into setup. It checks:
 - the folder holds every file the pin names, and the index names exactly the pinned shards;
 - the small files have the pin's SHA-256;
 - each shard's tensors tile its data section with no gap, and the file is exactly header + data long;

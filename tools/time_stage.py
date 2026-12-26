@@ -65,6 +65,14 @@ def measure(command, run_id, log, stderr, stamp=None):
                 start_ns=start, end_ns=end, log_sha256=audit.sha(Path(log.name))), sampler.wait()
 
 
+def incomplete(run_id, why):
+    """The command's own outcome stays in the record, but no gate may count the run as done."""
+    m = manifest.read(run_id)
+    m |= {"status": "halted", "notes": "; ".join(filter(None, [m.get("notes"), f"incomplete capture: {why}"]))}
+    manifest.write(m)
+    raise ValueError(f"incomplete capture: {why}")
+
+
 def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescaled=False, ultra_files=False):
     require(stage == "setup" or not ultra_files and not any(x.partition("=")[0] == "--ultra-files" for x in command),
             "--ultra-files applies to setup capture only")
@@ -103,10 +111,13 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
         interval, sampler = measure(command, run_id, stdout, stderr, stamp)
     require(manifest.end(argparse.Namespace(run_id=run_id, log=log)) == 0, "manifest end failed")
     completed = manifest.read(run_id)
-    require(not sampler and interval["log_sha256"] == completed["log_sha256"]
-            and interval["exit_code"] == completed["exit_code"], "incomplete capture")
+    if sampler:
+        incomplete(run_id, f"the sampler ended with {sampler}")
+    if interval["log_sha256"] != completed["log_sha256"] or interval["exit_code"] != completed["exit_code"]:
+        incomplete(run_id, "the log changed after the command ended")
     if stage == "setup":
-        require(audit.setup_inputs(pin, rescaled) == pins, "setup pin changed")
+        if audit.setup_inputs(pin, rescaled) != pins:
+            incomplete(run_id, "setup pin changed")
         audit.check_setup_inputs(completed["inputs"], pin, rescaled)
     save(timing, interval)
     save(record, completed)

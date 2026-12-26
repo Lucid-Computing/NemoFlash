@@ -167,6 +167,16 @@ class PublicReplay(unittest.TestCase):
                     with self.subTest(suite=suite, area=area, name=name), self.assertRaises(ValueError):
                         replay.summarize(**altered)
 
+    def test_malformed_controls_and_times(self):
+        case = example()
+        for area, name, value in (("summary", "controls", {"rejected": "accepted"}),
+                                  ("summary", "release", dict(case["summary"]["release"], load_s=0)),
+                                  ("receipt", "wrapper_wall_s", -1.0), ("receipt", "wrapper_wall_s", float("nan"))):
+            altered = copy.deepcopy(case)
+            altered[area][name] = value
+            with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                replay.summarize(**altered)
+
     def test_missing_repeated_or_malformed(self):
         for change in ([], [example()["rows"][0]] * 2):
             with self.assertRaises(ValueError):

@@ -133,7 +133,7 @@ The fields required by AGENTS.md are: the fork commit and upstream pin, the mode
     },
     "command": {"type": "array", "items": {"type": "string"}, "minItems": 1},
     "env": {"type": "object", "additionalProperties": {"type": "string"},
-            "description": "allow-listed variables only (PICK, JOBS, GB, GPUS, PROVE_BESIDE, KL, AHEAD)"},
+            "description": "allow-listed variables only (PICK, JOBS, GB, GPUS, PROVE_BESIDE, KL, AHEAD, PLANNERS, NEMOFLASH_CARD_BYTES)"},
     "cwd": {"type": "string"},
     "started_at": {"type": "string", "format": "date-time"},
     "ended_at": {"type": ["string", "null"], "format": "date-time"},

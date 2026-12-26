@@ -68,6 +68,11 @@ class OneRequest(unittest.TestCase):
                         f"step {count}: {loop} s, {count} tokens, 0 texts left\n"
                         f"Replies in {self.d / output}: 1\nbits of request 1: none set")
 
+    def eight_slots(self):
+        self.facts["slots"], self.receipt["number"] = 8, 7
+        write(self.t / "verifier/facts", self.facts)
+        write(self.folder / "receipts", self.receipt)
+
     def record(self, name, command, seconds, lines="SYNTHETIC", code=0):
         m = one.read(next((ROOT / "tests/fixtures/manifests").glob("*-P1-commit-ultra-bf16.json")))
         m["hardware"]["gpus"] *= 8
@@ -370,6 +375,10 @@ class OneRequest(unittest.TestCase):
         self.cli(3, rescaled=True, extra=opt * 2)
         self.cli(3, rescaled=True, extra=(*opt, "--rescaled-ultra"))
         self.cli(3, action="inputs", rescaled=True, extra=opt)
+        self.cli(3, rescaled=True, extra=opt)  # 112 slots, and RFC 0019's program has eight
+        self.eight_slots()
+        self.transcript(replace=("request 39", "request 7"))
+        write(verify, one.read(verify) | {"model": one.expected_model(True)})
         result = self.cli(0, rescaled=True, extra=opt)
         self.assertIs(result["ultra_files"], True)
         self.assertEqual(result["rescaled_ultra"], stock["rescaled_ultra"])
@@ -551,6 +560,7 @@ class OneRequest(unittest.TestCase):
                        ("with Lean", "without Lean"), ("with Lean", "toys allowed, with Lean"),
                        ("with Lean", "with Lean, its programs written from readable/"),
                        ("with Lean", "with Lean, Lean's file written from readable/"),
+                       ("state space drops old tokens, and floors and clamps go untold, ", ""),
                        ("and floors and clamps go untold, ", ""), ("state space drops old tokens, ", ""),
                        ("one by one)", "tokens, seed and limit as given, one by one)"),
                        ("key, the", "key: not shown sound until Lean keeps it, the"),

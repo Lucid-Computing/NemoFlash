@@ -115,16 +115,22 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
             audit.check_setup_inputs(completed["inputs"], pin, rescaled)
         except (OSError, ValueError) as error:
             why = str(error)
-    if why:  # The command's own outcome and times stay on record, but no gate may count the run as done.
-        notes = "; ".join(filter(None, [completed.get("notes"), f"incomplete capture: {why}"]))
-        completed |= {"status": "halted", "notes": notes}
+
+    def halt(reason):  # The command's own outcome and times stay on record, but no gate may count the run as done.
+        notes = "; ".join(filter(None, [completed.get("notes"), f"incomplete capture: {reason}"]))
+        completed.update(status="halted", notes=notes)
+
+    if why:
+        halt(why)
     try:
         save(timing, interval)
         save(record, completed)
     except OSError as error:
-        manifest.write(completed | {"status": "halted", "notes": f"incomplete capture: {error}"})
+        halt(f"evidence not saved ({type(error).__name__})")
+        manifest.write(completed)
         raise
     manifest.write(completed)  # last, so that a run is never "done" before its evidence is
+    manifest.say(completed)
     require(not why, f"incomplete capture: {why}")
     return interval["exit_code"]
 

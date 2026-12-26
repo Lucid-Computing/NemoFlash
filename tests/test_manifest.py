@@ -215,6 +215,14 @@ class Life(unittest.TestCase):
                 self.assertTrue(manifest.secrets({"command": ["cat", path]}))
         self.assertEqual(manifest.secrets({"command": ["cat", "out/sites/ultra-bf16/public/x"]}), [])
 
+    def test_a_closed_pipe_does_not_cost_the_record(self):
+        run_id = "20261220T120013Z-P1-test-a"
+        self.assertEqual(self.begin(run_id), 0)
+        self.log(run_id, "ok\nexit code 0\n")
+        with mock.patch("builtins.print", side_effect=BrokenPipeError), self.assertRaises(BrokenPipeError):
+            manifest.main(["end", run_id])
+        self.assertEqual(manifest.read(run_id)["status"], "done")
+
     def test_tail(self):
         log = manifest.OUT / "x.log"
         log.write_text("a\nexit code 2\nb\nlast [with brackets]\n\nexit code 7\n")

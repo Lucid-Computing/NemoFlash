@@ -134,7 +134,7 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 
 [measured] A third machine derived the verifier key from the three source texts and the prover's index seals (job 19762), byte for byte the same key. It then checked the proof with Lean and refused a changed reply and a changed proof (job 21949). Its build of the fast verifier was in part unproved. [ours] No check has been made outside the project's own machines.
 
-[measured] Job 21101 itself ended with exit code 1. The proof was made and handed over by then, but the container took more than 45 s to shut down. The card test ran afterwards in job 21950 and passed.
+[measured] Job 21101 itself ended with exit code 1. The proof was made and handed over by then, but the container took more than 45 s to shut down. The card test ran afterwards in job 21950 and passed (`cards-after-21950.log` in the run records).
 
 [measured] Job 19762 ran `run/index.py` with `--kept --hiding` and ended with exit 0. Its log says `Completeness and hiding are checked for: the key`, for the verifier key of this proof. [ours] This key has eight slots. It is not the 112-slot key that SPEC calls `ultra-bf16`, though the run records of the eight-slot key also carry that name, and SPEC's S1 (at least 30 replies in one batch) doesn't fit it. The check covers the key's plan. [up] The theorem for the proved verifier is claimed only for the keys and builds that `proved/README.md` lists (`upstream:guide/known-limits.md:15`). [ours] This key isn't listed. The check says nothing about the GPU prover's code, the operator's records or the stand-in safeguard.
 

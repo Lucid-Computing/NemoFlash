@@ -340,15 +340,20 @@ def finish(a) -> tuple[int, dict | None]:
     if errors := validate(m):
         print("manifest: invalid:\n  " + "\n  ".join(errors), file=sys.stderr)
         return 1, None
-    print(f"{m['run_id']}: exit code {code}")
-    print(last or "")
     return 0, m
+
+
+def say(m) -> None:
+    """After the record is written: a closed pipe must not cost it."""
+    print(f"{m['run_id']}: exit code {m['exit_code']}")
+    print(m["last_line"] or "")
 
 
 def end(a) -> int:
     code, m = finish(a)
     if m:
         write(m)
+        say(m)
     return code
 
 

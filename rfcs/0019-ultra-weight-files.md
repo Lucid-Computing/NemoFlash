@@ -83,7 +83,7 @@ python3 run/setup.py /source/derived/checkpoint /operator/keys/prover /site/ultr
 
 ## Test and acceptance plan
 
-[ours] Follow [RFC 0014](0014-test-strategy.md). Run `python3 tools/check_docs.py`, `python3 -m unittest discover -s tests -v` and `python3 tools/fork.py check <checkout>`. In the fork run `python3 -I -B tests/ultra_files.py` and `python3 -I -B tests/ultra_ingest.py`. Require unchanged default behavior and refusal of miniature, altered, aliased or incomplete inputs. Keep the upstream ladder including `python3 start.py test` separate from this targeted test. No bound is widened here.
+[ours] Follow [RFC 0014](0014-test-strategy.md). Run `python3 tools/check_docs.py`, `python3 -m unittest discover -s tests -v` and `python3 tools/fork.py check <checkout>`. In the fork run `python3 -I -B tests/ultra_files.py` and `python3 -I -B tests/ultra_ingest.py`. Require unchanged default behavior, except for the site-record checks below, and refusal of miniature, altered, aliased or incomplete inputs. Keep the upstream ladder including `python3 start.py test` separate from this targeted test. No bound is widened here.
 
 [ours] One default does change. The site record is now also read without `--ultra-files`, so an ordinary setup refuses a `site.json` that is a symbolic link, and finished weights without a site record.
 

@@ -49,7 +49,7 @@ upstream-pin: c0b901329435f3060a9b98720529ef1d5575ae69
 
 [ours] For a row `U` and its paired column `D`, replace them with `2^q U` and `2^(-2q) D`. For a positive usual sum `s`, use `q = min(0, 4 floor((target - frexp(s).exponent) / 4))`. For zero use `q = 0`. Positive scaling commutes with ReLU and squaring doubles its exponent. In real arithmetic the factors cancel. For the stored BF16 words require exact representability, equality on inversion, and the original SHA-256 of every restored shard including the header.
 
-[ours] Each `block-N-shifts.npy` has columns for expert, neuron and signed exponent in little-endian 16-bit integers. `run/ultra_ingest.py` pins all three tables. Write 15 whole new shards. Link the remaining 217 files to the read-only originals. Keep the original mount at the same path. A partial output without the final `identity.json` is unusable.
+[ours] Each `block-N-shifts.npy` has columns for expert, neuron and signed exponent in little-endian 16-bit integers. `run/ultra_ingest.py` pins all three tables. Write 15 whole new shards. Link the remaining 217 files to the read-only originals. Keep the original mount at the same path. `run/ultra_ingest.py fill` refuses a partial output without the final `identity.json`. The setup of RFC 0019 doesn't read that file: it checks the derived files' own digests.
 
 | Identity | SHA-256 |
 |---|---|

@@ -80,7 +80,7 @@ The pin consists of:
 1. `GET https://huggingface.co/api/models/<repo>/revision/<rev>?blobs=true`. Refuse unless the record's `sha` is the revision. For each `*.safetensors`, record `lfs.sha256` and `size`. Refuse unless there are exactly 225 shards and the index's `weight_map` names exactly those 225 [ours: the run on 2026-12-20 found 225 shards, 1,121,055,890,600 bytes].
 2. Download `config.json`, `generation_config.json`, `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`, `chat_template.jinja` and `model.safetensors.index.json` at the revision, and SHA-256 them locally. All but `tokenizer.json` are plain git files, for which the API gives only a git blob SHA-1. `tokenizer.json` is in LFS; the tool refuses if its downloaded SHA-256 differs from the LFS record.
 3. Write `configs/ultra-checkpoint.sha256` in `sha256sum` format: 232 lines, sorted by name, after a `#` header with the repository, the revision and the date (`sha256sum -c` skips `#` lines). Commit it.
-4. On the prover host, after `huggingface-cli download --revision <rev>`, run `sha256sum -c configs/ultra-checkpoint.sha256` from the checkpoint folder. `run/setup.py` refuses to start if this fails, through a new `--pinned FILE` option that we add.
+4. On the prover host, after `huggingface-cli download --revision <rev>`, run `python3 tools/ultra_preflight.py CHECKPOINT --hash-shards`, or `sha256sum -c` from the checkpoint folder with the pin's absolute path. `run/setup.py` refuses to start if this fails, through a new `--pinned FILE` option that we add.
 
 The pin comes from Hugging Face's own record and our downloaded bytes. It never comes from the provider being proved ([AGENTS.md](../AGENTS.md) safety rule: trusted inputs never come from a provider).
 
@@ -238,7 +238,7 @@ These are fork unit tests. They need no weights and no GPU. Fixtures are the pin
 5. `test_dtypes`. A stub checkpoint (headers of shards 1 and 5) passes `check_floats("hybrid", …)` up to sizes. With `gate.weight` as F32 it is refused: "bf16 doesn't read … in F32".
 6. `test_mtp_aside`. Stub headers with `mtp.layers.0.*` pass the tensor checks.
 7. `test_frame_names`. `hybrid/frame.py` `blocks()` on normalised Ultra yields 108 entries named `backbone.layers.{i}.mixer.`, never `model.layers.`.
-8. `tools/pin_checkpoint.py --verify` passes on the real download (manual, once, logged).
+8. `tools/ultra_preflight.py CHECKPOINT --hash-shards` passes on the real download (manual, once, logged).
 
 Here, [tests/test_tools.py](../tests/test_tools.py) already checks our own reader (`tools/nemotron_params.py`) on both forms.
 
@@ -263,6 +263,8 @@ Here, [tests/test_tools.py](../tests/test_tools.py) already checks our own reade
 4. **Hugging Face revision rewrites.** *Action:* we pin by commit, and the SHA-256 list detects any change.
 
 ## Implementation status
+
+**Since then.** [measured] The queue through 0027 is the code that made the first native Ultra proof on 2026-12-24, at 1K tokens with eight slots ([RFC 0018](0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release)). The text below is from 2026-12-20 and hasn't been revised for it.
 
 Written, not run. Series 2 is `[rfc0004 1/5]` to `[rfc0004 5/5]` in `fork/patches/`; `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours].
 - 1/5 to 3/5: `normalized()` and `read_config()`, the readers, `examples/nemotron-ultra.model` and its test, as designed.

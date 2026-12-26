@@ -13,7 +13,7 @@ What separates it from FlashProve is size, not kind.
 
 ## Status
 
-**Phase 1: the MVP is written on paper.** The specification and RFCs are drafts for review. No run has been made on Ultra. Of the fork's code only upstream's CPU-only Python tests that the queue touches have run, and they pass; no Lean build, no CUDA or C++ compile, no full test suite and no GPU run exists.
+**Phase 1 has its first proof, and its plan is far from done.** The specification and RFCs are drafts for review. On 22 to 24 December 2026 the queue was built, with Lean and CUDA, and run on H200s ([fork/README.md](fork/README.md), RFC 0018). The full Lean check `lean/tools/check.sh` has no pass on record, and neither has upstream's full test suite.
 
 The plan is tracked as GitHub issues, epic #3, with one epic per milestone; [docs/ROADMAP.md](docs/ROADMAP.md) mirrors it, with what each task waits on.
 

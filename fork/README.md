@@ -23,6 +23,7 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 | 0024 | 10 `[rfc0014 1/1]` | `tests/ultra_scan.py` checks the scan test inputs on CPU, including 256 live heads with no padding |
 | 0025 | 11 `[rfc0011 1/1]` | Bind the lowerer to the two changed KL fingerprints and check the branch's FV source identity and build products |
 | 0026 | 12 `[rfc0018 1/1]` | Derive the reversible Ultra BF16 representation and run the unmodified native filler with a separate 1K, eight-slot profile |
+| 0027 | 13 `[rfc0019 1/1]` | Store the 949 direct BF16 views as full files, so that the writer keeps 1.101 TB in memory instead of 2.162 TB |
 
 ## Checks on the queue
 
@@ -33,12 +34,12 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 | Run | Result | Log |
 |---|---|---|
 | `20261222T081752Z-P3-natlean-1-job-14049` | Built KL, lower and emit. `kld check` returned `provable` for both Ultra parameter files. | `natlean-14049/build.log`, `check.log` and `small.log` |
-| `20261222T085227Z-P3-natproof-1-job-14124` | Proof checks reached the build comparison. `check.sh: FAILED: builds: not all are in ../SUMS`. The historical release list is unchanged. | `natproof-14124/proofs.log` |
+| `20261222T085227Z-P3-natproof-1-job-14124` | Proof checks reached the build comparison. `check.sh: FAILED: builds: not all are in ../SUMS`. The historical release list is unchanged. This is `proved/check.sh`, which compares the builds with upstream's list after its proof steps, so a fork's build can't pass it as it stands. | `natproof-14124/proofs.log` |
 | `20261222T085021Z-P3-natcuda-1-job-14139` | Built the CPU and CUDA programs, including the dry planner and the SM90a prover. | `natcuda-14139/CPU.log`, `CUDA.log` and `dry.log` |
 | `20261222T090041Z-P3-natcard-1-job-14196` | On one H200, the card test checked and cleared 3.2 GB. | `natcard-14196/health.log` |
 | `20261222T093348Z-P3-nattrans-4-job-14280` | The verifier translation and compiler MIR comparison passed. | `nattrans-14280/translate.log` and `alike.log` |
 
-[measured] [RFC 0018](../rfcs/0018-reversible-ultra-ingest.md#implementation-status) records the full CPU conversion and its independent checks. [ours] These runs leave `python3 start.py test`, release approval, model commitment and a verified reply open.
+[measured] [RFC 0018](../rfcs/0018-reversible-ultra-ingest.md#implementation-status) records the full CPU conversion and its independent checks. [measured] The first commitment and the first verified reply came on 2026-12-24 with the queue through 0027; RFC 0018 has them. [ours] Still open: `python3 start.py test`, a recorded pass of `lean/tools/check.sh` (SPEC S2), a listed key and release approval.
 
 ```
 python3 tools/fork.py check                  # replay on the pin (clones from GitHub) and lint; CI runs it

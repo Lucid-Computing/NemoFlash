@@ -82,7 +82,7 @@ To list a key, upstream names `readable/` and the three lists [up: `ARCHITECTURE
 
 | File | Line we add | Who reads it |
 |---|---|---|
-| `client/kits.txt` | `<sha256 of VK> ultra-bf16 for Nemotron 3 Ultra` (form: digest, name) [up: `client/kits.txt:1-8`] | `run/ask.py:178`, `run/call.py:484`, `run/index.py:178` [up] |
+| `client/kits.txt` | `<published.folder_sum of VK> ultra-bf16 for Nemotron 3 Ultra` (form: digest, name; not a SHA-256) [up: `client/kits.txt:1-8`] | `run/ask.py:178`, `run/call.py:484`, `run/index.py:178` [up] |
 | `plan/pinned.py` | `PINS["ultra-bf16"] = (<pin>,)`, and four pins for `ultra-bf16-8K`: the pin of each batch program once klv keep has passed it [up: `plan/pinned.py:3-5`] | `run/lean.py build` prints the pin and whether it is listed [up: `RESULTS.md:46`] |
 | `run/plans.sums` | the PK's `plan` line (sums of programs and schedules, kit, name, auditing-code sum, bits, pins), written by `run/published.py` [up: `run/plans.sums:1`] | `make`, `setup` [up: `run/README.md:145,148`] |
 | `run/lean.sums` | the digests `keep --text` and `offer` write for the plan (kept, own, seal, small) [up: `run/lean.sums:1-5`] | `take`, `accept` [up: `run/README.md:157-158`] |
@@ -93,7 +93,7 @@ To list a key, upstream names `readable/` and the three lists [up: `ARCHITECTURE
 
 `edges.txt` is not in `docs/SPEC.md` §6.8's list. It is needed: without a line there, inexact replies past 1K have no bars, so only exact replies pass [up: `run/README.md:122`, `guide/your-model.md:57`].
 
-The upstream lines stay byte-identical. Our lines are appended in a block that a comment `# NemoFlash keys` marks, so `upstream-sync` merges stay mechanical.
+The upstream lines stay byte-identical. Our lines are appended in a block that a comment `# NemoFlash keys` marks (not in `plan/written.txt` and `client/src/road/labelled.txt`, which take no comments), so `upstream-sync` merges stay mechanical.
 
 **`readable/` and `readable/check.sh`.** Emit writes the clients' listed files from `readable/` [up: `run/README.md:150`]. The check of `readable/` itself takes "over a day, 1 TB" and upstream has **never run** it [up: `run/README.md:156`].
 - Our fork changes `readable/` only where RFCs 0005–0007 widen a bound.
@@ -105,7 +105,7 @@ The upstream lines stay byte-identical. Our lines are appended in a block that a
 A release is the tag `nemoflash-vX.Y.Z` on the fork. It carries `RELEASE.json`:
 - the fork commit and the upstream pin;
 - the model id and revision (`nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16@77df655d5e9f8362164ed14dd8b48f8bce657498`);
-- for each key: the VK sha256, the PK `plans.sums` line, the `lean.sums` lines and the pins;
+- for each key: the VK digest (FlashProve's own sum, not a SHA-256), the PK `plans.sums` line, the `lean.sums` lines and the pins;
 - for each site: the weights commitment, the safeguard commitment, the TEXT digest and the index-record seals;
 - the voucher statement (below);
 - the `readable/check.sh` outcome.
@@ -133,7 +133,7 @@ At M6 the voucher is a named maintainer. An independent party is a goal, not a g
 
 The last line says "with Lean" because the key is listed.
 
-**Path B: without our fork, self-kept.** Use upstream's client at the same pin.
+**Path B: without our lists, self-kept.** Build the fork from upstream at the pin and the reviewed patch queue. Stock upstream refuses Ultra's sizes, so it can't make this key.
 1. Make the VK digest again from the public texts: `./fp index MODEL CONSTRAINTS PAR KEYS --from SITE/public` on CPUs [up: `run/README.md:140`].
 2. Compare it with `RELEASE.json`.
 3. Run `run/lean.py keep PK --own --index-records … --hiding` on the PK made in step 1.
@@ -177,7 +177,7 @@ On P2, per key [est]: build 3 h (once); keep + klq ≈ 4–6 h; emit 2–4 h; sp
 
 1. **M2.** Keep, seals and klq pass on mini-Ultra toy keys at the bound edges (RFC 0014 rung 4).
 2. **M3.** Steps 2–6 pass for `ultra-bf16`. A client built from the fork with the `list-ultra-bf16` patch ends a 30-reply check with "PASSED … with Lean". The same client without the patch ends NO VERDICT.
-3. **M3.** Path B is rehearsed once from a clean upstream checkout by a maintainer who did not plan the key. It reproduces the VK digest bit for bit.
+3. **M3.** Path B is rehearsed once from a clean upstream checkout with the patch queue by a maintainer who did not plan the key. It reproduces the VK digest bit for bit.
 4. **M5.** The same for the four 8K length keys, with `klr`.
 5. **M6.**
    - `spec-check` passes.
@@ -199,6 +199,8 @@ On P2, per key [est]: build 3 h (once); keep + klq ≈ 4–6 h; emit 2–4 h; sp
 - **R.** Upstream changes the list formats in a version bump; the `upstream-sync` workflow catches it.
 
 ## Implementation status
+
+**No Ultra key is listed.** The proof of 2026-12-24 rests on a key of our own that Lean kept, and clients get "an unlisted verifier key" in the last line.
 
 Tools written, not run on a key.
 - `tools/release.py` builds `RELEASE.json` (`schemas/release.schema.json`) from §2's gate manifests. It refuses a key whose keep, klq, keep with records or make run is missing, failed, or of another pin or model.

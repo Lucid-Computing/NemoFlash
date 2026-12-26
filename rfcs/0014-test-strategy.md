@@ -113,10 +113,10 @@ Slow jobs that matter most to us:
 
 | Bound | Below (accepted) | Above (refused by name) | RFC |
 |---|---|---|---|
-| B1 depth | 60 layers | 61 | 0007 |
-| B2 Mamba heads, d_inner = 64 × heads | 256 heads (d_inner 16384) | 257 heads (d_inner 16448) | 0005 |
-| B3 heads per group | 32 | 33 | 0005 |
-| B4 shared hidden | 10240 | the new cap + 1 | 0006 |
+| B1 depth | 64 layers | 65 | 0007 |
+| B2 Mamba heads, d_inner = 64 × heads | 256 heads (d_inner 16384) | the next aligned count | 0005 |
+| B3 heads per group | 32 | the next aligned count | 0005 |
+| B4 shared hidden | 10240 and 16384 | 16512 | 0006 |
 | B5 expert table (pool × max(hidden, latent); pool/8 × picked) | Ultra's values | the new caps + 1 | 0006 |
 
 The caps are those the widening RFCs choose. `./fp check` must refuse each "above" text by name [up: `guide/your-model.md:57`]. Rung 3 gates the merge of each widening patch.

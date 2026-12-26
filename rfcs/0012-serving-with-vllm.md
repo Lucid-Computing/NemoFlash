@@ -224,7 +224,7 @@ Writing a 1K batch of 120 replies: memory-bound decode streams ≈ 72.9 GB per c
 
 ## Implementation status
 
-Written, not run.
+V1 has run, and so has the writer for the one request of [RFC 0018](0018-reversible-ultra-ingest.md). The service has not.
 - Series 8, `[rfc0012 1/1]` in `fork/patches/`: `run/write.py` bounds the KV cache to 8 GiB a card for NemotronH configs 8192 wide or more, and leaves Super's and Nano's settings unchanged [ours: `tests/ultra_writer.py` in isolation]. No `hf_overrides` fallback is written before V1 runs.
 - [ours] `tools/writer_v1.py` runs V1 offline with `trust_remote_code=False` and compares the block kinds that Transformers and vLLM resolve with the pinned 108-block pattern. The unit tests in `tests/test_writer_v1.py` use substitutes.
 

@@ -158,6 +158,8 @@ Ultra's widths dominate the totals: d_model 2×, experts 3.8× per token. [RFC 0
 
 ## Implementation status
 
+**Since then.** [measured] The queue through 0027 is the code that made the first native Ultra proof on 2026-12-24, at 1K tokens with eight slots ([RFC 0018](0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release)). The text below is from 2026-12-20 and hasn't been revised for it.
+
 Written, not run. Series 3, `[rfc0007 1/1]`, lifts Python's depth cap to 64; `ULTRA_WIDE` came with series 5, as §1 now requires. `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The planner dry run (#24) and `mu-60` (#25) are not run.
 
 ## References

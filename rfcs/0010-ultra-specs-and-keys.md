@@ -69,7 +69,7 @@ SPEC §6.5 records this choice.
    - It joins lone blocks into the scheme's layers, raises vocab to a power of two, and may make an unused token the start token.
    - "In bf16 eps becomes the first 24 bits of 2^64 d_model eps" [up: `spec/MODELS.md` §6].
 3. Diff `OUT`'s model text against §2's draft. Every difference is explained in the PR, or the draft is wrong and is fixed here.
-4. `./fp check OUT/<model> examples/ultra-bf16.constraints examples/ultra-bf16.par` must pass on the fork with B1–B5 widened. Before then it fails, naming the bound, and that failure is the M1 test that the bounds are the only obstacle.
+4. `./fp check examples/ultra-bf16.model examples/ultra-bf16.constraints examples/ultra-bf16.par` must pass (the lowered text is named `M`, which the constraints for `UltraBf16` refuse; `tests/test_texts_cli.py` checks both) on the fork with B1–B5 widened. Before then it fails, naming the bound, and that failure is the M1 test that the bounds are the only obstacle.
 5. Commit the texts to the fork as `examples/ultra-bf16.model`, `examples/ultra-bf16.constraints`, `examples/ultra-bf16.par` and `examples/ultra-bf16-8K.par`, under the `THIRD_PARTY.md` row that RFC 0002 widens.
 
 ### 2. Draft model text
@@ -280,6 +280,8 @@ Planning runs on P2. The 8K set is four plans plus the shared commit programs, s
 5. **Open.** Whether lowering a 108-block source writes the 60-layer line of §2 or another valid grouping. The diff in §1 step 3 settles it.
 
 ## Implementation status
+
+**Since then.** [measured] The queue through 0027 is the code that made the first native Ultra proof on 2026-12-24, at 1K tokens with eight slots ([RFC 0018](0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release)). The text below is from 2026-12-20 and hasn't been revised for it.
 
 Written, not run. Series 9 is `[rfc0010 1/2]` to `[rfc0010 2/2]` in `fork/patches/`, with copies in `texts/ultra-bf16/` that `tests/test_texts.py` holds equal to the queue and to the source's 108 blocks [ours].
 - The texts: eps `1511157236343242752` by upstream's rule [up: `statement/sources.py:279-280`]; `used_tokens` left at its default `all`; slots 112/56/24/8.

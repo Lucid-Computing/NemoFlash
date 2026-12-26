@@ -241,6 +241,8 @@ Decision rules:
 
 ## Implementation status
 
+**Since then.** [measured] The queue through 0027 is the code that made the first native Ultra proof on 2026-12-24, at 1K tokens with eight slots ([RFC 0018](0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release)). The text below is from 2026-12-20 and hasn't been revised for it.
+
 Written, not run.
 - Series 6 is `[rfc0009 1/4]` to `[rfc0009 4/4]` in `fork/patches/`: `NEMOFLASH_CARD_BYTES` grows the planner's `ROOMY` and `ROOM`, setup's `--room` values and the prover's default room by `CARD − 84.9e9`. Unset or 84.9e9, each is upstream's to the byte [ours: `tests/ultra_card.py` in isolation; a standalone g++ copy of the C++ expression]. `start.py` takes H200s; `fit.py` falls back to the site's card; `kept_gib` grows past 2^34 in bf16.
 - `tools/hbm_estimate.py --room-rule additive` gives 14/7/3/1 slots a card at 141 GB [ours: `tests/test_hbm.py`]; CARD stays [est] until RFC 0003's A1 measures it.

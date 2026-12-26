@@ -4,7 +4,7 @@
 fork/patches/ holds the queue as `git format-patch` files on the upstream pin
 (configs/flashprove-limits.json `upstream_commit`). RFC 0002 makes the fork the
 source of truth; until a maintainer creates it, this folder is the queue, and
-`git am fork/patches/*.patch` on `ultra/0.20.0` moves it there unchanged.
+`git am --keep-non-patch fork/patches/*.patch` on `ultra/0.20.0` moves it there unchanged.
 
   python3 tools/fork.py materialize DIR [--upstream URL_OR_PATH]
       clone upstream at the pin into DIR (new or empty), check the pin, make branch

@@ -210,7 +210,7 @@ class Life(unittest.TestCase):
                                      "--", "cat", "SITE/private/x"])
         self.assertEqual(code, 1)
         self.assertFalse(manifest.path_of("20261220T120007Z-P1-test-a").exists())
-        for path in "out/sites/ultra-bf16/private/x", "/fast/site/a/b/private":
+        for path in "out/sites/ultra-bf16/private/x", "/fast/site/a/b/private", "'SITE/private/HALTED'", "SITE/private:":
             with self.subTest(path=path):
                 self.assertTrue(manifest.secrets({"command": ["cat", path]}))
         self.assertEqual(manifest.secrets({"command": ["cat", "out/sites/ultra-bf16/public/x"]}), [])

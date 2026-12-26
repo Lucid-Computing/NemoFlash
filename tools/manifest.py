@@ -42,7 +42,7 @@ PIN = ROOT / "configs" / "ultra-checkpoint.sha256"
 OUT = Path(os.environ.get("NEMOFLASH_OUT", "out"))
 ENV_ALLOWED = ("PICK", "JOBS", "GB", "GPUS", "PROVE_BESIDE", "KL", "AHEAD", "PLANNERS",
                "NEMOFLASH_CARD_BYTES")
-PRIVATE = re.compile(r"(^|[/\s=])(SITE|sites?)(/[^/\s]+)*/private(/|\s|$)")
+PRIVATE = re.compile(r"(^|[^\w.-])(SITE|sites?)(/[^/\s]+)*/private(?![\w.-])")
 EXIT = re.compile(r"^exit code (-?\d+)\s*$")
 
 
@@ -298,8 +298,8 @@ def alive(pid: int) -> bool:
 
 def watch(a) -> int:
     while alive(a.pid):
-        m = read(a.run_id)
         rss, hbm = tree_rss(a.pid), hbm_used()
+        m = read(a.run_id)  # after the slow part, so that a run ended meanwhile isn't written back as running
         m["peak_rss_bytes"] = max(m["peak_rss_bytes"] or 0, rss)
         if hbm is not None:
             old = m["peak_hbm_bytes"] or [0] * len(hbm)
@@ -320,13 +320,14 @@ def tail(log: Path) -> tuple[int | None, str | None]:
     return None, next((x for x in reversed(lines) if x.strip()), None)
 
 
-def end(a) -> int:
+def finish(a) -> tuple[int, dict | None]:
+    """The finished record of a run, checked but not written, so that a caller can check more first."""
     m = read(a.run_id)
     log = Path(a.log) if a.log else OUT / "logs" / f"{a.run_id}.log"
     code, last = tail(log)
     if code is None:
         print(f"manifest: {log} has no 'exit code' line yet; the run may still go on", file=sys.stderr)
-        return 3
+        return 3, None
     if last and PRIVATE.search(last):
         last = "withheld: the last line names a private folder"
     start = datetime.fromisoformat(m["started_at"].replace("Z", "+00:00"))
@@ -338,11 +339,17 @@ def end(a) -> int:
           "gpu_hours": round(hours * len(m["hardware"]["gpus"]), 3), "cpu_core_hours": round(hours * cores, 3)}
     if errors := validate(m):
         print("manifest: invalid:\n  " + "\n  ".join(errors), file=sys.stderr)
-        return 1
-    write(m)
+        return 1, None
     print(f"{m['run_id']}: exit code {code}")
     print(last or "")
-    return 0
+    return 0, m
+
+
+def end(a) -> int:
+    code, m = finish(a)
+    if m:
+        write(m)
+    return code
 
 
 def cost(a) -> int:

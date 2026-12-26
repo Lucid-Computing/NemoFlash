@@ -92,7 +92,7 @@ STEPS: dict[str, list[Step]] = {
         Step("r1-build", "R1", "P1", "other", False, ("P1:r0-check",), _R1, "light; once per fork commit", "exit code 0", RESUME_SAME, FAIL_LOG, "M3", 16),
         Step("pin-check", "RFC 0004 test 8", "P1", "check", False, ("P1:r0-check",),
              "cd {checkpoint} && sha256sum -c {nemoflash}/configs/ultra-checkpoint.sha256",
-             "[est] reads 1.04 TiB once; tens of minutes", "225 shards and 7 files OK", RESUME_SAME,
+             "[est] reads 1.02 TiB once; tens of minutes", "225 shards and 7 files OK", RESUME_SAME,
              "A mismatch is never mended in place: download the revision again into a new folder", "M3", 22),
         Step("r2-convert", "R2", "P1", "convert", True, ("P1:r1-build", "P1:pin-check"),
              "./fp convert {checkpoint} {converted} {model}",

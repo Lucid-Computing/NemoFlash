@@ -16,7 +16,7 @@ shard at once (not damage inside a file of the right size, which needs --hash-sh
 
 That is metadata. It says nothing about tensor values, and the last line says HEADERS AND SIZES ONLY.
 --hash-shards then also streams every shard through SHA-256 (constant memory; it reads the whole
-checkpoint, 1.04 TiB for Ultra) and compares it with the pin. Only then does the last line say that all
+checkpoint, 1.02 TiB for Ultra) and compares it with the pin. Only then does the last line say that all
 file hashes match the pin: the same statement as `sha256sum -c`, and worth exactly what the pin is.
 It leaves no record that anything trusts: the fork's `run/setup.py --pinned` hashes again by itself.
 

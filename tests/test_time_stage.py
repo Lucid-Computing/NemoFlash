@@ -77,7 +77,8 @@ class Stage(unittest.TestCase):
         m = audit.read(self.live)
         self.assertEqual((m["status"], m["exit_code"], audit.manifest.validate(m)), ("halted", 0, []))
         self.assertIn("the sampler ended with 1", m["notes"])
-        self.assertFalse((self.d / "control.json").exists())
+        self.assertEqual(audit.read(self.d / "control.json"), m)
+        self.assertEqual(audit.read(self.d / "control.timing.json")["exit_code"], 0)
 
     def test_failure_retains_the_exit_code_and_last_line(self):
         self.cmd[-1] = "print('NO (synthetic)'); raise SystemExit(2)"
@@ -192,6 +193,10 @@ class Stage(unittest.TestCase):
         self.assertFalse(private.exists())
         pin.write_bytes(audit.manifest.PIN.read_bytes())
         self.capture(3, "--private-log", str(self.d / "setup.log"))
+        private.write_text("an earlier try")
+        self.capture(3, "--private-log", str(private))
+        self.assertEqual(audit.read(self.live)["inputs"], [])
+        private.unlink()
         self.capture(0, "--private-log", str(private))
         self.assertEqual(audit.read(self.live)["inputs"],
                          [dict(name=str(pin), kind="other", sha256=audit.sha(audit.manifest.PIN))])

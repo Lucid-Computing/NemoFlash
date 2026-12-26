@@ -65,14 +65,6 @@ def measure(command, run_id, log, stderr, stamp=None):
                 start_ns=start, end_ns=end, log_sha256=audit.sha(Path(log.name))), sampler.wait()
 
 
-def incomplete(run_id, why):
-    """The command's own outcome stays in the record, but no gate may count the run as done."""
-    m = manifest.read(run_id)
-    m |= {"status": "halted", "notes": "; ".join(filter(None, [m.get("notes"), f"incomplete capture: {why}"]))}
-    manifest.write(m)
-    raise ValueError(f"incomplete capture: {why}")
-
-
 def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescaled=False, ultra_files=False):
     require(stage == "setup" or not ultra_files and not any(x.partition("=")[0] == "--ultra-files" for x in command),
             "--ultra-files applies to setup capture only")
@@ -99,7 +91,6 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
         pins = audit.setup_inputs(pin, rescaled)
         m["inputs"].extend(pins)
         audit.check_setup_inputs(m["inputs"], pin, rescaled)
-        manifest.write(m)
     stamp = None
     if stage == "verify":
         require(trusted and trusted == trusted.resolve(), "verify needs a canonical absolute --trusted directory")
@@ -108,19 +99,33 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
     with ExitStack() as stack:
         stdout = stack.enter_context(log.open("x+b"))
         stderr = stack.enter_context((d / "verify.stderr").open("xb")) if stamp else subprocess.STDOUT
+        if stage == "setup":
+            manifest.write(m)  # only now: a log that can't be opened leaves the manifest fit for another try
         interval, sampler = measure(command, run_id, stdout, stderr, stamp)
-    require(manifest.end(argparse.Namespace(run_id=run_id, log=log)) == 0, "manifest end failed")
-    completed = manifest.read(run_id)
+    failed, completed = manifest.finish(argparse.Namespace(run_id=run_id, log=log))
+    require(not failed, "manifest end failed")
+    why = None
     if sampler:
-        incomplete(run_id, f"the sampler ended with {sampler}")
-    if interval["log_sha256"] != completed["log_sha256"] or interval["exit_code"] != completed["exit_code"]:
-        incomplete(run_id, "the log changed after the command ended")
-    if stage == "setup":
-        if audit.setup_inputs(pin, rescaled) != pins:
-            incomplete(run_id, "setup pin changed")
-        audit.check_setup_inputs(completed["inputs"], pin, rescaled)
-    save(timing, interval)
-    save(record, completed)
+        why = f"the sampler ended with {sampler}"
+    elif interval["log_sha256"] != completed["log_sha256"] or interval["exit_code"] != completed["exit_code"]:
+        why = "the log changed after the command ended"
+    elif stage == "setup":
+        try:
+            require(audit.setup_inputs(pin, rescaled) == pins, "setup pin changed")
+            audit.check_setup_inputs(completed["inputs"], pin, rescaled)
+        except (OSError, ValueError) as error:
+            why = str(error)
+    if why:  # The command's own outcome and times stay on record, but no gate may count the run as done.
+        notes = "; ".join(filter(None, [completed.get("notes"), f"incomplete capture: {why}"]))
+        completed |= {"status": "halted", "notes": notes}
+    try:
+        save(timing, interval)
+        save(record, completed)
+    except OSError as error:
+        manifest.write(completed | {"status": "halted", "notes": f"incomplete capture: {error}"})
+        raise
+    manifest.write(completed)  # last, so that a run is never "done" before its evidence is
+    require(not why, f"incomplete capture: {why}")
     return interval["exit_code"]
 
 

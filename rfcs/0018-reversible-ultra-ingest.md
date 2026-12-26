@@ -132,6 +132,8 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 
 [measured] A third machine derived the verifier key from the three source texts and the prover's index seals (job 19762), byte for byte the same key. It then checked the proof with Lean and refused a changed reply and a changed proof (job 21949). Its build of the fast verifier was in part unproved. No check has been made outside the project's own machines.
 
+[measured] Job 19762 ran `run/index.py` with `--kept --hiding` and ended with exit 0. Its log says `Completeness and hiding are checked for: the key`, for the verifier key of this proof. [ours] That covers the key's plan. It says nothing about the GPU prover's code, the operator's records or the stand-in safeguard.
+
 [measured] Two comparisons of the release with the derived member found no difference:
 
 | Arithmetic | Prompts | Next-token scores | Differences | Evidence |

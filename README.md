@@ -13,7 +13,7 @@ What separates it from FlashProve is size, not kind.
 
 ## Status
 
-**Phase 1 has its first proof, and its plan is far from done.** The specification and RFCs are drafts for review. On 22 to 24 December 2026 the queue was built, with Lean and CUDA, and run on H200s ([fork/README.md](fork/README.md), RFC 0018). The widened Lean library passes `lean/tools/check.sh`. Upstream's full test suite and the last steps of `proved/check.sh` haven't run on it.
+**Phase 1 has its first proof, and its plan is far from done.** The specification and RFCs are drafts for review. On 22 to 24 December 2026 the queue was built, with Lean and CUDA, and run on H200s ([fork/README.md](fork/README.md), RFC 0018). The widened Lean library passes `lean/tools/check.sh`. The Lean text for clients in `readable/` isn't adapted to it yet (RFC 0005). Upstream's full test suite and the last steps of `proved/check.sh` haven't run on it.
 
 The plan is tracked as GitHub issues, epic #3, with one epic per milestone; [docs/ROADMAP.md](docs/ROADMAP.md) mirrors it, with what each task waits on.
 

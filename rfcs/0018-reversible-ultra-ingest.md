@@ -118,23 +118,25 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 
 ### The first proof and the comparison with the release
 
-[measured] The derived member has one native proof, made with fork commit `23533063368f5e9a627ba44c50f2dce65a63660d`. Its tree `2c5cfee58cfa3f1f63b626e98c81454be6913895` is what the 27 patches give on the upstream pin. Job 21101 proved the request on eight H200 cards and job 21384 verified it on 64 CPU threads of another machine (`results-21101-21384/result.md` in the run records). The verdict was "PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)".
+[measured] The derived member has one native proof, made on 2026-12-24 with fork commit `23533063368f5e9a627ba44c50f2dce65a63660d`. Its tree `2c5cfee58cfa3f1f63b626e98c81454be6913895` is what the 27 patches give on the upstream pin. Job 21101 proved the request on eight H200 cards and job 21384 verified it on 64 CPU threads of another machine (`results-21101-21384/result.md` in the run records). The verdict was "PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)".
 
 | Quantity | Value |
 |---|---|
-| Request | 30 prompt tokens, 1 reply token |
+| Request | 30 prompt tokens, 1 reply token; one real request and 7 fillers in 8 slots of 1,024 |
 | Score G | 0 |
 | Proof | 18,435,474 bytes |
+| Write the reply to be proved, whole command | 118.569 s |
 | Prove, whole command | 200.673 s |
 | Verify, whole command | 25.648 s |
 | The same request without a proof, whole command | 120.632 s |
-| Setup, once per model | 13,820.782 s |
+| Reply and proof together | 319.242 s, 2.65 times the request without a proof |
+| Setup, once per site and key | 13,820.782 s |
 
-[measured] A third machine derived the verifier key from the three source texts and the prover's index seals (job 19762), byte for byte the same key. It then checked the proof with Lean and refused a changed reply and a changed proof (job 21949). Its build of the fast verifier was in part unproved. No check has been made outside the project's own machines.
+[measured] A third machine derived the verifier key from the three source texts and the prover's index seals (job 19762), byte for byte the same key. It then checked the proof with Lean and refused a changed reply and a changed proof (job 21949). Its build of the fast verifier was in part unproved. [ours] No check has been made outside the project's own machines.
 
 [measured] Job 21101 itself ended with exit code 1. The proof was made and handed over by then, but the container took more than 45 s to shut down. The card test ran afterwards in job 21950 and passed.
 
-[measured] Job 19762 ran `run/index.py` with `--kept --hiding` and ended with exit 0. Its log says `Completeness and hiding are checked for: the key`, for the verifier key of this proof. [ours] This key has eight slots. It is not the 112-slot key that SPEC calls `ultra-bf16`, though the run records use that name for both, and SPEC's S1 (30 replies in one batch) doesn't fit it. The check covers the key's plan. It says nothing about the GPU prover's code, the operator's records or the stand-in safeguard.
+[measured] Job 19762 ran `run/index.py` with `--kept --hiding` and ended with exit 0. Its log says `Completeness and hiding are checked for: the key`, for the verifier key of this proof. [ours] This key has eight slots. It is not the 112-slot key that SPEC calls `ultra-bf16`, though the run records of the eight-slot key also carry that name, and SPEC's S1 (at least 30 replies in one batch) doesn't fit it. The check covers the key's plan. [up] The theorem for the proved verifier is claimed only for the keys and builds that `proved/README.md` lists (`upstream:guide/known-limits.md:15`). [ours] This key isn't listed. The check says nothing about the GPU prover's code, the operator's records or the stand-in safeguard.
 
 [measured] Two comparisons of the release with the derived member found no difference:
 
@@ -143,7 +145,7 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 | BF16 products with FP32 between blocks, in a separate PyTorch evaluator | 4,097 | 537,001,984 | 0, bit for bit | job 17935, `full.jsonl` |
 | FlashProve's, in its Python reference | 1, the proved one | 131,072 | 0 | job 12344, `rounding/replay/summary.json` |
 
-[measured] Of the 4,097 prompts, 4,096 are short synthetic questions. In FlashProve's arithmetic the release ran with the gain that the converter refuses. There 1,385,209 of 3,379,200 squared values inside block 1 differ, all under the rounding floor, and none after the next rounding. The next-token scores are equal on these prompts. [ours] That proves nothing about other texts, and it is not RFC 0008's corpus calibration.
+[measured] Of the 4,097 prompts, 4,096 are short synthetic questions from 12 templates, and all of them together have only 20 distinct top tokens. In FlashProve's arithmetic the release ran with the gain that the converter refuses. There 1,385,209 of 3,379,200 squared values inside block 1 differ, all under the rounding floor, and none after the next rounding. The next-token scores are equal on all 4,097 prompts in the PyTorch evaluator, and on the one prompt run in FlashProve's arithmetic. [ours] That proves nothing about other texts, and it is not RFC 0008's corpus calibration.
 
 ## Recording one derived request
 

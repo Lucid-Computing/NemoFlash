@@ -33,13 +33,15 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 
 | Run | Result | Log |
 |---|---|---|
-| `20261222T081752Z-P3-natlean-1-job-14049` | Built KL, lower and emit. `kld check` returned `provable` for both Ultra parameter files. | `natlean-14049/build.log`, `check.log` and `small.log` |
-| `20261222T085227Z-P3-natproof-1-job-14124` | Proof checks reached the build comparison. `check.sh: FAILED: builds: not all are in ../SUMS`. The historical release list is unchanged. This is `proved/check.sh`, which compares the builds with upstream's list after its proof steps, so a fork's build can't pass it as it stands. | `natproof-14124/proofs.log` |
+| `20261222T081752Z-P3-natlean-1-job-14049` | Built KL, lower and emit. **`lean/tools/check.sh` passed:** 3,428 files built from nothing, 121,409 theorems resting on `propext`, `Classical.choice` and `Quot.sound` alone, all replayed. `kld check` returned `provable` for both Ultra parameter files. | `natlean-14049/build.log`, `check.log` and `small.log` |
+| `20261222T085227Z-P3-natproof-1-job-14124` | `proved/check.sh`, the check of the fast verifier: its proofs (428 files), axioms, replay and tests passed, then `check.sh: FAILED: builds: not all are in ../SUMS`. That list holds upstream's builds and is unchanged. The steps after it, among them the stored toy through the builds, haven't run. | `natproof-14124/proofs.log` |
 | `20261222T085021Z-P3-natcuda-1-job-14139` | Built the CPU and CUDA programs, including the dry planner and the SM90a prover. | `natcuda-14139/CPU.log`, `CUDA.log` and `dry.log` |
 | `20261222T090041Z-P3-natcard-1-job-14196` | On one H200, the card test checked and cleared 3.2 GB. | `natcard-14196/health.log` |
 | `20261222T093348Z-P3-nattrans-4-job-14280` | The verifier translation and compiler MIR comparison passed. | `nattrans-14280/translate.log` and `alike.log` |
 
-[measured] [RFC 0018](../rfcs/0018-reversible-ultra-ingest.md#implementation-status) records the full CPU conversion and its independent checks. [measured] The first commitment and the first verified reply came on 2026-12-24 with the queue through 0027; RFC 0018 has them. [ours] Still open: `python3 start.py test`, a recorded pass of `lean/tools/check.sh` (SPEC S2), a listed key and release approval.
+[measured] The last line of `lean/tools/check.sh` in the first run was `check.sh: passed: text, build, axioms, replay of 3428 files, built from nothing, on Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release); sum 61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55; 64 min`. A second build from nothing on another machine (job 14267, commit `8910397`) ended the same in 65 min, with the same sum. Patch 0027 touches nothing under `lean/`, so the sum is also that of the code that made the proof.
+
+[measured] [RFC 0018](../rfcs/0018-reversible-ultra-ingest.md#implementation-status) records the full CPU conversion and its independent checks. [measured] The first commitment and the first verified reply came on 2026-12-24 with the queue through 0027; RFC 0018 has them. [ours] Still open: `python3 start.py test`, the last steps of `proved/check.sh`, a listed key and release approval.
 
 ```
 python3 tools/fork.py check                  # replay on the pin (clones from GitHub) and lint; CI runs it

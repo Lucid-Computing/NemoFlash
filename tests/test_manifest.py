@@ -118,6 +118,14 @@ class Schema(unittest.TestCase):
         self.assertEqual(quiet(manifest.main, ["validate", str(FIXTURE)]), 0)
 
 
+def no_swap(test):
+    """The machine that runs the tests may have swap, which the schema refuses on a real run."""
+    real = manifest._meminfo
+    patch = mock.patch.object(manifest, "_meminfo", lambda key: 0 if key == "SwapTotal" else real(key))
+    patch.start()
+    test.addCleanup(patch.stop)
+
+
 class Life(unittest.TestCase):
     """begin, watch and end on a run that takes a moment, in a scratch out/."""
 
@@ -126,6 +134,7 @@ class Life(unittest.TestCase):
         self.old = manifest.OUT
         manifest.OUT = Path(self.tmp.name)
         self.fork = "0123456789abcdef0123456789abcdef01234567"
+        no_swap(self)
 
     def tearDown(self):
         manifest.OUT = self.old

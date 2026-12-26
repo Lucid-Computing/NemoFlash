@@ -71,7 +71,7 @@ upstream-pin: c0b901329435f3060a9b98720529ef1d5575ae69
 
 [est] One complete original occupies 1,121,078,233,729 bytes. The 15 new payload files add about 69.65 GiB. One complete set of transposed expert matrices alone takes `48 × 512 × 2 × 5120 × 2048 × 2 = 1,030,792,151,040` bytes. The forecast for all conversion binaries is 1,040,442,245,072 bytes, plus text and path-dependent layout data. On a 2,688 GiB CPU allocation this leaves about 605 GiB for work buffers and other costs. Do not copy the other shards. This estimate excludes the provider's trees, keys, software and GPU work.
 
-[measured] The CPU run below used no GPUs. The timings cover input processing. Commitment time, proving time, proof size and verification time need separate measurements.
+[measured] The CPU run below used no GPUs. The timings cover input processing. The first proof's times and size are under Implementation status.
 
 ## Test and acceptance plan
 
@@ -114,7 +114,32 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 
 [measured] All 232 files matched the original pins. The predicted derived list matched the actual list. The total changed was 336,168 neuron pairs and 1,376,944,128 BF16 words. Filling took 1,674.70 s within the fourth stage. The 60-layer frame includes 108 blocks, both ends and a stand-in safeguard. The 714 binary files took 1,040,442,245,072 bytes, excluding the path-dependent layout and text files. The independent stack check matched all 49,152 routed matrices across 48 blocks, or 515,396,075,520 BF16 words. It ended with `PASS`.
 
-[ours] The run retained hashes and measurement records. The large files were in temporary job memory. This measured a full conversion using the planner prefix. A serving site still needs its own pinned setup with the actual programs. This result does not establish logit equivalence, a calibration corpus pass, a model commitment or an inference proof.
+[ours] The run retained hashes and measurement records. The large files were in temporary job memory. This measured a full conversion using the planner prefix. A serving site still needs its own pinned setup with the actual programs. By itself this run does not establish logit equivalence, a calibration corpus pass, a model commitment or an inference proof. The next section records what came after it.
+
+### The first proof and the comparison with the release
+
+[measured] The derived member has one native proof, made with fork commit `23533063368f5e9a627ba44c50f2dce65a63660d`. Its tree `2c5cfee58cfa3f1f63b626e98c81454be6913895` is what the 27 patches give on the upstream pin. Job 21101 proved the request on eight H200 cards and job 21384 verified it on 64 CPU threads of another machine (`results-21101-21384/result.md` in the run records). The verdict was "PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)".
+
+| Quantity | Value |
+|---|---|
+| Request | 30 prompt tokens, 1 reply token |
+| Score G | 0 |
+| Proof | 18,435,474 bytes |
+| Prove, whole command | 200.673 s |
+| Verify, whole command | 25.648 s |
+| The same request without a proof, whole command | 120.632 s |
+| Setup, once per model | 13,820.782 s |
+
+[measured] A third machine derived the verifier key from the three source texts and the prover's index seals (job 19762), byte for byte the same key. It then checked the proof with Lean and refused a changed reply and a changed proof (job 21949). Its build of the fast verifier was in part unproved. No check has been made outside the project's own machines.
+
+[measured] Two comparisons of the release with the derived member found no difference:
+
+| Arithmetic | Prompts | Next-token scores | Differences | Evidence |
+|---|---:|---:|---:|---|
+| BF16 products with FP32 between blocks, in a separate PyTorch evaluator | 4,097 | 537,001,984 | 0, bit for bit | job 17935, `full.jsonl` |
+| FlashProve's, in its Python reference | 1, the proved one | 131,072 | 0 | job 12344, `rounding/replay/summary.json` |
+
+[measured] Of the 4,097 prompts, 4,096 are short synthetic questions. In FlashProve's arithmetic the release ran with the gain that the converter refuses. There 1,385,209 of 3,379,200 squared values inside block 1 differ, all under the rounding floor, and none after the next rounding. [ours] This shows equal scores on these prompts. It proves nothing about other texts, and it is not RFC 0008's corpus calibration.
 
 ## Recording one derived request
 

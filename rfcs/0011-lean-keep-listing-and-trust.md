@@ -146,7 +146,7 @@ This costs planning (1.5–2.5 h, 150–300 GB) plus keep (≤ 3 h, ≤ 200 GiB)
 ## Soundness, hiding and trust impact
 
 - **Soundness.** Keeping does not weaken soundness; it is the step that makes the planner untrusted for soundness in the ROM (`docs/SPEC.md` §7). The listing makes a client skip its own keep. A false line in our lists could make a client accept an unsound key without noticing. That is the central new trust.
-- **Hiding.** `--hiding` checks Lean's prover, not the GPU code [up: `run/README.md:171`]. Our claim stays "weights hidden, not model kind" (`docs/SPEC.md` §7).
+- **Hiding.** `--hiding` checks Lean's prover, not the GPU code [up: `run/README.md:171`]. Our claim for a listed key would be "weights hidden, not model kind", and it needs a recorded pass for that key. RFC 0018 has one for the eight-slot key (`docs/SPEC.md` §7).
 - **Trust delta.** A client of our fork trusts:
   - (a) our lists, in place of Anthropic's;
   - (b) Lean's kernel and compiler [up: `run/README.md:154`];
@@ -206,6 +206,7 @@ Tools written, not run on a key.
 - `tools/release.py` builds `RELEASE.json` (`schemas/release.schema.json`) from §2's gate manifests. It refuses a key whose keep, klq, keep with records or make run is missing, failed, or of another pin or model.
 - It prints each list file's lines in upstream's format at the pin, and `check-lists` checks that a fork's list files are upstream's bytes followed by exactly ours [ours: `tests/test_release.py`].
 - `sign` and `verify` wrap `ssh-keygen -Y`; ssh-keygen was absent here, so they have not run.
+- Patch 0025 binds the lowerer to the fork's Lean definitions and records the fork's own source sums. It changes no list of keys.
 - Found while implementing:
   - `client/kits.txt` lists `published.folder_sum`, a BLAKE2b-tagged sum, not a SHA-256 of the VK [up: `run/kit.py:181`].
   - A comment line would break upstream's own tests in `plan/written.txt` and `client/src/road/labelled.txt` [up: `tests/labels.py:9-10,16`], so those two files get no marker.

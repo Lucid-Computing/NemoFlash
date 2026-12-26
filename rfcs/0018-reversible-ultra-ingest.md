@@ -4,7 +4,7 @@ title: Ingest a reversible representation of Ultra experts
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-26
 depends-on: [0004, 0008, 0010, 0011]
 supersedes: []
 milestone: M3
@@ -132,7 +132,9 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 
 [measured] A third machine derived the verifier key from the three source texts and the prover's index seals (job 19762), byte for byte the same key. It then checked the proof with Lean and refused a changed reply and a changed proof (job 21949). Its build of the fast verifier was in part unproved. No check has been made outside the project's own machines.
 
-[measured] Job 19762 ran `run/index.py` with `--kept --hiding` and ended with exit 0. Its log says `Completeness and hiding are checked for: the key`, for the verifier key of this proof. [ours] That covers the key's plan. It says nothing about the GPU prover's code, the operator's records or the stand-in safeguard.
+[measured] Job 21101 itself ended with exit code 1. The proof was made and handed over by then, but the container took more than 45 s to shut down. The card test ran afterwards in job 21950 and passed.
+
+[measured] Job 19762 ran `run/index.py` with `--kept --hiding` and ended with exit 0. Its log says `Completeness and hiding are checked for: the key`, for the verifier key of this proof. [ours] This key has eight slots. It is not the 112-slot key that SPEC calls `ultra-bf16`, though the run records use that name for both, and SPEC's S1 (30 replies in one batch) doesn't fit it. The check covers the key's plan. It says nothing about the GPU prover's code, the operator's records or the stand-in safeguard.
 
 [measured] Two comparisons of the release with the derived member found no difference:
 
@@ -141,7 +143,7 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 | BF16 products with FP32 between blocks, in a separate PyTorch evaluator | 4,097 | 537,001,984 | 0, bit for bit | job 17935, `full.jsonl` |
 | FlashProve's, in its Python reference | 1, the proved one | 131,072 | 0 | job 12344, `rounding/replay/summary.json` |
 
-[measured] Of the 4,097 prompts, 4,096 are short synthetic questions. In FlashProve's arithmetic the release ran with the gain that the converter refuses. There 1,385,209 of 3,379,200 squared values inside block 1 differ, all under the rounding floor, and none after the next rounding. [ours] This shows equal scores on these prompts. It proves nothing about other texts, and it is not RFC 0008's corpus calibration.
+[measured] Of the 4,097 prompts, 4,096 are short synthetic questions. In FlashProve's arithmetic the release ran with the gain that the converter refuses. There 1,385,209 of 3,379,200 squared values inside block 1 differ, all under the rounding floor, and none after the next rounding. The next-token scores are equal on these prompts. [ours] That proves nothing about other texts, and it is not RFC 0008's corpus calibration.
 
 ## Recording one derived request
 

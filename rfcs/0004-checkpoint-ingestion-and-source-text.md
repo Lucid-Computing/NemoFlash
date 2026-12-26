@@ -175,7 +175,7 @@ The remaining keys are free or idle:
 - Super's text says `start_token = 10` [up: `examples/nemotron.model`].
 - The expected value is therefore **10, not `bos_token_id` = 1**.
 
-The fork's CI confirms it by running `of()` on a folder that holds only the pinned config and tokenizer files (no weights). The test fails if the value is not 10.
+A test that runs `of()` on the pinned config and tokenizer files, without weights, should fail if the value is not 10. It isn't written: today's tests pass 10 in.
 
 ### 7. Source text
 
@@ -225,7 +225,7 @@ All [est] unless tagged otherwise.
 | Total on the prover host | ≈ 4.2 TiB before links | sum of the above. [SPEC §5.3](../docs/SPEC.md#53-envelope-constraints-ultra-exceeds-up-est) says 4.5–5 TB, consistent |
 | Converter GPU working set, one layer | ≈ 22.7 GB of bf16 weights (11.36 B params); the expert stack 512 × 5120 × 2048 × 2 × 2 B = 21.5 GB | [ours] |
 | Converter fp64 temporaries | `shared_up` 10240 × 8192 × 8 B = 671 MB; `latent_in` 134 MB | from `experts_frame.py:123` |
-| Hashing the pin | 1.04 TiB read once; a few tens of minutes at NVMe speeds | [est] |
+| Hashing the pin | 1.02 TiB read once; a few tens of minutes at NVMe speeds | [est] |
 
 ## Test and acceptance plan
 
@@ -238,7 +238,7 @@ These are fork unit tests. They need no weights and no GPU. Fixtures are the pin
 5. `test_dtypes`. A stub checkpoint (headers of shards 1 and 5) passes `check_floats("hybrid", …)` up to sizes. With `gate.weight` as F32 it is refused: "bf16 doesn't read … in F32".
 6. `test_mtp_aside`. Stub headers with `mtp.layers.0.*` pass the tensor checks.
 7. `test_frame_names`. `hybrid/frame.py` `blocks()` on normalised Ultra yields 108 entries named `backbone.layers.{i}.mixer.`, never `model.layers.`.
-8. `tools/ultra_preflight.py CHECKPOINT --hash-shards` passes on the real download (manual, once, logged).
+8. `python3 tools/ultra_preflight.py CHECKPOINT --hash-shards` passes on the real download (manual, once, logged).
 
 Here, [tests/test_tools.py](../tests/test_tools.py) already checks our own reader (`tools/nemotron_params.py`) on both forms.
 

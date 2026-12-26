@@ -230,7 +230,7 @@ All [est], from upstream's own sizing in `scan.cu`.
 
 ## Implementation status
 
-**Since then.** [measured] The queue through 0027 is the code that made the first native Ultra proof on 2026-12-24, at 1K tokens with eight slots ([RFC 0018](0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release)). The text below is from 2026-12-20 and hasn't been revised for it.
+**Since then.** [measured] The queue through 0027 is the code that made the first native Ultra proof on 2026-12-24, at 1K tokens with eight slots ([RFC 0018](0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release)). The text below is from 2026-12-20, with later notes where they say so.
 
 Written, not run. Series 4 is `[rfc0005 1/3]` to `[rfc0005 3/3]` in `fork/patches/`; `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The spike's findings are in [docs/research/05-mamba-spike.md](../docs/research/05-mamba-spike.md).
 - 1/3: `Scan.ok` becomes `heads ≤ 256 ∧ members < 256`, and the ten proofs that read its strict conjunct are edited. No Lean build had run when this was written; on 2026-12-22 all proofs closed and `lean/tools/check.sh` passed ([fork/README.md](../fork/README.md)). No `sorry` and no new axiom. One lemma is weaker than before: `MixScanTop.wide` now says `≤ 2^14` where it said `< 2^14`, because 256 heads give exactly 2^14. The patch note's "no statement weakened" is wrong on this point. AGENTS.md rule 8 forbids weakened statements, so a maintainer has to accept this one or have the strict lemma kept beside it.

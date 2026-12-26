@@ -85,6 +85,8 @@ python3 run/setup.py /source/derived/checkpoint /operator/keys/prover /site/ultr
 
 [ours] Follow [RFC 0014](0014-test-strategy.md). Run `python3 tools/check_docs.py`, `python3 -m unittest discover -s tests -v` and `python3 tools/fork.py check <checkout>`. In the fork run `python3 -I -B tests/ultra_files.py` and `python3 -I -B tests/ultra_ingest.py`. Require unchanged default behavior and refusal of miniature, altered, aliased or incomplete inputs. Keep the upstream ladder including `python3 start.py test` separate from this targeted test. No bound is widened here.
 
+[ours] One default does change. The site record is now also read without `--ultra-files`, so an ordinary setup refuses a `site.json` that is a symbolic link, and finished weights without a site record.
+
 [ours] For the full-size rung, complete the following in order.
 
 1. Reproduce the release hashes, reversible conversion, program and frame. Pass `--ahead` twice on the same recorded site. Require equal contents on fresh setup and resume. Independently compare every materialized range, all existing binaries and text, actual tape targets and program copies. Check actual allocated blocks and stock cache membership. No checkpoint shard may appear in that weight walk.

@@ -38,6 +38,7 @@ For RFC 0018 use --weights converted at manifest begin and --rescaled-ultra
 on all six time_stage.py calls and the report. Give setup the absolute
 CHECKPOINT_DIR/checkpoint and --pinned CHECKPOINT_DIR/derived.sha256
 from the same derive run. Keep both the source and derived pin records.
+Start with a fresh site: setup keeps weights that a site already has.
 For RFC 0019 add --ultra-files to the direct python3 run/setup.py command,
 the setup capture before -- and the report. Use --pinned, --mark and --log
 with separate absolute path arguments. Start with a fresh site and new
@@ -373,7 +374,7 @@ def runs(d, trusted, *, rescaled=False, ultra_files=False):
                 and hex64(m["log_sha256"]) and (wall > 0 or k == "take" and wall == 0) and math.isfinite(wall)
                 and 0 <= span <= wall + 0.05 and wall <= span + 1, f"invalid {k} outcome or wall time")
         require(previous is None or previous <= started, f"overlapping or out-of-order {k} capture")
-        require((k == "setup" and not ultra_files) or not m.get("resumes"), "expected fresh command captures")
+        require((k == "setup" and not rescaled and not ultra_files) or not m.get("resumes"), "expected fresh command captures")
         path = d / f"{k}.timing.json"
         if path.exists() or path.is_symlink():
             start, end = process_interval(path, m, started, ended)

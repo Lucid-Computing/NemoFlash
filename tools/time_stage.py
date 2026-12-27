@@ -86,8 +86,8 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
         log = d / f"{stage}.log"
     if stage == "setup":
         _, pin = audit.pinned_setup(command, command[4], rescaled=rescaled, ultra_files=ultra_files)
-        if ultra_files:
-            require(not m.get("resumes") and not os.path.lexists(command[4]), "expected fresh RFC 0019 setup")
+        if rescaled or ultra_files:  # setup skips weights a site already has, whichever checkpoint they came from
+            require(not m.get("resumes") and not os.path.lexists(command[4]), "expected a fresh site for this setup")
         pins = audit.setup_inputs(pin, rescaled)
         m["inputs"].extend(pins)
         audit.check_setup_inputs(m["inputs"], pin, rescaled)

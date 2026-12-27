@@ -296,6 +296,12 @@ class OneRequest(unittest.TestCase):
         self.assertEqual(self.cli(0, rescaled=True)["rescaled_ultra"],
                          dict(derivation="RFC 0018", source_manifest_sha256=one.SOURCE_SHA256,
                               derived_manifest_sha256=one.DERIVED_SHA256))
+        path = self.d / "setup.json"
+        row = one.read(path)
+        write(path, row | {"resumes": row["run_id"]})
+        with self.assertRaisesRegex(one.Invalid, "fresh command captures"):
+            one.runs(self.d, self.t, rescaled=True)
+        write(path, row)
         for stage in stages:
             path = self.d / f"{stage}.json"
             row = one.read(path)

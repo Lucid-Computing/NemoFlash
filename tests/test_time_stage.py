@@ -159,25 +159,28 @@ class Stage(unittest.TestCase):
             self.assertFalse(private.exists())
             self.assertEqual(audit.read(self.live)["inputs"], [])
 
-    def test_ultra_files_requires_a_new_site(self):
+    def test_rescaled_setup_requires_a_new_site(self):
         self.stage = "setup"
         private = self.base / "setup.log"
         site = self.base / "existing-site"
         self.cmd = ["python3", "run/setup.py", str(self.base / "checkpoint"), "/keys", str(site),
-                    "--pinned", str(self.base / "derived.sha256"), "--ultra-files", "--log", "/log", "--mark", "/marks"]
+                    "--pinned", str(self.base / "derived.sha256")]
         self.begin("setup")
-        m = audit.read(self.live)
-        m["model"]["weights"] = "converted"
-        self.live.write_text(json.dumps(m))
+        plain = audit.read(self.live)
+        plain["model"]["weights"] = "converted"
         site.symlink_to("missing")
         for broken_link in (True, False):
             if not broken_link:
                 site.unlink()
                 site.mkdir()
-            result = self.capture(3, "--private-log", str(private), "--rescaled-ultra", "--ultra-files")
-            self.assertIn("expected fresh RFC 0019 setup", result.stderr)
-            self.assertFalse(private.exists())
-            self.assertEqual(audit.read(self.live)["inputs"], [])
+            for extra, options in (([], []), (["--ultra-files", "--log", "/log", "--mark", "/marks"], ["--ultra-files"])):
+                command = self.cmd + extra
+                self.live.write_text(json.dumps(plain | {"command": command}))
+                with mock.patch.object(self, "cmd", command):
+                    result = self.capture(3, "--private-log", str(private), "--rescaled-ultra", *options)
+                self.assertIn("expected a fresh site for this setup", result.stderr)
+                self.assertFalse(private.exists())
+                self.assertEqual(audit.read(self.live)["inputs"], [])
 
     def test_setup_records_the_actual_pin_and_keeps_log_separate(self):
         self.stage = "setup"

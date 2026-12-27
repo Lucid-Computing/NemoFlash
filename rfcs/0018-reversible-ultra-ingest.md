@@ -84,6 +84,8 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 (cd "$FRAME" && sha256sum --quiet -c converted.sha256)
 ```
 
+[ours] Go on only after `derive` and `fill` end with exit code 0. Both write their list under its final name line by line, so a run that broke off leaves a shorter list, and `sha256sum -c` passes on it. An ordinary `run/setup.py --pinned` checks only the files that a list names. So compare the SHA-256 of `derived.sha256` with the table above first. Keep the folder with the lists closed to other writers while `derive` runs, because it reads the source list more than once.
+
 [ours] The output inventory only detects changes since it was created. It is not an independent reference. All original and derived digests must match the input pins. Require 336,168 changed pairs and 1,376,944,128 changed words. Compare the 15 revised files independently by integer BF16 arithmetic and all 96 transposed expert stacks by their raw words, with the length tables. Check every up row against its same-neuron down column using the independent +q and −2q exponent rules. Require both independent checks to pass alongside conversion. Check the 60-layer frame, 108 blocks, both ends and guard. Preserve the output inventory. A conversion pass does not complete the end-to-end rung in RFC 0014.
 
 [ours] The subsequent native path must check the precise named inputs and real generated headers, use a freshly kept key and a separately verified commitment, and bind the one request to its proof. Report proof verification, score and client verdict separately.
@@ -151,7 +153,7 @@ python3 -I -B -u run/ultra_ingest.py fill "$DERIVED" "$FRAME"
 
 [ours] For this member, use the `checkpoint` directory and its sibling `derived.sha256` from the same derivation. Supply the latter to setup with `--pinned`. Begin each of the six run manifests with `--weights converted`. Use `--rescaled-ultra` on each `tools/time_stage.py` call and on `tools/one_request.py report`. Omit it on `inputs`, which records the same verifier input snapshot for either member.
 
-[ours] Capture checks both file lists before and after setup. The report checks both recorded digests and the model label at each stage. The default continues to require the release. Checking lists alone says nothing about the bytes read by the prover. Setup must still check the files, and the client needs independent commitments for the derived weights and a kept verifier key.
+[ours] Capture checks both file lists before and after setup. The report checks both recorded digests for setup, and the model label at each of the six stages. Capture and report ask for a fresh site, because setup keeps weights that a site already has, whichever checkpoint they came from. The default continues to require the release. Checking lists alone says nothing about the bytes read by the prover. Setup must still check the files, and the client needs independent commitments for the derived weights and a kept verifier key.
 
 ## References
 

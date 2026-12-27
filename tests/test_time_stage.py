@@ -82,12 +82,12 @@ class Stage(unittest.TestCase):
 
     def test_changed_environment_is_refused(self):
         self.begin()
-        with mock.patch.dict(os.environ, PLANNERS="1"):
+        with mock.patch.dict(os.environ, PLANNERS=os.environ.get("PLANNERS", "") + "1"):
             self.assertIn("environment differs", self.capture(3).stderr)
         self.assertFalse(any(self.d.iterdir()))
 
     def test_heavy_stages_need_both_marks(self):
-        for stage in audit.HEAVY:
+        for stage in ("setup", "prove"):
             self.stage = stage
             self.begin(stage)
             m = audit.read(self.live)
@@ -104,6 +104,22 @@ class Stage(unittest.TestCase):
         self.capture(0)
         self.assertEqual(audit.read(self.live)["outputs"],
                          [dict(name=str(output), kind="other", sha256=audit.sha(output))])
+
+    def test_missing_writer_output_halts_the_run(self):
+        self.cmd.append(str(self.d / "control-replies"))
+        self.begin()
+        self.assertIn("the writer left no replies", self.capture(3).stderr)
+        self.assertEqual(audit.read(self.live)["status"], "halted")
+
+    def test_a_manifest_without_outputs_still_binds_the_replies(self):
+        output = self.d / "control-replies"
+        self.cmd = [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write('reply')", str(output)]
+        self.begin()
+        m = audit.read(self.live)
+        del m["outputs"]
+        self.live.write_text(json.dumps(m))
+        self.capture(0)
+        self.assertEqual(audit.read(self.live)["outputs"][0]["sha256"], audit.sha(output))
 
     def test_a_halted_run_cannot_be_ended_as_done(self):
         self.begin()
@@ -218,6 +234,11 @@ class Stage(unittest.TestCase):
                 self.assertIn("expected a fresh site for this setup", result.stderr)
                 self.assertFalse(private.exists())
                 self.assertEqual(audit.read(self.live)["inputs"], [])
+        command = [*self.cmd[:4], str(self.base / "missing/../existing-site"), *self.cmd[5:]]
+        self.live.write_text(json.dumps(plain | {"command": command}))
+        with mock.patch.object(self, "cmd", command):
+            result = self.capture(3, "--private-log", str(private), "--rescaled-ultra")
+        self.assertIn("expected a fresh site for this setup", result.stderr)
 
     def test_setup_records_the_actual_pin_and_keeps_log_separate(self):
         self.stage = "setup"

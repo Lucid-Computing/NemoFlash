@@ -34,7 +34,9 @@ Use the pinned setup from ops/RUNBOOKS.md or the pinned ./fp commit.
 The standard timing audit accepts --pinned, --log, --mark and --safeguards (alias --guard).
 Record the absolute pin path, kind "other" and its SHA-256 in the setup
 manifest's inputs. The capture helper time_stage.py does this automatically.
-Begin setup and prove with --heavy and --secret-log. time_stage.py also records
+Begin setup and prove with --heavy and --secret-log. If a capture is refused
+before its command starts, mend the cause and try again, or close the run with
+manifest.py abandon. time_stage.py also records
 each writer output's SHA-256. The report compares it, and says in
 writer_outputs_bound whether both captures had one.
 For RFC 0018 use --weights converted at manifest begin and --rescaled-ultra
@@ -89,7 +91,6 @@ from nemotron_source import layer_list
 
 MODEL = manifest.ROOT / "texts/ultra-bf16/ultra-bf16.model"
 WRITERS = {"control": "control-replies", "run": "replies"}
-HEAVY = ("setup", "prove")  # RFC 0016 §2 and §3: one at a time on a machine, and logs that stay private
 # RFC 0018 and run/ultra_ingest.py. These identify two different file lists.
 SOURCE_SHA256 = "ce700824401beb1733ee31ede75fa9f5e2000b2ce69e85d2d660150e8f313ba8"
 DERIVED_SHA256 = "d3fd831462e3a7793849c95f6899529c524ad2626f4b85b2ef8ce871aacb2847"
@@ -180,7 +181,7 @@ def request(d, trusted, *, ultra_files=False):
     slots, rows, extra = (facts[k] for k in ("slots", "rows", "extra"))
     # docs/SPEC.md §6.2 selects the single 1K key. Slot and question counts can change.
     fixed = dict(cards=8, spans=1, rows=1024, ahead=0, judge=0, vocabulary=131072, start=10)
-    require(layers == blocks and model.keys() == expected.keys() and all(model[k] == expected[k] for k in ("numerics", "vocab", "d_model", "context", "softmax", "norm"))
+    require(layers == blocks and model.keys() <= expected.keys() and all(model[k] == expected[k] for k in ("numerics", "vocab", "d_model", "context", "softmax", "norm"))
             and all(number(facts[k], n, n) for k, n in fixed.items()) and not facts.get("rooms") and not facts.get("far")
             and number(slots, 8, 512) and slots % 8 == 0 and number(extra, 1, 1000)
             and number(facts["most"], rows - extra, rows - extra)
@@ -371,7 +372,7 @@ def runs(d, trusted, *, rescaled=False, ultra_files=False):
                 and m["fork_dirty"] is False and m["fork_commit"] == records["run"]["fork_commit"]
                 and hex64(m["hardware"]["hostname_hash"]),
                 f"wrong {k} manifest, key, fork or model")
-        require(k not in HEAVY or m["heavy"] and m["secret_log"], f"{k} was not begun with --heavy and --secret-log")
+        require(k not in manifest.HEAVY or m["heavy"] and m["secret_log"], f"{k} was not begun with --heavy and --secret-log")
         code, wall = m["exit_code"], m["wall_seconds"]
         started, ended = timestamp(m, "started_at"), timestamp(m, "ended_at")
         span = (ended - started).total_seconds()
@@ -400,7 +401,7 @@ def runs(d, trusted, *, rescaled=False, ultra_files=False):
                 and m["cwd"] == prove["cwd"] and m["hardware"] == prove["hardware"]
                 and m.get("env") == run.get("env") and len(m["hardware"]["gpus"]) >= 8,
                 f"unexpected {stage} command, site, environment or hardware")
-        kept = [a["sha256"] for a in m.get("outputs", []) if a["name"] == str(d / output)]
+        kept = [a.get("sha256") for a in m.get("outputs", []) if Path(a["name"]).resolve() == d / output]
         require(not kept or kept == [sha(d / output)], f"{output} is not what the {stage} capture wrote")
         bound.append(bool(kept))
     require(take["command"] == ["./fp", "request", "take", str(trusted / "text"), str(trusted / "commitments.json"),

@@ -6,11 +6,13 @@ out/runs/<run-id>/MANIFEST.json, valid against schemas/manifest.schema.json:
 
   ID=$(tools/manifest.py id --machine P1 --step commit --target ultra-bf16)
   mkdir -p out/logs out/runs/$ID
-  tools/manifest.py begin $ID --step setup --machine P1 --heavy --fork-commit <sha> -- <command>
+  tools/manifest.py begin $ID --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command>
   nohup sh -c '<command>; echo "exit code $?"' > out/logs/$ID.log 2>&1 &
   tools/manifest.py watch $ID --pid $! &          # peak RSS of the tree and peak HBM per card, every 10 s
   tail -n 2 out/logs/$ID.log                      # poll
   tools/manifest.py end $ID                       # exit code, last line, wall time, cost; status done|failed
+
+  tools/manifest.py abandon $ID                   # only if the command never started
 
   tools/manifest.py validate FILE...              # exit 1 if any is invalid
   tools/manifest.py cost [DIR...]                 # GPU and CPU hours by milestone, machine and step (RFC 0016 §8)
@@ -44,6 +46,7 @@ ENV_ALLOWED = ("PICK", "JOBS", "GB", "GPUS", "PROVE_BESIDE", "KL", "AHEAD", "PLA
                "NEMOFLASH_CARD_BYTES")
 PRIVATE = re.compile(r"(^|[^\w.-])(SITE|sites?)(/[^/\s]+)*/private(?![\w.-])")
 EXIT = re.compile(r"^exit code (-?\d+)\s*$")
+HEAVY = ("setup", "prove")  # sections 2 and 3: one at a time on a machine, and logs that stay private
 
 
 # --- validation: the subset of JSON Schema 2020-12 that the manifest schema uses -------------------
@@ -234,6 +237,9 @@ def begin(a) -> int:
     if a.machine and a.machine != machine:
         print(f"manifest: --machine {a.machine} disagrees with the run ID's {machine!r}", file=sys.stderr)
         return 1
+    if a.step in HEAVY and not (a.heavy and a.secret_log):
+        print(f"manifest: a {a.step} run needs --heavy and --secret-log", file=sys.stderr)
+        return 1
     if a.heavy and (busy := running_heavy(machine)):
         print(f"manifest: {machine} already runs {busy[0]}; one heavy run at a time", file=sys.stderr)
         return 1
@@ -315,13 +321,11 @@ def watch(a) -> int:
 
 
 def tail(log: Path) -> tuple[int | None, str | None]:
-    """The code of the last `exit code N` line, and the last non-empty line before it, whole."""
-    lines = log.read_text(errors="replace").splitlines()
-    for i in range(len(lines) - 1, -1, -1):
-        if m := EXIT.match(lines[i]):
-            before = next((x for x in reversed(lines[:i]) if x.strip()), None)
-            return int(m.group(1)), before
-    return None, next((x for x in reversed(lines) if x.strip()), None)
+    """The code of an `exit code N` line that ends the log, and the last non-empty line before it, whole."""
+    lines = [x for x in log.read_text(errors="replace").splitlines() if x.strip()]
+    if lines and (m := EXIT.match(lines[-1])):
+        return int(m.group(1)), lines[-2] if lines[1:] else None
+    return None, lines[-1] if lines else None
 
 
 def finish(a) -> tuple[int, dict | None]:
@@ -362,6 +366,16 @@ def end(a) -> int:
         write(m)
         say(m)
     return code
+
+
+def abandon(a) -> int:
+    """Close a manifest whose command never started, so that it doesn't hold the machine."""
+    m = read(a.run_id)
+    if m["status"] not in ("running", "resumed") or m["peak_rss_bytes"] is not None:
+        print(f"manifest: {a.run_id} started or has ended; use end", file=sys.stderr)
+        return 1
+    write(m | {"status": "abandoned", "ended_at": now()})
+    return 0
 
 
 def cost(a) -> int:
@@ -444,6 +458,9 @@ def main(argv: list[str]) -> int:
     e.add_argument("run_id")
     e.add_argument("--log")
 
+    n = sub.add_parser("abandon", help="close the manifest of a command that never started")
+    n.add_argument("run_id")
+
     v = sub.add_parser("validate")
     v.add_argument("files", nargs="+")
 
@@ -451,7 +468,8 @@ def main(argv: list[str]) -> int:
     c.add_argument("dirs", nargs="*", default=[str(OUT / "runs"), str(ROOT / "runs")])
 
     a = ap.parse_args(argv)
-    return {"id": new_id, "begin": begin, "watch": watch, "end": end, "validate": check_files, "cost": cost}[a.cmd](a)
+    return {"id": new_id, "begin": begin, "watch": watch, "end": end, "abandon": abandon,
+            "validate": check_files, "cost": cost}[a.cmd](a)
 
 
 if __name__ == "__main__":

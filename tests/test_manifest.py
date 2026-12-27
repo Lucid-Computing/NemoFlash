@@ -228,6 +228,29 @@ class Life(unittest.TestCase):
         log.write_text("a\nexit code 2\nb\nlast [with brackets]\n\nexit code 7\n")
         self.assertEqual(manifest.tail(log), (7, "last [with brackets]"))
 
+    def test_tail_wants_the_exit_line_last(self):
+        log = manifest.OUT / "early.log"
+        log.write_text("half way\nexit code 0\nstill going\n")
+        self.assertEqual(manifest.tail(log), (None, "still going"))
+
+    def test_setup_and_prove_need_both_marks(self):
+        for step in ("setup", "prove"):
+            for i, marks in enumerate(([], ["--heavy"], ["--secret-log"])):
+                run_id = f"20261220T13000{i}Z-P2-{step}"
+                self.assertEqual(quiet(manifest.main, ["begin", run_id, "--step", step, "--fork-commit", self.fork,
+                                                       *marks, "--", "true"]), 1)
+                self.assertFalse(manifest.path_of(run_id).exists())
+
+    def test_abandon_frees_the_machine(self):
+        self.assertEqual(self.begin("20261220T120000Z-P2-test-a", "--heavy"), 0)
+        self.assertEqual(self.begin("20261220T120001Z-P2-test-b", "--heavy"), 1)
+        self.assertEqual(quiet(manifest.main, ["abandon", "20261220T120000Z-P2-test-a"]), 0)
+        m = manifest.read("20261220T120000Z-P2-test-a")
+        self.assertEqual((m["status"], manifest.validate(m)), ("abandoned", []))
+        self.assertEqual(self.begin("20261220T120001Z-P2-test-b", "--heavy"), 0)
+        manifest.write(manifest.read("20261220T120001Z-P2-test-b") | {"peak_rss_bytes": 1})
+        self.assertEqual(quiet(manifest.main, ["abandon", "20261220T120001Z-P2-test-b"]), 1)
+
     def test_cost(self):
         d = manifest.OUT / "archive"
         d.mkdir()

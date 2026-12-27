@@ -278,7 +278,7 @@ class OneRequest(unittest.TestCase):
     def test_heavy_marks_and_bound_writer_outputs(self):
         self.transcript()
         self.assertIs(self.cli(0)["writer_outputs_bound"], False)
-        for stage in one.HEAVY:
+        for stage in ("setup", "prove"):
             path = self.d / f"{stage}.json"
             m = one.read(path)
             for missing in ("heavy", "secret_log"):
@@ -290,12 +290,24 @@ class OneRequest(unittest.TestCase):
             path = self.d / f"{stage}.json"
             row = dict(name=str(self.d / output), kind="other", sha256=one.sha(self.d / output))
             m = one.read(path)
-            write(path, m | dict(outputs=[row | dict(sha256="0" * 64)]))
-            with self.assertRaisesRegex(one.Invalid, "is not what the"):
-                one.runs(self.d, self.t)
+            for wrong in (dict(sha256="0" * 64), dict(name=f"{self.d}/./{output}", sha256="0" * 64), None):
+                other = row | wrong if wrong else {k: v for k, v in row.items() if k != "sha256"}
+                write(path, m | dict(outputs=[other]))
+                with self.assertRaisesRegex(one.Invalid, "is not what the"):
+                    one.runs(self.d, self.t)
             write(path, m | dict(outputs=[row]))
         self.transcript()  # its first line binds the manifests too
         self.assertIs(self.cli(0)["writer_outputs_bound"], True)
+
+    def test_model_text_as_the_kit_writes_it(self):
+        path = self.t / "verifier/model"  # a kept key's own text has the activation inline and no name for it
+        named = path.read_text()
+        self.assertIn("  square = relu2(", named)
+        line = next(x for x in named.splitlines() if x.startswith("  square = "))
+        path.write_text(named.replace(line + "\n", "").replace("act = square", "act = " + line.partition(" = ")[2]))
+        self.assertNotIn("square", path.read_text())
+        self.transcript()
+        self.cli(0)
 
     def test_model_with_another_field_is_refused(self):
         self.transcript()

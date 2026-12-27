@@ -4,7 +4,8 @@
 Run in the operator's FlashProve checkout, with NEMOFLASH_OUT set as for manifest.py.
 First call manifest.py begin with the exact command, step and key per one_request.py.
 Then run this helper under the allocation in place of that command, with the
-same environment. For control and run it records the SHA-256 of the replies. For example
+same environment. Only the variables that manifest.py allows are compared, so
+CUDA_VISIBLE_DEVICES and the like are up to you. For control and run it records the SHA-256 of the replies. For example
 
     python3 /path/to/tools/time_stage.py D control ID -- ./fp run SITE D/asked D/control-replies
 
@@ -75,7 +76,7 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
             and m["command"] == command and m["step"] == STEPS[stage] and m["cwd"] == str(Path.cwd())
             and m["key"] == "ultra-bf16" and m["model"] == audit.expected_model(rescaled) and not m["fork_dirty"],
             "expected the active Ultra manifest for this exact command and directory")
-    require(stage not in audit.HEAVY or m["heavy"] and m["secret_log"], f"begin {stage} with --heavy and --secret-log")
+    require(stage not in manifest.HEAVY or m["heavy"] and m["secret_log"], f"begin {stage} with --heavy and --secret-log")
     require(m.get("env", {}) == manifest.environment(), "the environment differs from the one at manifest begin")
     require(d.is_dir() and d == d.resolve(), "expected a canonical absolute operator directory")
     timing, record = d / f"{stage}.timing.json", d / f"{stage}.json"
@@ -90,7 +91,9 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
     if stage == "setup":
         _, pin = audit.pinned_setup(command, command[4], rescaled=rescaled, ultra_files=ultra_files)
         if rescaled or ultra_files:  # setup skips weights a site already has, whichever checkpoint they came from
-            require(not m.get("resumes") and not os.path.lexists(command[4]), "expected a fresh site for this setup")
+            site = Path(command[4])
+            require(not m.get("resumes") and not os.path.lexists(site) and site.is_absolute() and site == site.resolve(),
+                    "expected a fresh site for this setup, by its canonical absolute path")
         pins = audit.setup_inputs(pin, rescaled)
         m["inputs"].extend(pins)
         audit.check_setup_inputs(m["inputs"], pin, rescaled)
@@ -120,8 +123,11 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
             why = str(error)
     elif stage in audit.WRITERS and not interval["exit_code"]:
         output = Path(command[-1])
-        if output == d / audit.WRITERS[stage] and output.is_file():
-            completed["outputs"].append(dict(name=str(output), kind="other", sha256=audit.sha(output)))
+        if output == d / audit.WRITERS[stage]:
+            if output.is_file():
+                completed.setdefault("outputs", []).append(dict(name=str(output), kind="other", sha256=audit.sha(output)))
+            else:
+                why = "the writer left no replies"
 
     def halt(reason):  # The command's own outcome and times stay on record, but no gate may count the run as done.
         notes = "; ".join(filter(None, [completed.get("notes"), f"incomplete capture: {reason}"]))

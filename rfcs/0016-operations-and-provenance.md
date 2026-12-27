@@ -64,7 +64,7 @@ This RFC turns that discipline into runbooks for each step on P1 and P2: machine
 
 ```
 mkdir -p out/logs out/runs/$ID
-tools/manifest.py begin $ID --step <step> --machine P1 --fork-commit <sha> [--heavy] -- <command>   # writes MANIFEST.json (status: running)
+tools/manifest.py begin $ID --step <step> --machine P1 --fork-commit <sha> [--heavy] [--secret-log] -- <command>   # writes MANIFEST.json (status: running)
 nohup sh -c '<command>; echo "exit code $?"' > out/logs/$ID.log 2>&1 &
 tools/manifest.py watch $ID --pid $! &                                  # peaks, every 10 s, until the run ends
 tail -n 2 out/logs/$ID.log                                              # poll
@@ -74,7 +74,8 @@ tools/manifest.py end $ID                                               # reads 
 - This is upstream's pattern [up: `AGENTS.md:18-23`] wrapped by `tools/manifest.py`, a new tool of this repository [ours].
 - `begin` records the static fields.
 - A sampler (`tools/manifest.py watch $ID --pid $!`, started after the `nohup` line, since `begin` runs before the command has a process) records peak RSS of the process tree and peak HBM per card every 10 s, from `/proc` and `nvidia-smi --query-gpu=memory.used`. A process that has ended but is not yet reaped counts as ended.
-- `end` parses `exit code N` and the last non-empty line before it.
+- `end` parses `exit code N`, which must be the log's last non-empty line, and the line before it. It refuses a run that has already ended.
+- `begin` refuses a `setup` or `prove` run without `--heavy` and `--secret-log`. `abandon` closes the manifest of a command that never started, so that it doesn't hold the machine.
 - **One heavy run per machine**, because "two don't fit in memory" [up: `AGENTS.md:18`]. `begin` refuses to start if another manifest on the machine has `status: running` and `heavy: true`.
 
 ### 3. Manifest schema

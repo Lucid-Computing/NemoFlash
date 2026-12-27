@@ -34,6 +34,9 @@ Use the pinned setup from ops/RUNBOOKS.md or the pinned ./fp commit.
 The standard timing audit accepts --pinned, --log, --mark and --safeguards (alias --guard).
 Record the absolute pin path, kind "other" and its SHA-256 in the setup
 manifest's inputs. The capture helper time_stage.py does this automatically.
+Begin setup and prove with --heavy and --secret-log. time_stage.py also records
+each writer output's SHA-256. The report compares it, and says in
+writer_outputs_bound whether both captures had one.
 For RFC 0018 use --weights converted at manifest begin and --rescaled-ultra
 on all six time_stage.py calls and the report. Give setup the absolute
 CHECKPOINT_DIR/checkpoint and --pinned CHECKPOINT_DIR/derived.sha256
@@ -86,6 +89,7 @@ from nemotron_source import layer_list
 
 MODEL = manifest.ROOT / "texts/ultra-bf16/ultra-bf16.model"
 WRITERS = {"control": "control-replies", "run": "replies"}
+HEAVY = ("setup", "prove")  # RFC 0016 §2 and §3: one at a time on a machine, and logs that stay private
 # RFC 0018 and run/ultra_ingest.py. These identify two different file lists.
 SOURCE_SHA256 = "ce700824401beb1733ee31ede75fa9f5e2000b2ce69e85d2d660150e8f313ba8"
 DERIVED_SHA256 = "d3fd831462e3a7793849c95f6899529c524ad2626f4b85b2ef8ce871aacb2847"
@@ -176,7 +180,7 @@ def request(d, trusted, *, ultra_files=False):
     slots, rows, extra = (facts[k] for k in ("slots", "rows", "extra"))
     # docs/SPEC.md §6.2 selects the single 1K key. Slot and question counts can change.
     fixed = dict(cards=8, spans=1, rows=1024, ahead=0, judge=0, vocabulary=131072, start=10)
-    require(layers == blocks and all(model[k] == expected[k] for k in ("numerics", "vocab", "d_model", "context", "softmax", "norm"))
+    require(layers == blocks and model.keys() == expected.keys() and all(model[k] == expected[k] for k in ("numerics", "vocab", "d_model", "context", "softmax", "norm"))
             and all(number(facts[k], n, n) for k, n in fixed.items()) and not facts.get("rooms") and not facts.get("far")
             and number(slots, 8, 512) and slots % 8 == 0 and number(extra, 1, 1000)
             and number(facts["most"], rows - extra, rows - extra)
@@ -367,6 +371,7 @@ def runs(d, trusted, *, rescaled=False, ultra_files=False):
                 and m["fork_dirty"] is False and m["fork_commit"] == records["run"]["fork_commit"]
                 and hex64(m["hardware"]["hostname_hash"]),
                 f"wrong {k} manifest, key, fork or model")
+        require(k not in HEAVY or m["heavy"] and m["secret_log"], f"{k} was not begun with --heavy and --secret-log")
         code, wall = m["exit_code"], m["wall_seconds"]
         started, ended = timestamp(m, "started_at"), timestamp(m, "ended_at")
         span = (ended - started).total_seconds()
@@ -386,6 +391,7 @@ def runs(d, trusted, *, rescaled=False, ultra_files=False):
     require(len({m["run_id"] for m in records.values()}) == len(records), "repeated run ID")
     run, take, prove, verify = (records[k] for k in ("run", "take", "prove", "verify"))
     site = run["command"][2]
+    bound = []
     supplied, pin_path = pinned_setup(records["setup"]["command"], site, rescaled=rescaled, ultra_files=ultra_files)
     check_setup_inputs(records["setup"]["inputs"], pin_path, rescaled)
     for stage, output in WRITERS.items():
@@ -394,6 +400,9 @@ def runs(d, trusted, *, rescaled=False, ultra_files=False):
                 and m["cwd"] == prove["cwd"] and m["hardware"] == prove["hardware"]
                 and m.get("env") == run.get("env") and len(m["hardware"]["gpus"]) >= 8,
                 f"unexpected {stage} command, site, environment or hardware")
+        kept = [a["sha256"] for a in m.get("outputs", []) if a["name"] == str(d / output)]
+        require(not kept or kept == [sha(d / output)], f"{output} is not what the {stage} capture wrote")
+        bound.append(bool(kept))
     require(take["command"] == ["./fp", "request", "take", str(trusted / "text"), str(trusted / "commitments.json"),
                                 str(d / "asked"), str(d / "replies"), str(d / "requests")]
             and take["hardware"]["hostname_hash"] == verify["hardware"]["hostname_hash"]
@@ -401,7 +410,7 @@ def runs(d, trusted, *, rescaled=False, ultra_files=False):
             "expected the same client and only the second output for take and prove")
     require(verify["command"] == verifier_command(d, trusted), "unexpected verifier call")
     require(prove["last_line"] == f"proved: {d / 'proved'}", "missing proof release")
-    return records, process, supplied
+    return records, process, supplied, all(bound)
 
 
 def log(d, name, m):
@@ -482,7 +491,7 @@ def writer(d, stage, m, tokens, hits, wall):
 
 def report(d, trusted, show_text=False, *, rescaled=False, ultra_files=False):
     stamp, sizes = inventory(d, trusted)
-    records, process, supplied = runs(d, trusted, rescaled=rescaled, ultra_files=ultra_files)
+    records, process, supplied, bound = runs(d, trusted, rescaled=rescaled, ultra_files=ultra_files)
     operation = {k: m["wall_seconds"] for k, m in records.items()}
     seconds = {k: ns / 1e9 for k, ns in process.items()}
     own, receipt, prompt, decoded, ending, padding, facts, hits = request(d, trusted, ultra_files=ultra_files)
@@ -514,7 +523,7 @@ def report(d, trusted, show_text=False, *, rescaled=False, ultra_files=False):
         "ending": ending, "visible_reply": ending != "closed" and bool(decoded.strip()),
         "slot": receipt["number"], "padding": padding,
         "receipt_score": dict(zip("GKE", receipt["score"])), "client": client, "bytes": sizes,
-        "writers": writers, "operation_wall_seconds": operation, "process_wall_seconds": seconds,
+        "writers": writers, "writer_outputs_bound": bound, "operation_wall_seconds": operation, "process_wall_seconds": seconds,
         "process_comparison": comparison,
         "timing_scope": ("Operation walls include staging and sampler delays. Monotonic process walls include load "
                          "and safeguard bits for both writers, trials and release for prove, client and Lean for CPU "

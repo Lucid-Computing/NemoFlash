@@ -188,6 +188,10 @@ def pinned_model() -> dict:
     return {"repo": m.group(1), "revision": m.group(2), "weights": "released"}
 
 
+def environment() -> dict:
+    return {k: os.environ[k] for k in ENV_ALLOWED if k in os.environ}
+
+
 def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -245,7 +249,7 @@ def begin(a) -> int:
         "upstream_pin": json.loads(LIMITS.read_text())["upstream_commit"], "model": model, "key": a.key,
         **({"milestone": a.milestone} if a.milestone else {}),
         "hardware": hardware(machine), "command": a.command, "cwd": str(Path.cwd()),
-        "env": {k: os.environ[k] for k in ENV_ALLOWED if k in os.environ},
+        "env": environment(),
         "started_at": now(), "ended_at": None, "wall_seconds": None, "exit_code": None, "last_line": None,
         "peak_rss_bytes": None, "peak_hbm_bytes": None, "secret_log": a.secret_log, "log_sha256": None,
         "inputs": [], "outputs": [],
@@ -323,6 +327,9 @@ def tail(log: Path) -> tuple[int | None, str | None]:
 def finish(a) -> tuple[int, dict | None]:
     """The finished record of a run, checked but not written, so that a caller can check more first."""
     m = read(a.run_id)
+    if m["status"] not in ("running", "resumed"):
+        print(f"manifest: {a.run_id} already ended as {m['status']}", file=sys.stderr)
+        return 1, None
     log = Path(a.log) if a.log else OUT / "logs" / f"{a.run_id}.log"
     code, last = tail(log)
     if code is None:

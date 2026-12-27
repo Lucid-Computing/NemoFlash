@@ -21,9 +21,9 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 | 0021 | 8 `[rfc0012 1/1]` | An 8 GiB KV cache a card for Ultra in the writer |
 | 0022–0023 | 9 `[rfc0010 1/2..2/2]` | Ultra's bf16 texts (1K, 8K) and RFC 0014's rung 5 |
 | 0024 | 10 `[rfc0014 1/1]` | `tests/ultra_scan.py` checks the scan test inputs on CPU, including 256 live heads with no padding |
-| 0025 | 11 `[rfc0011 1/1]` | Bind the lowerer to the two changed KL fingerprints and check the branch's FV source identity and build products |
+| 0025 | 11 `[rfc0011 1/1]` | Bind the lowerer to the two changed KL fingerprints and check the branch's FV source identity and build products. This changes the tag of the proved verifier's sources, so the fork refuses upstream's bundled verifier programs (RFC 0002, risk 6) |
 | 0026 | 12 `[rfc0018 1/1]` | Derive the reversible Ultra BF16 representation and run the unmodified native filler with a separate 1K, eight-slot profile |
-| 0027 | 13 `[rfc0019 1/1]` | Store the 949 direct BF16 views as full files, so that the writer's input files take 1.101 TB instead of 2.162 TB, measured in CPU jobs |
+| 0027 | 13 `[rfc0019 1/1]` | Store the 949 direct BF16 views as full files, so that the weight files that must fit in the host's memory before proving take 1.101 TB instead of 2.162 TB, measured in CPU jobs |
 
 ## Checks on the queue
 

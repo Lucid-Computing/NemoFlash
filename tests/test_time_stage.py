@@ -33,7 +33,7 @@ class Stage(unittest.TestCase):
         m = audit.read(next((ROOT / "tests/fixtures/manifests").glob("*-P1-commit-ultra-bf16.json")))
         m.update(run_id=self.ident, step=step, cwd=str(self.base), started_at=audit.manifest.now(),
                  command=self.cmd, status="running", last_line=None, exit_code=None, inputs=[],
-                 wall_seconds=None, ended_at=None, log_sha256=None)
+                 env=audit.manifest.environment(), wall_seconds=None, ended_at=None, log_sha256=None)
         self.live.write_text(json.dumps(m))
 
     def capture(self, code, *options):
@@ -79,6 +79,43 @@ class Stage(unittest.TestCase):
         self.assertIn("the sampler ended with 1", m["notes"])
         self.assertEqual(audit.read(self.d / "control.json"), m)
         self.assertEqual(audit.read(self.d / "control.timing.json")["exit_code"], 0)
+
+    def test_changed_environment_is_refused(self):
+        self.begin()
+        with mock.patch.dict(os.environ, PLANNERS="1"):
+            self.assertIn("environment differs", self.capture(3).stderr)
+        self.assertFalse(any(self.d.iterdir()))
+
+    def test_heavy_stages_need_both_marks(self):
+        for stage in audit.HEAVY:
+            self.stage = stage
+            self.begin(stage)
+            m = audit.read(self.live)
+            for missing in ("heavy", "secret_log"):
+                self.live.write_text(json.dumps(m | {missing: False}))
+                result = self.capture(3, "--private-log", str(self.base / "private.log"))
+                self.assertIn("--heavy and --secret-log", result.stderr)
+        self.assertFalse((self.base / "private.log").exists())
+
+    def test_writer_output_is_bound(self):
+        output = self.d / "control-replies"
+        self.cmd = [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write('reply')", str(output)]
+        self.begin()
+        self.capture(0)
+        self.assertEqual(audit.read(self.live)["outputs"],
+                         [dict(name=str(output), kind="other", sha256=audit.sha(output))])
+
+    def test_a_halted_run_cannot_be_ended_as_done(self):
+        self.begin()
+        m = audit.read(self.live) | dict(status="halted")
+        self.live.write_text(json.dumps(m))
+        log = self.base / "control.log"
+        log.write_text("fine\nexit code 0\n")
+        result = subprocess.run([sys.executable, str(ROOT / "tools/manifest.py"), "end", self.ident, "--log", str(log)],
+                                capture_output=True, text=True, env=dict(os.environ, NEMOFLASH_OUT=str(self.base)))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("already ended as halted", result.stderr)
+        self.assertEqual(audit.read(self.live), m)
 
     def test_failure_retains_the_exit_code_and_last_line(self):
         self.cmd[-1] = "print('NO (synthetic)'); raise SystemExit(2)"

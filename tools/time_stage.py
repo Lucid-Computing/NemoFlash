@@ -3,12 +3,13 @@
 
 Run in the operator's FlashProve checkout, with NEMOFLASH_OUT set as for manifest.py.
 First call manifest.py begin with the exact command, step and key per one_request.py.
-Then run this helper under the allocation in place of that command. For example
+Then run this helper under the allocation in place of that command, with the
+same environment. For control and run it records the SHA-256 of the replies. For example
 
     python3 /path/to/tools/time_stage.py D control ID -- ./fp run SITE D/asked D/control-replies
 
 Give canonical absolute paths. For setup and prove, supply --private-log FILE
-outside D. For verify, supply --trusted T. The helper adds the input snapshot,
+outside D, and begin their manifests with --heavy and --secret-log. For verify, supply --trusted T. The helper adds the input snapshot,
 separates verifier stderr, samples resource use, records a monotonic interval,
 ends the manifest and copies it into D. It never schedules a job or selects a
 command from disk. Use on operator-owned inputs only. No retries.
@@ -74,6 +75,8 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
             and m["command"] == command and m["step"] == STEPS[stage] and m["cwd"] == str(Path.cwd())
             and m["key"] == "ultra-bf16" and m["model"] == audit.expected_model(rescaled) and not m["fork_dirty"],
             "expected the active Ultra manifest for this exact command and directory")
+    require(stage not in audit.HEAVY or m["heavy"] and m["secret_log"], f"begin {stage} with --heavy and --secret-log")
+    require(m.get("env", {}) == manifest.environment(), "the environment differs from the one at manifest begin")
     require(d.is_dir() and d == d.resolve(), "expected a canonical absolute operator directory")
     timing, record = d / f"{stage}.timing.json", d / f"{stage}.json"
     require(not any(p.exists() or p.is_symlink() for p in (timing, record)), "stage already recorded")
@@ -115,6 +118,10 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
             audit.check_setup_inputs(completed["inputs"], pin, rescaled)
         except (OSError, ValueError) as error:
             why = str(error)
+    elif stage in audit.WRITERS and not interval["exit_code"]:
+        output = Path(command[-1])
+        if output == d / audit.WRITERS[stage] and output.is_file():
+            completed["outputs"].append(dict(name=str(output), kind="other", sha256=audit.sha(output)))
 
     def halt(reason):  # The command's own outcome and times stay on record, but no gate may count the run as done.
         notes = "; ".join(filter(None, [completed.get("notes"), f"incomplete capture: {reason}"]))

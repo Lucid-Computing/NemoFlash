@@ -40,7 +40,7 @@ The fork's client lists name our keys (RFC 0011). Its NOTICE keeps every upstrea
 
 **Non-goals.**
 - Contributing back. Upstream takes none. If upstream later accepts contributions, a new RFC decides what to offer.
-- Maintaining upstream's listed keys or specs that we do not use. The fork keeps them byte-identical so upstream's tests still pass.
+- Maintaining upstream's listed keys or specs that we do not use. The fork keeps them byte-identical, but its proved verifier can't check them (risk 6).
 
 ## Design
 
@@ -174,7 +174,7 @@ Rules for the fork:
 Upstream clients take Anthropic's listed keys. Ours take **upstream's listed keys plus ours**, by the same mechanism. A client built from a `nemoflash-v*` tag therefore:
 - trusts our list, signed by our release key, in addition to upstream's;
 - prints in `--version` both the upstream version and the NemoFlash release;
-- otherwise behaves byte-for-byte as upstream's on upstream keys, and the `sums` job checks that the fork's builds are reproducible.
+- is meant to behave byte-for-byte as upstream's on upstream keys. Today the proved verifier refuses them (risk 6). The `sums` job checks that the fork's builds are reproducible.
 
 RFC 0011 specifies the lists and the trust statement.
 
@@ -220,6 +220,7 @@ Implemented when the first RFC series (0004) lands through this process.
 3. **OpenMDW-1.1 and published derived artefacts.** *Action:* a license review before M6. Owner: maintainers. Until it is done, publish nothing derived from Ultra's weights.
 4. **The fork's name and hosting.** `flashprove-ultra` is a placeholder. *Action:* maintainers choose an organisation and a name before acceptance. The name must not imply Anthropic's endorsement.
 5. **Lean build reproducibility across machines** (Mathlib cache). *Action:* pin the `lake` manifest and the Mathlib cache hash in `NEMOFLASH.md`.
+6. **The fork refuses upstream's listed keys in the proved verifier.** [ours] Its wider Lean definitions change the tag of the verifier's sources (patch 0025: `FV_SOURCES` from `e53536e0…` to `4b8eff7f…`), and the bundled verifier programs in `proved/programs.sums` carry upstream's tag. So the client says that no program is listed for the key and these sources, and refuses. It fails closed, and `tests/lowered.py` fails for the same reason. *Action:* write the programs for upstream's keys again from the fork's sources, or limit the fork's client to our keys and say so. Until then, use FlashProve itself for upstream's keys.
 
 ## Implementation status
 

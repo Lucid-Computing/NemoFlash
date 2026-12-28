@@ -368,9 +368,9 @@
 
 .receipt-rows li {
   display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
+  grid-template-columns: 7.75rem minmax(0, 1fr);
   gap: 0.75rem;
-  padding: 0.48rem 0.9rem;
+  padding: 0.5rem 0.9rem;
   border-bottom: 1px solid var(--border-subtle);
   align-items: baseline;
 }
@@ -387,7 +387,12 @@
 .receipt-val {
   font-family: var(--font-mono);
   font-size: 0.78rem;
+  line-height: 1.45;
   color: var(--ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.receipt-val-hash {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

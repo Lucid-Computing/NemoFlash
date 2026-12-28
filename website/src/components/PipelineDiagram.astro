@@ -64,7 +64,7 @@ const stages = [
     summary:
       'Runs on one 8×H200 SXM (140.4 GiB, sm_90) node with five bounds lifted across 27 patches (6 .lean-touching patches; zero top-level soundness theorem changes in FinalTop/BareCompiled): depth 60 (B1), Mamba d_inner = 16,384 (B2, Lean Scan.ok), 32 heads/group (B3, two-pass CUDA addStates + Dsl.sized), shared expert 10,240 (B4, Experts.ok, 4 bits overall headroom / ~44 bits on shared term), and expert table capacity (B5). Unverified synthetic-token timing reaches 541 tok/s at 112 slots (prover self-check only).',
     specs: [
-      { k: 'Fork Patch Queue', v: '27 patches (+1 --published)' },
+      { k: 'Proof fork', v: '27 patches (+1 for Proof 2 setup)' },
       { k: '112-req Timing (unverified)', v: '207.2 s · 541 tok/s (32.8×)' },
       { k: '8-req Timing (unverified)', v: '22.1 s · 363 tok/s (48.9×)' },
       { k: 'Lean Suite Check', v: '3,428 files · 0 sorry (×2)' },

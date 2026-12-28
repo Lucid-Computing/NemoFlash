@@ -122,7 +122,7 @@ We chose the BF16 hybrid route (`functions/hybrid`) over FlashProve's faster 12-
 
 Routed experts make up 515,396,075,520 parameters, or 93.83% of Ultra's backbone. Split across 8 cards (64 experts per card), routed expert weights occupy 2.68 GB per card per MoE layer, or 128.8 GB per card across 48 MoE layers. They cannot sit in HBM beside activations, so FlashProve streams weights layer by layer from host RAM on every batch. Moving from 8x H100 (80 GB) to 8x H200 (140.40 GiB / 150.75 GB ECC-enabled total per card) keeps Hopper's `sm_90a` instruction set intact so FlashProve's ~1,450 CUTLASS kernels compile unchanged while providing enough per-card HBM for 1K batches (up to 112 slots, 14 per card) and future 8K slots.
 
-Our fork on `c0b9013` consists of 27 patches across 13 RFC-backed series (`fork/patches/`, yielding fork commit `23533063368f5e9a627ba44c50f2dce65a63660d`, tree `2c5cfee58cfa3f1f63b626e98c81454be6913895`; see [fork/README.md](../../fork/README.md) and [docs/SPEC.md](../SPEC.md)), plus the one-word `verify/published.patch` used solely for Proof 2.
+Both archived proofs used a fork built from 27 patches across 13 RFCs on upstream `c0b9013` (fork commit `23533063368f5e9a627ba44c50f2dce65a63660d`, tree `2c5cfee58cfa3f1f63b626e98c81454be6913895`). Only the setup for Proof 2 applied the extra one-word `verify/published.patch`. See [fork/README.md](../../fork/README.md) and [docs/SPEC.md](../SPEC.md).
 
 ### Widening the five size bounds (B1 to B5) and two-pass CUDA `addStates`
 
@@ -188,7 +188,7 @@ Two companion formal suites remain incomplete. First, `readable/` is a separate 
 | `0027` | S13 / RFC 0019 | `run/ultra_files.py` (`--ultra-files`) materializing 949 direct BF16 views | Provider layout | None (identical weight bits; provider completeness only) |
 | `+1` (`verify/published.patch`) | 27 Dec (proof bundle) | Adds `"--published"` to `run/ultra_files.py:202` allowlist (outside PR #69) | Setup flag | **Drops weight hiding** for `eight-replies`; zero verifier/proof-check change |
 
-*Table 5 footnote: Full commit history and patch files live in `fork/patches/` on `main` (`7edea68`), replayed onto `c0b9013` by `python3 tools/fork.py materialize`.*
+*To reproduce Table 5, check out NemoFlash [`7edea68`](https://github.com/Lucid-Computing/NemoFlash/tree/7edea68fb7ae092c4d25ed5c42e3917a63711c1e/fork/patches) before running `python3 tools/fork.py materialize DIR`. The command replays the patches in that checkout. A later queue can produce a different fork commit.*
 
 ### The 1.061 TB host-memory trap (`--ultra-files`, RFC 0019, patch `0027`)
 

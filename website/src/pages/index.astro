@@ -5,6 +5,7 @@ import Icons from '../components/Icons.astro';
 import {
   EXPLICIT_LIMITS,
   OVERHEAD,
+  PAPER,
   PROOFS,
   RESCALING,
   SITE_CONFIG,
@@ -39,13 +40,17 @@ const researchNotes = getAllResearchNotes();
         </p>
 
         <div class="btn-row">
-          <a href={withBase('/blog/')} class="btn btn-primary">
-            <span>Read the Technical Post</span>
+          <a href={withBase('/paper/')} class="btn btn-primary">
+            <Icons name="file-text" size={15} />
+            <span>Read the Paper ({PAPER.pages}-page PDF)</span>
+          </a>
+          <a href={withBase('/blog/')} class="btn btn-secondary">
+            <span>Technical Blog Post</span>
             <Icons name="arrow-right" size={15} />
           </a>
           <a href={withBase('/verify/')} class="btn btn-secondary">
             <Icons name="shield" size={15} />
-            <span>Verify the Proofs Yourself</span>
+            <span>Verify the Proofs</span>
           </a>
           <a href={withBase('/rfcs/')} class="btn btn-ghost">
             Explore {rfcs.length} RFCs &amp; Spec &rarr;
@@ -88,6 +93,14 @@ const researchNotes = getAllResearchNotes();
             <span class="receipt-val">
               <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
                 Discussion #{SITE_CONFIG.discussionsNumber} (4 × ≤20 MB .zip)
+              </a>
+            </span>
+          </li>
+          <li>
+            <span class="receipt-label">Academic Paper</span>
+            <span class="receipt-val">
+              <a href={withBase('/paper/')}>
+                {PAPER.pages} pp. PDF · {PAPER.references} refs · Stage 4.5 PASS
               </a>
             </span>
           </li>
@@ -321,6 +334,16 @@ const researchNotes = getAllResearchNotes();
       </div>
 
       <div class="directory-list">
+        <a href={withBase('/paper/')} class="directory-row">
+          <span class="dir-title">Academic Paper ({PAPER.pages}-page PDF)</span>
+          <span class="dir-desc">
+            Standalone formal paper ({PAPER.definitions} Definitions, {PAPER.theorems} Theorem,
+            {PAPER.propositions} Propositions with proofs, {PAPER.tables} tables, {PAPER.figures} vector
+            figures, {PAPER.references} verified references), direct PDF view, and BibTeX citation.
+          </span>
+          <span class="dir-meta">{PAPER.pages} pp. PDF · Stage 4.5 PASS</span>
+        </a>
+
         <a href={withBase('/blog/')} class="directory-row">
           <span class="dir-title">Technical Blog Post</span>
           <span class="dir-desc">

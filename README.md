@@ -1,95 +1,231 @@
 # NemoFlash
 
-**Proving NVIDIA Nemotron 3 Ultra (550B-A55B) inference with FlashProve.**
+**Full end-to-end zero-knowledge proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra (550B-A55B), built by Lucid Computing on Anthropic's FlashProve.**
 
-[FlashProve](https://github.com/anthropics/FlashProve) lets whoever serves a language model show how near each reply lies to weights committed ahead of time. The proofs keep those weights secret, and a Lean-verified verifier checks them on a CPU. Today it runs at full size on Llama 4 Maverick (400B) and, in two specs, on Nemotron 3 Super (120B).
+<p>
+  <a href="https://lucid-computing.github.io/NemoFlash/"><img alt="Docs" src="https://img.shields.io/badge/docs-GitHub%20Pages-1B3BFF?style=for-the-badge&logo=readthedocs&logoColor=white"></a>
+  <a href="https://github.com/Lucid-Computing/NemoFlash/discussions/71"><img alt="Proof archive" src="https://img.shields.io/badge/proofs-Discussion%20%2371-0B0B0B?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://github.com/anthropics/FlashProve/tree/c0b901329435f3060a9b98720529ef1d5575ae69"><img alt="Upstream FlashProve" src="https://img.shields.io/badge/FlashProve-v0.20.0%20%7C%20c0b9013-0B0B0B?style=for-the-badge"></a>
+  <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16/tree/77df655d5e9f8362164ed14dd8b48f8bce657498"><img alt="Model" src="https://img.shields.io/badge/model-Nemotron%203%20Ultra%20550B--A55B-76B900?style=for-the-badge&logo=nvidia&logoColor=white"></a>
+  <a href="LICENSE"><img alt="Licence Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-D22128?style=for-the-badge&logo=apache&logoColor=white"></a>
+</p>
 
-NemoFlash takes it to **Nemotron 3 Ultra**: 549B backbone parameters and 55B active per token. That is 1.37× Maverick's total and 3.2× its active compute. Ultra is the largest open model whose every block kind FlashProve already proves:
-- Mamba-2;
-- attention without RoPE;
-- latent MoE with squared-ReLU experts.
+[Technical write-up](docs/blog/proving-nemotron-3-ultra.md) · [Docs site](https://lucid-computing.github.io/NemoFlash/) · [Proof archive (Discussion #71)](https://github.com/Lucid-Computing/NemoFlash/discussions/71) · [Verify the proofs](#verify-the-proofs-yourself) · [Spec](docs/SPEC.md) · [RFCs](rfcs/README.md) · [Roadmap](docs/ROADMAP.md)
 
-What separates it from FlashProve is size, not kind.
+NemoFlash extends Anthropic's [FlashProve](https://github.com/anthropics/FlashProve) (v0.20.0, pinned at `c0b901329435f3060a9b98720529ef1d5575ae69`) with a 27-patch fork to generate and verify full end-to-end zero-knowledge proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra 550B-A55B (549.3B backbone / 560.5B stored parameters; 55.0B active per token) on a single 8× NVIDIA H200 node. To our knowledge as of 28 December 2026, Ultra is the largest model by both total and active parameters with a publicly verifiable, full end-to-end cryptographic zero-knowledge inference proof covering all 108 blocks (60 FlashProve layers, embedding to logits). That is 1.37× the total parameters and 3.2× the active parameters per token of Meta Llama 4 Maverick (400B total / 17B active), the previous largest model proved end to end in zero knowledge by VerInf and FlashProve, and larger on both axes than Attestable's closed-source benchmark on Google Gemma 4 31B (31B dense).
 
-## Status
+Both 18.4 MB batch proofs verify to exact match (`score G = 0`) on CPU without weights or GPUs, including with Lean on an independently derived verifier key. Proofs, commitment proofs, run logs and verification scripts are published in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
 
-**Phase 1 has its first proof, and its plan is far from done.** The specification and RFCs are drafts for review. On 22 to 24 December 2026 the queue was built, with Lean and CUDA, and run on H200s ([fork/README.md](fork/README.md), RFC 0018). The widened Lean library passes `lean/tools/check.sh`. The Lean text for clients in `readable/` isn't adapted to it yet (RFC 0005). Upstream's full test suite and the last steps of `proved/check.sh` haven't run on it.
+> [!IMPORTANT]
+> This milestone covers publicly reported, full end-to-end cryptographic zero-knowledge proofs (zkSNARKs / IOPs). It excludes hardware TEE attestation (NVIDIA Confidential Computing, Phala, Tinfoil), optimistic fraud proofs (opML), activation-hash checks (TOPLOC) and isolated component-only benchmarks such as ZK-DeepSeek (`arXiv:2511.19902`, which benchmarks 8 isolated DeepSeek-V3 submodules with no full forward-pass proof).
+>
+> The committed weights are a bit-for-bit reversible, BF16-exact power-of-two rescaling of 0.27% of Ultra's routed expert neurons (336,168 pairs across 3 layers), and linking that commitment to NVIDIA's release rests on our run records. Our verifier key is unlisted, relies on widened Lean predicates in our fork that no outside party has audited yet, and uses FlashProve's stand-in safeguard placeholder. Full caveats are in [Scope and limitations](#scope-and-limitations).
 
-The plan is tracked as GitHub issues, epic #3, with one epic per milestone; [docs/ROADMAP.md](docs/ROADMAP.md) mirrors it, with what each task waits on.
+## Headline results
 
-One request to Ultra now has a native proof, made on eight H200 cards and checked on two other machines, with the limits in [RFC 0018](rfcs/0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release). The proof covers a rescaled copy of the release's weights.
+Both verified proofs share one 8-slot verifier key (`run/ultra-1k-8.par`, `Key(length = 1024, slots = 8)`, `prime128_binary128`, Reed-Solomon, BLAKE2b, `work = 23`, 128-bit security target, audited at 120.93 bits overall and 101.72 bits without proof-of-work):
 
-Written and tested here, without GPUs, Lean or weights unless an RFC records a run:
-- **The fork's patch queue** (RFC 0002), 13 series in 27 commits in `fork/`, replayed on the pin and linted by `tools/fork.py`:
-  - the config normaliser and `--pinned` (RFC 0004);
-  - depth to 64 (RFC 0007);
-  - Mamba2 to 256 heads, with Lean's `Scan.ok` and ten proofs edited and a two-pass kernel (RFC 0005);
-  - shared hidden to 2^14 and 2^19 expert rows a card (RFC 0006);
-  - card-aware rooms (RFC 0009), `--gains` (RFC 0008) and the writer's cache (RFC 0012);
-  - Ultra's bf16 texts and rung 5 (RFC 0010);
-  - the reversible rescaling of three expert blocks (RFC 0018) and the full BF16 weight files (RFC 0019);
-  - the fork's own CI.
-- **Tools** (`tools/`):
-  - the NemotronH config normaliser and a port of upstream's source-text writer, with Ultra's text in `texts/`;
-  - the mini-Ultra toy family (RFC 0014);
-  - calibration statistics, decisions and a torch driver that has not run (RFC 0008);
-  - the additive room rule (RFC 0009);
-  - the writer's V1 check (RFC 0012);
-  - release lines (RFC 0011);
-  - perf records (RFC 0015);
-  - the client's rule ported and the evaluation's analysis, in `eval/` (RFC 0013).
-- **Operations:** run manifests and `tools/pipeline.py`, which orders every heavy step with its command, budget and expectation, and generates `ops/RUNBOOKS.md` (RFC 0016).
+- Verifier key (`vk`): `fbb40e6601aabf4db359ba7319a045fbaac1dc74d1803af62bae97559cbd2409`
+- Fork commit (27 patches on `c0b9013`): `23533063368f5e9a627ba44c50f2dce65a63660d` (tree `2c5cfee58cfa3f1f63b626e98c81454be6913895`)
 
-Still to come: an outside review of the widened Lean limits; a check of the proof on someone else's machine; a listed verifier key and a real safeguard; the calibration run; and longer requests. Every number in these documents is tagged as one of:
-- documented upstream;
-- read from Hugging Face;
-- computed by our tools;
-- estimated.
+### Verified end-to-end proofs
 
-## What we found
+| Metric | `one-reply` (24 Dec 2026) | `eight-replies` (27 Dec 2026) |
+| --- | --- | --- |
+| Requests proved (8-slot batch) | 1 real request + 7 filler slots | 8 real multilingual requests (EN/JA/PL), 0 fillers |
+| Tokens in / out (`limit = 1`, `temp = 0`) | 30 in / 1 out (`"4"`) | 7,923 in (989 to 991 each) / 8 out (1 next token each) |
+| Weight-commitment key | Secret random PRF key (hides weights) | FlashProve `--published` key (does not hide weights) |
+| `model` commitment | `2c410b667e88...3fe7ff7f` | `49179085a94e...85595b5a` |
+| Score | `G = 0, K = 0, E = 0` (1 exact) | `G = 0, K = 0, E = 0` on all 8 (8 exact) |
+| Batch proof (`given/proof`) | 18.44 MB (`18,435,474 B`, `00a9437ce99a...b8c7243b`) | 18.43 MB (`18,433,394 B`, `49915a808d76...67ca783d`) |
+| Full `given/` bundle (proof + keep + receipts) | 27.30 MB (`27,300,323 B`) | 27.36 MB (`27,358,336 B`) |
+| Prove time on 8× H200 (whole cmd incl. load) | 200.7 s (peak 149.98 GB HBM/card, 1.19 TB RSS) | 192 s |
+| CPU verify (with Lean + proved verifier) | 25.6 s (Machine-B, 64 threads, 2.22 GB RSS) | 25 s (Machine-A) |
+| One-time setup (per site and key) | 3h 50m (`13,820.8 s`, fresh conversion) | 1h 02m (`3,726 s`, reused converted weights) |
+| Independent Machine-C Lean recheck | Passed; mutated reply & proof byte rejected (exit 1) | Passed; mutated reply & proof byte rejected (exit 1) |
+| Quick check on unmodified FlashProve `c0b9013` | Passed (arm64 Mac Docker); both mutations rejected | Passed (arm64 Mac Docker); both mutations rejected |
 
-| | |
-|---|---|
-| Target | `nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16` at `77df655d`. 108 blocks (48 Mamba-2, 48 latent MoE, 12 attention), which form 60 FlashProve layers. d_model 8192 |
-| Route | FlashProve's bf16 hybrid shape (`functions/hybrid`). The integer route is Super-specific through and through |
-| Blockers | Ultra exceeds 5 bounds of the hybrid shape. Two are Lean predicates, which must be re-proved; reading the proofs suggests the work is light. Mamba d_inner is exactly 2^14 against a strict `< 2^14`, and the shared expert is 10240 against 2^13. The other three are a Python depth cap (60 > 48), a kernel's tiling (32 Mamba heads a group > 16) and an expert-table capacity |
-| Hardware | 8×H200, 4 TB RAM. On 80 GB H100s no 8K slot fits, and the FP8 writer doesn't fit either. H200 is the same sm_90 instruction set, so the prover runs unchanged |
-| Upstream hint | FlashProve already credits Ultra as a possible source of some fitted constants (`THIRD_PARTY.md:18`) |
+Both full client checks returned exit code `0` with the verbatim verdict:
 
-## Read this first
-
-1. [docs/SPEC.md](docs/SPEC.md): the specification (what and why).
-2. [rfcs/README.md](rfcs/README.md): 19 RFCs (how), with the process and the dependency graph.
-3. [docs/research/](docs/research/): the evidence, in four notes:
-   - [model selection](docs/research/01-model-selection.md)
-   - [FlashProve system map](docs/research/02-flashprove-system-map.md)
-   - [limits and gaps](docs/research/03-limits-and-gaps.md)
-   - [resource model](docs/research/04-resource-model.md)
-4. [AGENTS.md](AGENTS.md): how agents and people work here, and the evidence standard.
-
-## Tools
-
-These need no dependencies:
-
+```text
+PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)
 ```
-python3 tools/nemotron_params.py configs/nemotron-3-ultra.json    # exact params, layer grouping, bound verdicts
-python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json       # per-card slots on 80/141/192 GB cards (estimate)
-python3 tools/check_docs.py                                       # RFC front matter, index, links
-python3 tools/pin_checkpoint.py --help                            # SHA-256 pin of a checkpoint revision (network)
-python3 tools/nemotron_source.py text configs/nemotron-3-ultra.json --start-token 10   # FlashProve source text
-python3 tools/manifest.py --help                                  # run manifests (RFC 0016)
-python3 tools/fork.py check                                       # the fork's patch queue, replayed on the pin (network)
-python3 tools/pipeline.py plan --target m3                        # every step to first light, in order, with its command
-python3 tools/release.py --help; python3 tools/perf.py --help     # RFC 0011 release lines; RFC 0015 perf records
+
+On a third machine (Machine-C, x86-64 Linux, 96 CPU threads), we derived the verifier key from scratch from the three public texts and index seals in 1h 57m 14s (48.2 GB peak RSS, 13 GB disk), yielding byte-for-byte the same key. Machine-C then verified both proofs with Lean (its local fast-verifier build was in part unproved) and rejected a mutated reply and a flipped proof byte on each proof (exit code `1`). The 27 December `eight-replies` run added one word (`--published`) to the flag allowlist in `run/ultra_files.py` (`verify/published.patch` in the archive), which changes no proof verification.
+
+### Steady-state proving overhead
+
+On 24 December, running `write` (118.6 s) plus `prove` (200.7 s) took 2.65× an unproved control run (120.6 s). That ratio is a cold-load artefact: all three commands loaded 1.1 TB of BF16 weights from disk (~113 s of load against ~5.4 s of generation). Steady-state proving cost was measured separately on 27 December on Machine-A (8× H200) over 15 batches of 1,001-token requests (`501` prompt + `500` given reply tokens), against vLLM 0.35.0 BF16 prefill on the same node (`steps=8192`, TP=8, EP on, `enforce_eager=True`, `NCCL_NVLS_ENABLE=0` because NVLS failed on this machine):
+
+| Workload (Machine-A, 8× H200) | Mean batch time (batches 1 to 9) | Total throughput | Per-GPU throughput | Proof size | Slowdown vs vLLM BF16 prefill | Est. slowdown (traffic-free vLLM) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| vLLM 0.35.0 BF16 prefill (128 prompts/round, 1,024 tok) | 7.395 s / 131,072 tok | 17,725 tok/s | 2,216 tok/s/GPU | n/a | 1.0× | 1.0× |
+| Prover at 112 req/proof (114,688 pos/batch) | 207.2 s (206.6 to 207.8 s) | 541 tok/s | 68 tok/s/GPU | 28.7 MB | 32.8× | ~39× `[est]` |
+| Prover at 8 req/proof (8,192 pos/batch) | 22.1 s (21.9 to 22.3 s) | 363 tok/s | 45 tok/s/GPU | 18.4 MB | 48.9× | ~59× `[est]` |
+
+Every number in this table recomputes directly from the published logs via `overhead/code/report.py` in the archive. Setup, weight loading, reply generation and client verification are excluded, and the 30 timed batches passed only the prover's unproved self-check; no 112-request proof has been checked by the client verifier, and those proofs are not in the archive. Because NVLS was disabled, `traffic.json` estimates traffic-free vLLM prefill at ~1.20× (~21,314 tok/s). This 32.8× ratio is not directly comparable to Anthropic's 12 to 22× BF16 figure, which measured Maverick (400B / 17B active) on H100s against vLLM with FP8 experts.
+
+## Why Ultra broke FlashProve and what we built
+
+For the full engineering write-up, see [docs/blog/proving-nemotron-3-ultra.md](docs/blog/proving-nemotron-3-ultra.md).
+
+### Extending FlashProve to a 550B hybrid model
+
+Nemotron 3 Ultra is the largest open model whose every block kind already exists in FlashProve's `functions/hybrid` BF16 route: 48 Mamba-2 blocks, 48 LatentMoE blocks (512 routed experts, top-22, latent 2,048, non-gated squared-ReLU experts plus one shared expert, sigmoid router with FP32 selection bias) and 12 NoPE GQA attention blocks, grouped into 60 FlashProve layers with 1.099 TB of BF16 backbone weights (excluding the 11.2B MTP head).
+
+Our 27-patch fork (`fork/patches/` on `c0b9013`, indexed in [fork/README.md](fork/README.md)) leaves the underlying zkSNARK/IOP protocol, exact-sums BF16 arithmetic and DiFR scoring untouched, and lifts the five size bounds that blocked Ultra into a new `UltraWide` shape:
+
+| Bound | Upstream limit | Ultra | Fork change |
+| --- | ---: | ---: | --- |
+| B1: FlashProve layers | `<= 48` (Python) | 60 | Raised Python cap to 64 ([RFC 0007](rfcs/0007-depth-beyond-48.md)) |
+| B2: Mamba-2 heads (`d_inner`) | `< 256` (`< 2^14`) | 256 (`2^14`) | Raised to `<= 256` / `<= 2^14` in Python, `scan_steps.cu` and Lean (`Scan.ok`, `MixScanTop.wide`, 10 proofs; [RFC 0005](rfcs/0005-mamba2-wide-heads.md)) |
+| B3: Mamba-2 heads per group | `<= 16` | 32 | Two-pass `addStates` kernel in `scan_folds.cu` staying inside 48 KiB static smem ([RFC 0005](rfcs/0005-mamba2-wide-heads.md)) |
+| B4: Shared expert hidden | `<= 2^13` (8,192) | 10,240 | Raised to `<= 2^14` in Python and Lean (`Experts.ok`, `MixExpertsTotal.total.size`, 40+ bits slack; [RFC 0006](rfcs/0006-latent-moe-at-ultra-widths.md)) |
+| B5: Per-card expert rows | `<= 2^18` (262,144) | 327,680 | Raised to `2^19` rows/card (`pool * max <= 2^22`; [RFC 0006](rfcs/0006-latent-moe-at-ultra-widths.md)) |
+
+Beyond size bounds, the queue adds NemotronH config normalisation ([RFC 0004](rfcs/0004-checkpoint-ingestion-and-source-text.md)), H200 card-aware memory and disk budgets (`NEMOFLASH_CARD_BYTES`, [RFC 0009](rfcs/0009-prover-memory-plan.md)), and standalone file materialisation for 949 direct BF16 weight views ([RFC 0019](rfcs/0019-ultra-weight-files.md), patch 0027), cutting the OS page-cache walk from 2.162 TB to 1.101 TB so Ultra fits in 2 TiB of host RAM.
+
+Every widened Lean predicate was re-proved from scratch. On 22 December 2026, `lean/tools/check.sh` passed on two independent x86-64 Linux machines (64 min and 65 min, identical sum `61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55`), building and replaying 3,428 files and 121,409 theorems with 0 `sorry` and only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`). Patch 0027 modifies nothing under `lean/`.
+
+### Squared-ReLU gauge rescaling for three refusing expert layers
+
+With all five bounds lifted, FlashProve's unmodified converter (`functions/hybrid/experts_frame.py`) still refused Ultra's pinned BF16 checkpoint in 3 of 48 routed expert layers (checkpoint blocks 1, 3 and 5; frame layers 0, 1 and 2). For each expert layer, the converter chooses one layer-wide power-of-two gain exponent `e` that must keep peak squared activations below the `2^15` clamp while holding faint-row contributions below `2^-12` of the usual sum. In block 1, the lowest clamp-safe exponent is `e = -10`, where the faint total is already `1.23617e-16` against an allowed `1.91977e-27`. Lowering `e` breaks the clamp; raising `e` only adds nonnegative faint terms. No single exponent satisfies both inequalities on those three layers.
+
+Rather than weakening the converter or changing the proof check, [RFC 0018](rfcs/0018-reversible-ultra-ingest.md) (patch 0026) uses the degree-2 positive homogeneity of squared ReLU, `max(U · x, 0)^2 · D`. For any integer `q`, scaling an up-projection row by `U -> 2^q U` and its paired down-projection column by `D -> 2^(-2q) D` cancels algebraically (`2^(2q) · 2^(-2q) = 1`). Because both factors are exact powers of two, rescaling shifts only the 8-bit BF16 exponent while leaving the 7-bit mantissa untouched for weights in normal range.
+
+Rescaling 336,168 routed expert neuron pairs (0.27%) across 15 of 232 shards (targets `e = -23, -20, -11` in blocks 1, 3 and 5; 1,376,944,128 BF16 words modified; 217 shards linked unmodified) passes all 96 gain checks across 108 blocks in the untouched FlashProve converter. Inverting `(+q, -2q)` recovers NVIDIA's exact published SHA-256 on all 15 modified shards, safetensors headers included. Across 4,097 prompts × 131,072 vocab = 537,001,984 next-token logits in a PyTorch BF16 evaluator (BF16 products with FP32 residual stream across all 108 blocks), original and rescaled weights produced 0 bit differences (4,096 of those prompts are synthetic questions from 12 templates spanning 20 distinct top tokens, so this confirms equality on that set and does not replace [RFC 0008](rfcs/0008-numerics-calibration.md) corpus calibration).
+
+## Verify the proofs yourself
+
+Both proofs, their commitment proofs, receipts, run records and overhead logs are published in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71). Because GitHub caps Discussion attachments at 25 MB per file and each proof's `given/` directory alone is ~27.1 MB compressed, `nemoflash-ultra-proofs.tar.gz` (71,854,631 bytes / 68.53 MiB, 130 checksummed files) is split into four store-mode `.zip` parts (`part01.zip` to `part04.zip`, each under 20 MB) that reassemble bit-for-bit.
+
+### 1. Reassemble and verify the archive checksums
+
+Download `nemoflash-ultra-proofs.tar.gz.part01.zip` through `part04.zip` from [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71) into an empty directory, then reassemble and verify all 130 files (on macOS, replace `sha256sum` with `shasum -a 256`):
+
+```sh
+set -eu
+for z in nemoflash-ultra-proofs.tar.gz.part0*.zip; do
+  unzip -o "$z"
+done
+cat nemoflash-ultra-proofs.tar.gz.part01 \
+    nemoflash-ultra-proofs.tar.gz.part02 \
+    nemoflash-ultra-proofs.tar.gz.part03 \
+    nemoflash-ultra-proofs.tar.gz.part04 \
+    > nemoflash-ultra-proofs.tar.gz
+echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  nemoflash-ultra-proofs.tar.gz" | sha256sum -c -
+tar -xzf nemoflash-ultra-proofs.tar.gz
+cd nemoflash-ultra-proofs
+sha256sum -c SHA256SUMS
+export PKG="$PWD"
+```
+
+### 2. Quick check on unmodified upstream FlashProve (laptop, ~3 min)
+
+This runs on Anthropic's unchanged FlashProve `c0b9013` listed builds with no GPUs and no weights (needs git, Docker with 8 GB RAM and network for the build; tested on arm64 Mac Docker):
+
+```sh
+(
+set -eu
+cd "$(mktemp -d)"
+git clone https://github.com/anthropics/FlashProve
+git -C FlashProve checkout c0b901329435f3060a9b98720529ef1d5575ae69
+docker build -f "$PKG/verify/Dockerfile" -t flashprove-check FlashProve
+for p in one-reply eight-replies; do
+  docker run --rm -v "$PKG:/pkg:ro" flashprove-check \
+    python3 -I -B /pkg/verify/recheck.py /pkg/proofs/$p /fp /tmp/work --quick
+done
+echo ALL DONE
+)
+```
+
+Expected result: `ALL DONE` at the end, `, the listed builds` on the `fv`/`road` line, `exit code 1` on both negative controls (`changed reply` and `changed proof byte`), and twice:
+
+```text
+RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE: the verifier passed this proof and refused both changed copies.
+```
+
+`--quick` verifies both proofs under the verifier key shipped in the bundle and skips Lean and the proved verifier.
+
+### 3. Full check with Lean and from-scratch key derivation
+
+To derive the verifier key independently and run Lean with the proved verifier, use an x86-64 Linux machine with elan, rustup, Python 3.12 and g++ (~2 hours on 96 CPU threads, 48 GB RAM and 13 GB disk for key derivation; ~3 hours on 46 cores, 38 GB RAM and 45 GB disk for Lean's programs). Materialise the 27-patch fork via `python3 tools/fork.py materialize "$W/fork"` (checking `git rev-parse HEAD` equals `23533063368f5e9a627ba44c50f2dce65a63660d`, produced identically from `main` at `7c14aa0` and PR #69 commit `05bde2f`), build `road verifier proved` and `run/ultra_build.sh`, then run `verify/recheck.py` without `--quick`. Full commands are in `START-HERE.md` inside the archive and in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
+
+To recompute the steady-state overhead table from the logs using only Python:
+
+```sh
+cd "$PKG/overhead" && python3 -I code/report.py vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json 8=prove-8.log 112=prove-112.log | diff - report-output.txt && echo SAME
+```
+
+## Scope and limitations
+
+- `vk = fbb40e66...` is unlisted on FlashProve's `client/kits.txt`, so Anthropic's Rust-verifier theorem is not claimed for it. Full Lean verification requires our 27-patch fork, and nobody outside Lucid has audited the widened Lean predicates or independently verified either proof yet.
+- Both verified proofs cover single next-token outputs (`limit = 1`, `temp = 0`) at 1K context scored to exact match (`G = 0`) under FlashProve's BF16 exact-sums function, which rounds differently from PyTorch or vLLM (`state space drops old tokens, and floors and clamps go untold`). `one-reply` has 1 real reply plus 7 filler slots under a secret PRF key; `eight-replies` proves 8 cut-off multilingual prompts (989 to 991 tokens each, 1 continuation token each) under `--published`, which does not hide weights. Neither satisfies SPEC S1 (at least 30 real replies in one 112-slot batch) or 8K context.
+- Only a cryptographic commitment (`model` digest) is visible to the verifier, not NVIDIA's checkpoint name. Both proofs have different commitments because they used different commitment keys, and tying the 0.27% rescaled weights to NVIDIA's pinned release (`77df655d`) rests on our run records.
+- FlashProve's stand-in safeguard placeholder is used in both proofs and detects nothing.
+- Two fork verification items remain open: `readable/` is not adapted yet (two proofs in `readable/Mixed/` still expect `heads < 256`), and `proved/check.sh` passed all 428 proof files, axioms, replay and tests before stopping at upstream's `../SUMS` build list. Upstream's full `start.py test` suite has not run on the fork.
+- All 30 timed overhead batches (8-slot and 112-slot) passed only the prover's unproved self-check; no 112-request proof has been checked by the client verifier.
+- Full corpus numerics calibration ([RFC 0008](rfcs/0008-numerics-calibration.md)) and adversarial score evaluation ([RFC 0013](rfcs/0013-score-calibration-and-adversarial-evaluation.md)) have not run yet.
+
+## What comes next
+
+Phase 1 on Ultra still has four open gates ([docs/ROADMAP.md](docs/ROADMAP.md)): verifying a 30+ reply batch on the 112-slot key (S1), running full corpus calibration ([RFC 0008](rfcs/0008-numerics-calibration.md)) and adversarial evaluation ([RFC 0013](rfcs/0013-score-calibration-and-adversarial-evaluation.md)), shipping 8K context keys ([RFC 0010](rfcs/0010-ultra-specs-and-keys.md)), and updating `readable/` alongside external review of the widened Lean predicates.
+
+Beyond Phase 1 ([RFC 0017](rfcs/0017-beyond-phase-one.md)), our systems roadmap targets four tracks:
+
+- Extending FlashProve across open-weights architectures beyond Mamba-2 + LatentMoE hybrids, adding support for the attention, linear-attention and native quantised blocks used in DeepSeek, Qwen, GLM and Kimi-class checkpoints.
+- Porting the Hopper-only prover (`sm_90a`) to NVIDIA Blackwell (`sm_100`, B200/B300), where more than 100 of FlashProve's ~1,450 CUDA kernels currently compile to traps and `sm_100` BF16 MMA rounding must be checked before long BF16 proving can move across.
+- Profiling proving workloads across GPU hardware regimes to map compute, HBM bandwidth and interconnect bottlenecks across batch sizes and precisions.
+- Designing disaggregated verifiable inference systems that separate serving and proving pools according to their distinct hardware demands.
+
+## Repository map
+
+| Path | Contents |
+| --- | --- |
+| [docs/blog/proving-nemotron-3-ultra.md](docs/blog/proving-nemotron-3-ultra.md) | Full technical write-up of the Ultra port, Lean re-proofs, RFC 0018 rescaling, proofs and overhead analysis |
+| [docs/SPEC.md](docs/SPEC.md) | Technical specification: architecture, bounds, hardware plan and success criteria |
+| [rfcs/README.md](rfcs/README.md) | 19 RFCs covering every design change, including [RFC 0018](rfcs/0018-reversible-ultra-ingest.md) and [RFC 0019](rfcs/0019-ultra-weight-files.md) |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Milestone tracker (M0 to M6) mirroring GitHub issues |
+| [docs/research/](docs/research/) | Evidence notes: [model survey](docs/research/01-model-selection.md), [system map](docs/research/02-flashprove-system-map.md), [limits](docs/research/03-limits-and-gaps.md), [resource model](docs/research/04-resource-model.md), [Mamba spike](docs/research/05-mamba-spike.md), [B5 spike](docs/research/06-b5-spike.md) |
+| [fork/README.md](fork/README.md) | The 27-patch queue (`fork/patches/`) on upstream `c0b9013` and `fork/ultrawide-limits.json` |
+| [configs/README.md](configs/README.md) | Unmodified NVIDIA `config.json` files, `ultra-checkpoint.sha256` and `flashprove-limits.json` |
+| `tools/` | Dependency-free Python 3.10+ tools: parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration |
+| `texts/`, `schemas/`, `eval/`, `ops/` | Source texts (`nemotron-ultra.model`, mini-Ultra toys, `ultra-bf16`), JSON schemas, RFC 0013 evaluation harness, generated runbooks |
+| `tests/` | Unit test suite (`347` tests on Linux CI) |
+| [AGENTS.md](AGENTS.md) | Contributor and agent rules, evidence tags and verification discipline |
+
+Web documentation is published at [https://lucid-computing.github.io/NemoFlash/](https://lucid-computing.github.io/NemoFlash/).
+
+## Local tools
+
+All repository tools use pure Python 3.10+ with no third-party dependencies, GPUs or weights (only `tools/fork.py` and `tools/pin_checkpoint.py` use the network):
+
+```sh
+python3 tools/nemotron_params.py configs/nemotron-3-ultra.json
+python3 tools/nemotron_params.py configs/nemotron-3-ultra.json --overlay fork/ultrawide-limits.json
+python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json
+python3 tools/check_docs.py
 python3 -m unittest discover -s tests -v
 ```
 
-`nemotron_params.py` reproduces Hugging Face's stored totals exactly: 560,524,578,816 parameters for Ultra and 123,611,012,096 for Super. It also reproduces upstream's grouping of Super's 88 blocks into 48 layers. `hbm_estimate.py` ports upstream's per-card memory formula, and reproduces the slots of upstream's listed hidden-bf16 keys (13/6/2/1 per card at 1K to 8K).
+`nemotron_params.py` reproduces NVIDIA's stored total (`560,524,578,816` parameters) and backbone count (`549,308,968,960` total, `54,985,076,736` active per token), and checks every FlashProve bound against `configs/flashprove-limits.json`. `hbm_estimate.py` ports upstream's per-card memory formula and estimates `15 / 7 / 3 / 1` slots per H200 at 1K to 8K (`14` planned at 1K in [RFC 0009](rfcs/0009-prover-memory-plan.md)). On macOS, 11 manifest and pipeline tests in `tests/` read `/proc/cpuinfo` and expect Linux (CI runs on `ubuntu-24.04` with Python 3.12).
 
-## License
+## Citation and licence
 
-Apache 2.0 ([LICENSE](LICENSE)).
+```bibtex
+@misc{lucid2026nemoflash,
+  title  = {NemoFlash: Proving NVIDIA Nemotron 3 Ultra (550B-A55B) Inference with FlashProve},
+  author = {{Lucid Computing}},
+  year   = {2026},
+  month  = dec,
+  url    = {https://github.com/Lucid-Computing/NemoFlash}
+}
+```
 
-- FlashProve is Apache 2.0 with the exceptions its own `THIRD_PARTY.md` lists.
-- Nemotron 3 Ultra is released by NVIDIA under OpenMDW-1.1.
-- The files in `configs/` are NVIDIA's, unmodified; [configs/README.md](configs/README.md) gives their sources.
+Led by [Lucid Computing](https://lucidcomputing.ai). NemoFlash builds directly on Anthropic's [FlashProve](https://github.com/anthropics/FlashProve) (v0.20.0, `c0b9013`) and targets NVIDIA's [Nemotron 3 Ultra 550B-A55B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16).
+
+| Component | Licence | Notes |
+| --- | --- | --- |
+| Repository code, patch queue and docs | Apache-2.0 ([LICENSE](LICENSE)) | Includes all 27 patches in `fork/patches/` |
+| Upstream FlashProve | Apache-2.0 | With the exceptions listed in upstream's `THIRD_PARTY.md` |
+| Nemotron 3 Ultra weights, configs and tokenizer | OpenMDW-1.1 | `configs/` holds unmodified NVIDIA config files ([configs/README.md](configs/README.md)) |

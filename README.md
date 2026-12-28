@@ -63,7 +63,9 @@ On 24 December, running `write` (118.6 s) plus `prove` (200.7 s) took 2.65× an 
 | Prover at 112 req/proof (114,688 pos/batch) | 207.2 s (206.6 to 207.8 s) | 541 tok/s | 68 tok/s/GPU | 28.7 MB | 32.8× | ~39× `[est]` |
 | Prover at 8 req/proof (8,192 pos/batch) | 22.1 s (21.9 to 22.3 s) | 363 tok/s | 45 tok/s/GPU | 18.4 MB | 48.9× | ~59× `[est]` |
 
-Every number in this table recomputes directly from the published logs via `overhead/code/report.py` in the archive. Setup, weight loading, reply generation and client verification are excluded, and the 30 timed batches passed only the prover's unproved self-check; no 112-request proof has been checked by the client verifier, and those proofs are not in the archive. Because NVLS was disabled, `traffic.json` estimates traffic-free vLLM prefill at ~1.20× (~21,314 tok/s). This 32.8× ratio is not directly comparable to Anthropic's 12 to 22× BF16 figure, which measured Maverick (400B / 17B active) on H100s against vLLM with FP8 experts.
+Recompute the overheads from the published logs with `python3 tools/overhead/report.py` in this repository or `overhead/code/report.py` in the archive.
+
+Setup, weight loading, reply generation and client verification are excluded, and the 30 timed batches passed only the prover's unproved self-check; no 112-request proof has been checked by the client verifier, and those proofs are not in the archive. Because NVLS was disabled, `traffic.json` estimates traffic-free vLLM prefill at ~1.20× (~21,314 tok/s). This 32.8× ratio is not directly comparable to Anthropic's 12 to 22× BF16 figure, which measured Maverick (400B / 17B active) on H100s against vLLM with FP8 experts.
 
 ## Why Ultra broke FlashProve and what we built
 
@@ -189,21 +191,24 @@ Beyond Phase 1 ([RFC 0017](rfcs/0017-beyond-phase-one.md)), our systems roadmap 
 | [docs/research/](docs/research/) | Evidence notes: [model survey](docs/research/01-model-selection.md), [system map](docs/research/02-flashprove-system-map.md), [limits](docs/research/03-limits-and-gaps.md), [resource model](docs/research/04-resource-model.md), [Mamba spike](docs/research/05-mamba-spike.md), [B5 spike](docs/research/06-b5-spike.md) |
 | [fork/README.md](fork/README.md) | The 27-patch queue (`fork/patches/`) on upstream `c0b9013` and `fork/ultrawide-limits.json` |
 | [configs/README.md](configs/README.md) | Unmodified NVIDIA `config.json` files, `ultra-checkpoint.sha256` and `flashprove-limits.json` |
-| `tools/` | Dependency-free Python 3.10+ tools: parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration |
+| `tools/` | Parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration, performance records and [overhead scripts](tools/overhead/) |
+| [perf/overhead/](perf/overhead/) | Reduced prover logs, vLLM prefill rounds and the traffic trace for [RFC 0015](rfcs/0015-performance-targets.md#implementation-status) |
 | `texts/`, `schemas/`, `eval/`, `ops/` | Source texts (`nemotron-ultra.model`, mini-Ultra toys, `ultra-bf16`), JSON schemas, RFC 0013 evaluation harness, generated runbooks |
-| `tests/` | Unit test suite (`347` tests on Linux CI) |
+| `tests/` | Unit test suite (355 tests) |
 | [AGENTS.md](AGENTS.md) | Contributor and agent rules, evidence tags and verification discipline |
 
 Web documentation is published at [https://lucid-computing.github.io/NemoFlash/](https://lucid-computing.github.io/NemoFlash/).
 
 ## Local tools
 
-All repository tools use pure Python 3.10+ with no third-party dependencies, GPUs or weights (only `tools/fork.py` and `tools/pin_checkpoint.py` use the network):
+These commands use Python 3.10+ with no third-party dependencies, GPUs or weights.
+Collecting new timings requires the FlashProve fork, vLLM and eight H200s.
 
 ```sh
 python3 tools/nemotron_params.py configs/nemotron-3-ultra.json
 python3 tools/nemotron_params.py configs/nemotron-3-ultra.json --overlay fork/ultrawide-limits.json
 python3 tools/hbm_estimate.py configs/nemotron-3-ultra.json
+python3 tools/overhead/report.py
 python3 tools/check_docs.py
 python3 -m unittest discover -s tests -v
 ```

@@ -95,7 +95,7 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 | [#57](https://github.com/AbdelStark/NemoFlash/issues/57) | RFC 0013: PREREG.md template, pools and test_prereg.py | paper | 0013 | #56 | template written: `eval/PREREG.md` |
 | [#58](https://github.com/AbdelStark/NemoFlash/issues/58) | RFC 0013: honest and adversarial runs (H, A1-A9) and REPORT.md | run | 0013 | #55, #57 | - |
 | [#59](https://github.com/AbdelStark/NemoFlash/issues/59) | RFC 0015: perf tooling (results.jsonl, rate from batch logs, RESULTS.md) | paper | 0015 | - | written: `tools/perf.py` |
-| [#60](https://github.com/AbdelStark/NemoFlash/issues/60) | RFC 0015: timed runs, baselines and profiles; S3 and S4 | run | 0015 | #55, #59 | - |
+| [#60](https://github.com/AbdelStark/NemoFlash/issues/60) | RFC 0015: timed runs, baselines and profiles; S3 and S4 | run | 0015 | #55, #59 | [ours] [One start each for the 8-slot and 112-slot keys](../rfcs/0015-performance-targets.md#implementation-status), without manifests. S3 remains open. |
 
 ## M5 8K
 

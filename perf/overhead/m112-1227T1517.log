@@ -1,0 +1,55 @@
+REQUESTS 1680 in 15 batches of 112, 1681680 tokens
+PROGRAM c92bb6f1bbf10835c32b98ac13f8309cfc10da472f5b9a92a02bb912db319754
+batch 0: 112 requests, 112112 tokens in 114688 positions
+batch 1: 112 requests, 112112 tokens in 114688 positions
+batch 2: 112 requests, 112112 tokens in 114688 positions
+batch 3: 112 requests, 112112 tokens in 114688 positions
+batch 4: 112 requests, 112112 tokens in 114688 positions
+batch 5: 112 requests, 112112 tokens in 114688 positions
+batch 6: 112 requests, 112112 tokens in 114688 positions
+batch 7: 112 requests, 112112 tokens in 114688 positions
+batch 8: 112 requests, 112112 tokens in 114688 positions
+batch 9: 112 requests, 112112 tokens in 114688 positions
+batch 10: 112 requests, 112112 tokens in 114688 positions
+batch 11: 112 requests, 112112 tokens in 114688 positions
+batch 12: 112 requests, 112112 tokens in 114688 positions
+batch 13: 112 requests, 112112 tokens in 114688 positions
+batch 14: 112 requests, 112112 tokens in 114688 positions
+The clients' verifier ISN'T ASKED here, only the unproved tool.
+began 1798384681.6559334
+loaded in 85.5 s
+batch 0: 207186.555 ms, 28697874 bytes (34.7 ms after the last line; the cards' threads lost their CPUs for 159.9 ms)
+all is pinned after 292.7 s
+batch 1: 206840.871 ms, 28688690 bytes (33.5 ms after the last line; the cards' threads lost their CPUs for 144.4 ms)
+batch 2: 207529.088 ms, 28700690 bytes (32.8 ms after the last line; the cards' threads lost their CPUs for 129.5 ms)
+batch 3: 206646.260 ms, 28698546 bytes (32.8 ms after the last line; the cards' threads lost their CPUs for 158.8 ms)
+proofs/0 is released: YES: 28697874 bytes, 4 checks, 112 requests, 0.7 s
+batch 4: 207696.674 ms, 28702194 bytes (32.5 ms after the last line; the cards' threads lost their CPUs for 146.6 ms)
+proofs/1 is released: YES: 28688690 bytes, 4 checks, 112 requests, 0.7 s
+batch 5: 207358.119 ms, 28703890 bytes (32.8 ms after the last line; the cards' threads lost their CPUs for 132.6 ms)
+proofs/2 is released: YES: 28700690 bytes, 4 checks, 112 requests, 0.7 s
+batch 6: 207024.191 ms, 28706866 bytes (32.8 ms after the last line; the cards' threads lost their CPUs for 123.0 ms)
+proofs/3 is released: YES: 28698546 bytes, 4 checks, 112 requests, 0.7 s
+batch 7: 206953.370 ms, 28701138 bytes (32.5 ms after the last line; the cards' threads lost their CPUs for 144.7 ms)
+proofs/4 is released: YES: 28702194 bytes, 4 checks, 112 requests, 0.7 s
+batch 8: 206673.780 ms, 28703090 bytes (33.2 ms after the last line; the cards' threads lost their CPUs for 138.2 ms)
+proofs/5 is released: YES: 28703890 bytes, 4 checks, 112 requests, 0.7 s
+batch 9: 207755.484 ms, 28701538 bytes (32.3 ms after the last line; the cards' threads lost their CPUs for 146.6 ms)
+proofs/6 is released: YES: 28706866 bytes, 4 checks, 112 requests, 0.7 s
+batch 10: 206776.674 ms, 28700626 bytes (33.1 ms after the last line; the cards' threads lost their CPUs for 135.6 ms)
+proofs/7 is released: YES: 28701138 bytes, 4 checks, 112 requests, 0.8 s
+batch 11: 207475.189 ms, 28699138 bytes (32.9 ms after the last line; the cards' threads lost their CPUs for 126.3 ms)
+proofs/8 is released: YES: 28703090 bytes, 4 checks, 112 requests, 0.7 s
+batch 12: 207319.466 ms, 28700322 bytes (33.0 ms after the last line; the cards' threads lost their CPUs for 135.5 ms)
+proofs/9 is released: YES: 28701538 bytes, 4 checks, 112 requests, 0.7 s
+batch 13: 206795.199 ms, 28699666 bytes (32.8 ms after the last line; the cards' threads lost their CPUs for 155.2 ms)
+proofs/10 is released: YES: 28700626 bytes, 4 checks, 112 requests, 0.7 s
+batch 14: 207162.176 ms, 28697618 bytes (33.0 ms after the last line; the cards' threads lost their CPUs for 146.0 ms)
+proofs/11 is released: YES: 28699138 bytes, 4 checks, 112 requests, 0.8 s
+batch 15: 213835.657 ms, 28697618 bytes (1283.1 ms after the last line; the cards' threads lost their CPUs for 141.4 ms)
+trial/start0/15: a trial gave the expected proof
+proofs/12 is released: YES: 28700322 bytes, 4 checks, 112 requests, 0.7 s
+proofs/13 is released: YES: 28699666 bytes, 4 checks, 112 requests, 0.7 s
+proofs/14 is released: YES: 28697618 bytes, 4 checks, 112 requests, 0.7 s
+ended 1798388118.671363 0
+whole command 3449 s

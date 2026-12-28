@@ -21,6 +21,8 @@ Start with [docs/SPEC.md](docs/SPEC.md), then [rfcs/README.md](rfcs/README.md).
 | `docs/ROADMAP.md` | The issue tracker's plan: epics, tasks, what each waits on, and what is written | Anyone, when an issue moves |
 | `configs/` | Pinned Hugging Face `config.json` files; `ultra-checkpoint.sha256` (shard pin); `flashprove-limits.json` (upstream's size bounds, located) | Only when a pin moves, with the source |
 | `tools/` | Dependency-free Python: parameter model, HBM estimate, docs linter, checkpoint pin, source texts (`nemotron_source.py`), run manifests (`manifest.py`), the fork's queue (`fork.py`), the run pipeline (`pipeline.py`), release lines (`release.py`), perf records (`perf.py`), the writer's V1 check (`writer_v1.py`); `calibrate/` (RFC 0008; its driver alone needs torch) | Anyone; with tests |
+| `tools/overhead/` | RFC 0015 report and GPU scripts. Only the latter need FlashProve or vLLM and torch. | Anyone with tests |
+| `perf/overhead/` | Reduced Ultra timing logs, two vLLM prefill files and a traffic trace. Run `python3 tools/overhead/report.py` to reproduce the figures. | Keep inputs free of machine and operator details |
 | `texts/` | FlashProve source texts: `nemotron-ultra.model` (SPEC §6.2), the mini-Ultra toys (RFC 0014), and copies of the fork's `ultra-bf16` texts (RFC 0010) | Anyone; `tests/test_source.py`, `tests/test_toys.py` and `tests/test_texts.py` check them |
 | `fork/` | The fork's patch queue (`patches/`, RFC 0002) until the fork repository exists, and the proposed UltraWide bounds | Through `tools/fork.py` only; see `fork/README.md` |
 | `schemas/` | `manifest.schema.json` (RFC 0016 §3's block), `release.schema.json` (RFC 0011), `perf.schema.json` (RFC 0015) | Only with their RFC |

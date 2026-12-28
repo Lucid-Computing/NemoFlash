@@ -1,0 +1,176 @@
+"""RFC 0015. Check the report without FlashProve, vLLM or GPUs."""
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from overhead import report, same, traffic
+
+
+def start():
+    lines = ["REQUESTS 120 in 15 batches of 8, 120120 tokens", "PROGRAM " + report.PROGRAMS[8]]
+    lines += [f"batch {i}: 8 requests, 8008 tokens in 8192 positions" for i in range(15)]
+    lines += ["began 1.0", "loaded in 12.1 s"]
+    for i, ms in enumerate([90000] + [20000] * 9 + [50000] * 6):
+        if i == 1:
+            lines.append("all is pinned after 60.0 s")
+        lines.append(f"batch {i}: {ms}.000 ms, 18435474 bytes (7.6 ms after the last line; "
+                     "the cards' threads lost their CPUs for 0.0 ms)")
+    lines += [f"/x/proofs/{i} is released: YES: 18435474 bytes, 4 checks, 8 requests, 0.3 s" for i in range(15)]
+    lines += ["/x/start0/15: a trial gave the expected proof", "ended 700.0 0", "whole command 700 s"]
+    return "\n".join(lines)
+
+
+def row(steps, *rates, safe=False):
+    rounds = [dict(prompts=128, tokens=131072, seconds=131072 / rate, rate=rate, warmup=i == 0)
+              for i, rate in enumerate(rates)]
+    return dict(steps=steps, safe=safe, rounds=rounds)
+
+
+class Overhead(unittest.TestCase):
+    def test_stored_runs(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            report.main([])
+        lines = out.getvalue().splitlines()
+        self.assertIn("17,725 tokens a second", lines[0])
+        self.assertIn("8,192 tokens and plain", lines[0])
+        for line, slots, seconds, rate, per_card, factor, longer, mb in (
+            (lines[1], 8, "22.1 s (21.9 to 22.3)", 363, 45, 48.9, 22.1, 18.4),
+            (lines[2], 112, "207.2 s (206.6 to 207.8)", 541, 68, 32.8, 207.1, 28.7),
+        ):
+            self.assertIn(f"{slots} requests per proof took {seconds}", line)
+            self.assertIn(f"{rate} tokens a second, {per_card} per card", line)
+            self.assertIn(f"costs {factor} times", line)
+            self.assertIn(f"averaged {longer} s. Largest proof {mb} MB", line)
+        self.assertIn("21,314 tokens a second (1.20 times)", lines[-1])
+        self.assertIn("Run notes for 27 December 2026", lines)
+        self.assertIn("published PRF key", out.getvalue())
+        self.assertIn("verifier key was unlisted", out.getvalue())
+        self.assertIn("Neither build was on FlashProve's lists.", out.getvalue())
+        verdict = next(line for line in (ROOT / "README.md").read_text().splitlines() if line.startswith("PASSED ("))
+        self.assertIn(verdict, lines)
+
+    def test_other_inputs_do_not_inherit_the_run_notes(self):
+        args = [str(report.DATA / "prefill-2-1227T0124.jsonl"), f"8={report.DATA}/m8-1227T1508.log"]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            report.main(args)
+        text = out.getvalue()
+        self.assertIn("8 requests per proof took 22.1 s", text)
+        self.assertIn("run notes apply only to the stored runs", text)
+        self.assertNotIn("published PRF key", text)
+        self.assertNotIn("client check with Lean", text)
+        self.assertNotIn("PASSED (", text)
+
+    def test_shared_commitments(self):
+        def part(path, stack):
+            data = json.loads(path.read_text())
+            return data["header"], data[stack]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp, "8"), Path(tmp, "112")
+            for plan in (a, b):
+                (plan / "0").mkdir(parents=True)
+                header = dict(config=dict(slots=int(plan.name)), frame="shared")
+                (plan / "setup.jsonl").write_text(json.dumps(dict(header=header, weights="w", safeguard="s")))
+                (plan / "proof.jsonl").write_text(json.dumps(dict(model="m", safeguard="s")))
+                for name in ("setup.jsonl", "guard.setup.jsonl"):
+                    (plan / "0" / name).write_text(json.dumps(header) + '\n{"row": 1}\n')
+            same.check(a, b, part)
+            for name, old in (("setup.jsonl", '"w"'), ("setup.jsonl", '"s"'), ("setup.jsonl", '"shared"'),
+                              ("proof.jsonl", '"m"'), ("proof.jsonl", '"s"'), ("0/setup.jsonl", '"shared"'),
+                              ("0/guard.setup.jsonl", '"row"')):
+                path = b / name
+                original = path.read_text()
+                path.write_text(original.replace(old, '"changed"'))
+                with self.subTest(name=name, old=old), self.assertRaises(SystemExit):
+                    same.check(a, b, part)
+                path.write_text(original)
+
+    def test_batches_one_to_nine_count(self):
+        r = report.proving(start(), 8)
+        self.assertEqual(r["seconds"], 20.0)
+        self.assertAlmostEqual(r["rate"], 8 * 1001 / 20)
+        self.assertAlmostEqual(r["longer"], (9 * 20 + 4 * 50) / 13)
+
+    def test_no_number_from_a_wrong_or_broken_run(self):
+        log = start()
+        with self.assertRaises(SystemExit):
+            report.proving(log, 112)
+        for extra in ("a trial gave ANOTHER proof", "/x/3 is WITHHELD: no", "HELD BACK", "REFUSED", "FAULT",
+                      "HALTED", "pinning crawls", "loaded in 9 s", "began 2\nended 3.1 -9", "batch 5: 1.000 ms",
+                      "/x/proofs/3 is released: YES: 1 bytes, 4 checks, 7 requests, 0.3 s", log.splitlines()[21]):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                report.proving(log + "\n" + extra, 8)
+        for before, after in (
+            ("PROGRAM 1", "PROGRAM 2"), ("120120 tokens", "120121 tokens"), ("/x/proofs/14 is released: YES", ""),
+            ("proofs/14 is", "proofs/13 is"), ("all is pinned", ""), ("ended 700.0 0", "ended 700.0 4"),
+            ("/x/proofs/3 is", "/y/proofs/3 is"), ("whole command", ""), ("batch 5: 20000.000", "batch 5: 0.000"),
+            ("in 8192 pos", "in 9000 pos"), ("batch 5: 20000.000 ms", ""), ("a trial gave the expected proof", ""),
+            ("batch 3: 8 requests", "batch 3: 7 requests"), ("4 checks, 8 requests", "4 checks, 7 requests"),
+            ("YES: 18435474 bytes", "YES: 1 bytes"), ("batch 15: 50000.000 ms", ""),
+            ("7.6 ms after the last line", "7.6 ms after"),
+        ):
+            self.assertIn(before, log)
+            with self.subTest(before=before), self.assertRaises(SystemExit):
+                report.proving(log.replace(before, after, 1), 8)
+        late = log.replace("all is pinned after 60.0 s\n", "") + "\nall is pinned after 700.0 s"
+        with self.assertRaises(SystemExit):
+            report.proving(late, 8)
+
+    def test_best_reading_without_warmup(self):
+        def read(rows):
+            return report.reading(map(json.dumps, rows))
+
+        full = dict(steps=16384, safe=False, failed="memory")
+        first = [row(2048, 9e9, 100, 110, 120), row(4096, 1, 200, 210, 220), row(8192, 1, 300, 310, 320),
+                 full, row(8192, 1, 400, 410, 420, safe=True)]
+        base = read(first)
+        self.assertEqual(base, dict(rate=410, steps=8192, plain=410, how="plain"))
+        more = [row(x, 1, x / 10, x / 10, x / 10, safe=True) for x in (8192, 6144, 10240, 12288, 4096)]
+        more.append(full | dict(safe=True))
+        best = read(first + more)
+        self.assertEqual((best["rate"], best["steps"]), (1228.8, 12288))
+        self.assertIn("costs 1.0 times", list(report.table(base, [report.proving(start(), 8)]))[1])
+        doubled = row(4096, 1, 2, 3, 4)
+        doubled["rounds"][2]["rate"] *= 2
+        bad = [first[:4], first + more[:1] + more[2:], [first[0], doubled, *first[2:]], first + [first[-1]],
+               first[:4] + [first[4] | dict(rounds=first[4]["rounds"][:2])],
+               first[:3] + [full | dict(failed="exit 1")] + first[4:], first + [more[1]] + more[1:]]
+        for i, rows in enumerate(bad):
+            with self.subTest(i=i), self.assertRaises(SystemExit):
+                read(rows)
+        for key, value in (("tokens", 10), ("warmup", True), ("seconds", -2), ("rate", float("nan"))):
+            replacement = row(2048, 1, 2, 3, 4)
+            replacement["rounds"][1][key] = value
+            with self.subTest(key=key), self.assertRaises(SystemExit):
+                read([replacement, *first[1:]])
+
+    def test_traffic_estimate(self):
+        base = dict(steps=8192, plain=410)
+        trace = dict(steps=8192, tokens=820, calls=[["AllReduce", 1, 2, 0.5]])
+        plain, free = report.without(base, trace)
+        self.assertEqual(plain, 410)
+        self.assertAlmostEqual(free, 820)
+        for change in (dict(steps=2048), dict(tokens=1), dict(calls=[]), dict(seconds=3), dict(each=0)):
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                report.without(base, trace | change)
+
+    def test_calls_are_counted_by_size(self):
+        line = ("NCCL INFO {}: opCount {} sendbuff 0x1 recvbuff 0x2 acc (nil) count {} datatype 9 "
+                "op 0 root 0 comm 0x3 [nranks={}] stream 0x4 task 0 globalrank 0")
+        found = traffic.calls("\n".join(["other", line.format("AllReduce", "1a", 4096, 8),
+                                        line.format("AllReduce", "1b", 4096, 8), line.format("AllGather", "2", 10, 8)]))
+        self.assertEqual(found, {("AllReduce", 8192): 2, ("AllGather", 20): 1})
+        for bad in (line.format("Send", 1, 5, 8), line.format("AllReduce", 1, 5, 4),
+                    "NCCL INFO AllReduce: opCount 1 something else"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                traffic.calls(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

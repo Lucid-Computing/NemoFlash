@@ -37,13 +37,13 @@ const tocHeadings = [
       <div class="prose prose-wide">
         <h2 id="steady-state-overhead">Steady-state throughput &amp; proving overhead</h2>
         <p>
-          On 27 December 2026 we benchmarked 15 consecutive synthetic-token proving batches
+          On 27 December 2026 we timed 15 consecutive synthetic-token proving batches at each size
           (501 prompt + 500 given reply tokens/slot; prover self-check only, not client-verified or
           archived) at both <strong>112 requests/batch</strong> (112,112 tokens in 114,688 positions)
           and <strong>8 requests/batch</strong> (8,008 tokens in 8,192 positions) against our
           fastest observed <strong>vLLM {OVERHEAD.vllmVersion} BF16 prefill</strong> on the same
           8×H200 node with <code>enforce_eager=True</code> and <code>NCCL_NVLS_ENABLE=0</code>
-          (<span class="ev-tag ev-measured">measured</span>, batches 1–9 mean per upstream protocol;
+          (<span class="ev-tag ev-measured">measured</span>, median of three vLLM rounds versus mean of prover batches 1–9,
           matched mean/mean and median/median ratios agree within 0.06×).
         </p>
 
@@ -53,7 +53,7 @@ const tocHeadings = [
               <tr>
                 <th>Workload (8×H200 SXM)</th>
                 <th>Batch</th>
-                <th>Mean batch time</th>
+                <th>Time per batch</th>
                 <th>Throughput (total / GPU)</th>
                 <th>Proof size</th>
                 <th>Overhead vs. vLLM</th>
@@ -64,7 +64,7 @@ const tocHeadings = [
               <tr>
                 <td><strong>vLLM {OVERHEAD.vllmVersion} BF16 prefill</strong> (<code>enforce_eager=True</code>, no NVLS, steps=8,192)</td>
                 <td class="mono">128 prompts</td>
-                <td class="mono">7.40 s (131k tok)</td>
+                <td class="mono">7.395 s (median, 131,072 tokens)</td>
                 <td class="mono"><strong>17,725</strong> / 2,216 tok/s</td>
                 <td class="mono">—</td>
                 <td class="mono">1.0×</td>
@@ -94,16 +94,15 @@ const tocHeadings = [
 
         <BenchmarksCharts />
 
-        <h2 id="cold-vs-steady">Cold-load illusions vs. real proving cost</h2>
+        <h2 id="cold-vs-steady">One real request and the throughput experiment</h2>
         <p>
           In the single-reply run on 24 December, running reply generation plus proving took
           <code>319.242 s</code> compared with <code>120.632 s</code> for the unproved control
-          (a naive ratio of <code>2.65×</code>). That ratio is dominated by cold-loading 1.1 TB of
-          weights from NVMe on every command: vLLM’s actual generation loop took only
-          <code>5.3–5.4 s</code> while weight loading took ~115 s, and the cold prover command
-          spent <code>~72–85 s</code> loading weights and running trial batches before emitting
-          the proof. Always use the steady-state throughput factors (<strong>32.8×</strong> /
-          <strong>48.9×</strong>) rather than the cold-load wall ratio when reasoning about cost.
+          (<code>2.646×</code> including load). The writer took 118.569 s and the prover took
+          200.673 s. The control and writer spent about 5.3–5.4 s generating the reply, with
+          most of their time spent loading weights. Setup and CPU verification are separate.
+          The <strong>32.8×</strong> and <strong>48.9×</strong> measurements instead compare
+          steady-state proving throughput on supplied tokens with vLLM prefill.
         </p>
 
         <h2 id="artifact-footprint">Proof sizes, Lean timings &amp; host RAM savings</h2>

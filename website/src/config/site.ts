@@ -11,7 +11,7 @@ export const SITE_CONFIG = {
   name: 'NemoFlash',
   org: 'Lucid Computing',
   tagline:
-    'Full end-to-end cryptographic proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra 550B-A55B',
+    'Two verified single-token inference proofs for NVIDIA Nemotron 3 Ultra 550B-A55B',
   repoOwner: 'Lucid-Computing',
   repoName: 'NemoFlash',
   repoUrl: 'https://github.com/Lucid-Computing/NemoFlash',
@@ -235,10 +235,10 @@ export const ZKML_LANDSCAPE = [
     model: 'NVIDIA Nemotron 3 Ultra (native BF16; Mamba-2 + NoPE Attn + LatentMoE)',
     params: '549.3B backbone (560.5B stored) / 55.0B active',
     precision: 'Native BF16 (0.27% reversible rescaling)',
-    scope: 'Full end-to-end (all 60 FP layers; 1K ctx, limit = 1 published)',
-    publicArtifact: 'Yes (open-source; 2 verified 8-slot proofs in Discussion #71; 27+1 patches)',
-    speed: 'Unverified 112-slot timing: 541 tok/s on 8×H200 (68/GPU; prover self-check only)',
-    proofAndVerify: 'Published 8-slot: 18.4 MB, ~25 s CPU w/ Lean · 112-slot timing: 28.7 MB (unverified)',
+    scope: 'All 60 FlashProve layers, 1K context, one generated token per request',
+    publicArtifact: 'Repository access required for the code and both proofs in Discussion #71',
+    speed: '200.7 s for one reply, 192 s for eight on 8×H200, including load',
+    proofAndVerify: '18.4 MB per proof, about 25 s on CPU with Lean after setup',
     highlight: true,
   },
   {
@@ -307,7 +307,7 @@ export const EXPLICIT_LIMITS = [
   {
     title: 'Commitment binding vs. model identity',
     detail:
-      'The verifier checks a cryptographic commitment, not a model name. That rescaled Nemotron 3 Ultra lies behind the commitment rests on Lucid Computing’s conversion and setup records. Proof 1 (one-reply) is a weight-hiding ZK proof (secret PRF key); Proof 2 (eight-replies) is a public-weight validity proof (--published via verify/published.patch).',
+      'The proof ties tokens to committed weights. Linking the weights to NVIDIA’s release relies on Lucid’s setup records and private conversion logs. The first run used a secret weight key. The second used --published, which gives up weight hiding. FlashProve’s theorem does not cover client text in this mode. Independent reproduction of this commitment remains open.',
   },
   {
     title: 'Reversible weight rescaling (0.27%) & floor/clamp semantics',

@@ -73,7 +73,7 @@ const rendered = await renderMarkdown(blog.body, {
           <span>Verify both proofs on your own hardware</span>
         </div>
         <p style="margin: 0 0 0.85rem;">
-          Download the split proof bundle from Discussion #{SITE_CONFIG.discussionsNumber} and run
+          With repository access, download all four parts from Discussion #{SITE_CONFIG.discussionsNumber} and run
           either the 3-minute Docker <code>--quick</code> check on Anthropic’s unchanged FlashProve
           binaries (generic IOP consistency trusting the bundle key) or the full x86-64 Linux + Lean
           reproduction with from-scratch key derivation.
@@ -81,7 +81,7 @@ const rendered = await renderMarkdown(blog.body, {
         <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
           <a href={withBase('/verify/')} class="btn btn-primary">Open Verification Guide</a>
           <a
-            href={SITE_CONFIG.discussionsUrl}
+            href={SITE_CONFIG.discussionsUrl + '#discussioncomment-20834057'}
             target="_blank"
             rel="noopener noreferrer"
             class="btn btn-secondary"

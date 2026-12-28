@@ -189,7 +189,7 @@ const digestRows = [
           </p>
 
           <CopyCodeBlock
-            label="Quick check (macOS arm64 / Linux Docker · Anthropic FlashProve c0b9013)"
+            label="Quick check with FlashProve c0b9013 (tested on Docker for Mac, arm64)"
             code={command('quick-check')}
           />
 
@@ -270,7 +270,8 @@ const digestRows = [
               The 27 December <code>eight-replies</code> public-weight setup added one word
               (<code>"--published"</code>) to the flag allowlist in <code>run/ultra_files.py</code>
               (included for reading at <code>verify/published.patch</code>). It drops weight hiding
-              for that commitment and changes no verification step.
+              for that commitment. FlashProve’s hiding theorem does not cover client text in this mode.
+              The patch leaves verification unchanged.
             </p>
           </div>
         </section>
@@ -368,9 +369,9 @@ const digestRows = [
         <ul>
           <li>
             <strong>Full check with Lean.</strong> One fixed set of weights lies behind the
-            <code>model</code> commitment; run through the exact BF16 function specified by verifier
-            key <code>fbb40e66…</code>, it produces the committed reply token(s) as its exact first
-            choice (score <code>G = 0</code>).
+            <code>model</code> commitment. For these tokenized requests, the replies are exact first
+            choices (score <code>G = 0</code>) under the BF16 function specified by verifier key
+            <code>fbb40e66…</code>. Check the requests and tokenizer separately.
           </li>
           <li>
             <strong>Not proved by the proof file alone:</strong> That the committed weights are

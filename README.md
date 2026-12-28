@@ -3,6 +3,7 @@
 **Full end-to-end zero-knowledge proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra (550B-A55B), built by Lucid Computing on Anthropic's FlashProve.**
 
 <p>
+  <a href="paper/nemoflash.pdf"><img alt="Research paper PDF" src="https://img.shields.io/badge/paper-26--page%20PDF-1B3BFF?style=for-the-badge&logo=adobeacrobatreader&logoColor=white"></a>
   <a href="https://lucid-computing.github.io/NemoFlash/"><img alt="Docs" src="https://img.shields.io/badge/docs-GitHub%20Pages-1B3BFF?style=for-the-badge&logo=readthedocs&logoColor=white"></a>
   <a href="https://github.com/Lucid-Computing/NemoFlash/discussions/71"><img alt="Proof archive" src="https://img.shields.io/badge/proofs-Discussion%20%2371-0B0B0B?style=for-the-badge&logo=github&logoColor=white"></a>
   <a href="https://github.com/anthropics/FlashProve/tree/c0b901329435f3060a9b98720529ef1d5575ae69"><img alt="Upstream FlashProve" src="https://img.shields.io/badge/FlashProve-v0.20.0%20%7C%20c0b9013-0B0B0B?style=for-the-badge"></a>
@@ -10,7 +11,7 @@
   <a href="LICENSE"><img alt="Licence Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-D22128?style=for-the-badge&logo=apache&logoColor=white"></a>
 </p>
 
-[Technical write-up](docs/blog/proving-nemotron-3-ultra.md) · [Docs site](https://lucid-computing.github.io/NemoFlash/) · [Proof archive (Discussion #71)](https://github.com/Lucid-Computing/NemoFlash/discussions/71) · [Verify the proofs](#verify-the-proofs-yourself) · [Spec](docs/SPEC.md) · [RFCs](rfcs/README.md) · [Roadmap](docs/ROADMAP.md)
+[Research paper (PDF)](paper/nemoflash.pdf) · [Technical write-up](docs/blog/proving-nemotron-3-ultra.md) · [Docs site](https://lucid-computing.github.io/NemoFlash/) · [Proof archive (Discussion #71)](https://github.com/Lucid-Computing/NemoFlash/discussions/71) · [Verify the proofs](#verify-the-proofs-yourself) · [Spec](docs/SPEC.md) · [RFCs](rfcs/README.md) · [Roadmap](docs/ROADMAP.md)
 
 NemoFlash extends Anthropic's [FlashProve](https://github.com/anthropics/FlashProve) (v0.20.0, pinned at `c0b901329435f3060a9b98720529ef1d5575ae69`) with a 27-patch fork to generate and verify full end-to-end zero-knowledge proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra 550B-A55B (549.3B backbone / 560.5B stored parameters; 55.0B active per token) on a single 8× NVIDIA H200 node. To our knowledge as of 28 December 2026, Ultra is the largest model with an open-source, publicly verifiable, full end-to-end cryptographic zero-knowledge inference proof covering all 108 blocks (60 FlashProve layers, embedding to logits): 1.37× the total parameters and 3.2× the active parameters per token of Meta Llama 4 Maverick (400B total / 17B active), the prior largest model proved end to end in open-source ZK systems (VerInf and FlashProve). It is also the largest model publicly reported as proved end to end in native BF16 without weight quantisation, and at 55.0B active parameters per token, the highest active compute per token reported for an end-to-end ZK inference proof.
 
@@ -20,6 +21,25 @@ In closed-source commercial work without public code, a public verifier or downl
 > This claim covers open-source, publicly verifiable, full end-to-end cryptographic zero-knowledge proofs (zkSNARKs / IOPs) with downloadable proof artefacts, public verifiers and open Lean 4 proofs. It is distinct from closed-source commercial reports without public proofs (such as Attestable's 4 December 2026 modified integer-quantised GLM-5.3 benchmark), isolated component-only benchmarks such as ZK-DeepSeek (`arXiv:2511.19902`, which benchmarks 8 isolated DeepSeek-V3 submodules with no full forward-pass proof), hardware TEE attestation (NVIDIA Confidential Computing, Phala, Tinfoil), optimistic fraud proofs (opML) and activation-hash checks (TOPLOC).
 >
 > The committed weights are a bit-for-bit reversible power-of-two rescaling of 0.27% of Ultra's routed expert neurons (336,168 pairs across 3 layers; exact for stored shard round-trips and unclamped tested BF16 logits, while FlashProve's non-homogeneous fixed floor/clamp operator was spot-checked on one prompt in `bf16_mixed.py`). Linking the commitment to NVIDIA's release rests on our run records. Both published proofs cover single next-token greedy outputs (`limit = 1`, `temp = 0`) at 1K context, use an unlisted verifier key built from widened Lean predicates in our fork that no outside party has audited yet, and use FlashProve's stand-in safeguard placeholder. Full caveats are in [Scope and limitations](#scope-and-limitations).
+
+## Research paper
+
+*NemoFlash: Formally Verified Zero-Knowledge and Public-Weight Inference Proofs for a 550B-Parameter Hybrid Mamba-2 and Mixture-of-Experts Model in Native BF16* (Lucid Computing, 28 December 2026).
+
+| Artefact | Contents |
+| --- | --- |
+| [26-page two-column PDF (`paper/nemoflash.pdf`)](paper/nemoflash.pdf) | Compiled via `tectonic` from LaTeX (0 warnings, 0 overfulls); also hosted live at [lucid-computing.github.io/NemoFlash/nemoflash.pdf](https://lucid-computing.github.io/NemoFlash/nemoflash.pdf) |
+| [LaTeX source (`paper/nemoflash.tex`)](paper/nemoflash.tex) & [BibTeX (`paper/references.bib`)](paper/references.bib) | Complete two-column LaTeX source with 47 live-verified BibTeX entries |
+| [Markdown manuscript (`paper/nemoflash.md`)](paper/nemoflash.md) & [vector figures (`paper/figures/`)](paper/figures/) | Stage 4.5-verified manuscript source and 4 publication vector PDF figures ([fig1](paper/figures/fig1_landscape_scaling.pdf) to [fig4](paper/figures/fig4_overhead_and_memory.pdf)) with reproducible scripts in [paper/README.md](paper/README.md) |
+| [Auditable process record (`paper/PROCESS_RECORD.md`)](paper/PROCESS_RECORD.md) | Provenance across Stages 1 to 6: 5-seat peer review, 3-gate re-review and Stage 4.5 fresh integrity pass with 0 blocking defects across all 7 AI failure modes |
+
+New formal results and systems analyses in the paper beyond the companion blog post:
+
+- Squared-ReLU gauge theory under FlashProve's non-homogeneous operator `Phi_e` (Proposition 3): proves exact stride-4 mid-range homogeneity on `[2^-13, 2^15)`, deterministic Cauchy-Schwarz clamp exclusion (`>= 7.92×` margin on all realisable post-RMSNorm inputs), and a pre-square floor residual bound below `2^-32` (`2^(2 e_def - 32) ||D_{i,j}||_2`) on `[0, 2^-13)`.
+- Lean 4 BCS random-oracle soundness and formal theorem chain (Sections 3 and 4): derives exact ROM soundness inequalities from pinned upstream Lean, reconciles the 0.30-bit gap between `plan/audit` (`2^-120.93`) and `klv keep` (`2^-121.23`), and maps the three-layer formal chain (`lean/KL/`, `proved/FV/`, `readable/`) for unlisted kept keys.
+- Complete toolchain TCB, roofline scaling and governance (Sections 6 and 7): enumerates the executable toolchain TCB (`Lean-to-C/clang` for `klv`, `rustc` for `fv` and `verifier/`, Charon/Aeneas MIR checking), fits `T(B) = 7.85 + 1.780 B` s reconciled with two-pass overlapped DMA, and models 8× H200 cloud unit economics alongside CT/Sigstore transparency-log governance.
+
+See [Citation and licence](#citation-and-licence) below for the `lucid2026nemoflash` BibTeX entry.
 
 ## Headline results
 
@@ -147,7 +167,7 @@ RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE: the verifier passed this pro
 
 ### 3. Full check with Lean and from-scratch key derivation
 
-To derive the verifier key from scratch yourself and run Lean (`klv`) with the proved Rust verifier (`fv`), use an x86-64 Linux machine with elan, rustup, Python 3.12 and g++ (~2 hours on 96 CPU threads, 45.98 GiB / 49.37 GB peak RAM and 13 GB disk for key derivation; ~3 hours on 46 cores, 38 GB RAM and 45 GB disk for Lean's programs; plus ~65 min if re-running `lean/tools/check.sh`). Materialise the 27-patch fork via `python3 tools/fork.py materialize "$W/fork"` (checking `git rev-parse HEAD` equals `23533063368f5e9a627ba44c50f2dce65a63660d`, produced identically from `main` at `7c14aa0` and PR #69 commit `05bde2f`), audit the diff against `c0b9013` and optionally run `lean/tools/check.sh`, run `sh proved/build.sh plain` before `./build.sh road verifier proved` (so `fv` builds without `fast/`), run `run/ultra_build.sh`, check text digests for both `one-reply/key` and `eight-replies/key`, then run `verify/recheck.py` without `--quick`. Copy-pasteable commands are in `START-HERE.md` inside the archive, in [docs/blog/proving-nemotron-3-ultra.md](docs/blog/proving-nemotron-3-ultra.md) and in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
+To derive the verifier key from scratch yourself and run Lean (`klv`, compiled via Lean 4.33.1's bundled `clang`) with the proved Rust verifier (`fv`, compiled via `rustc`), use an x86-64 Linux machine with elan, rustup, Python 3.12 and `g++` 13 (~2 hours on 96 CPU threads, 45.98 GiB / 49.37 GB peak RAM and 13 GB disk for key derivation; ~3 hours on 46 cores, 38 GB RAM and 45 GB disk for Lean's programs; plus ~65 min if re-running `lean/tools/check.sh`). Materialise the 27-patch fork via `python3 tools/fork.py materialize "$W/fork"` (checking `git rev-parse HEAD` equals `23533063368f5e9a627ba44c50f2dce65a63660d`, produced identically from `main` at `7c14aa0` and PR #69 commit `05bde2f`), audit the diff against `c0b9013` and optionally run `lean/tools/check.sh`, run `sh proved/build.sh plain` before `./build.sh road verifier proved` (so `fv` builds without `fast/`), run `run/ultra_build.sh`, check text digests for both `one-reply/key` and `eight-replies/key`, then run `verify/recheck.py` without `--quick`. Copy-pasteable commands are in `START-HERE.md` inside the archive, in [docs/blog/proving-nemotron-3-ultra.md](docs/blog/proving-nemotron-3-ultra.md) and in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
 
 To recompute the steady-state overhead table from the logs using only Python:
 
@@ -180,6 +200,7 @@ Beyond Phase 1 ([RFC 0017](rfcs/0017-beyond-phase-one.md)), our systems roadmap 
 
 | Path | Contents |
 | --- | --- |
+| [paper/README.md](paper/README.md) | Standalone 26-page research paper (`nemoflash.pdf`, `nemoflash.tex`, 47-entry `references.bib`, `nemoflash.md`, 4 vector PDFs in `figures/`, `PROCESS_RECORD.md`) |
 | [docs/blog/proving-nemotron-3-ultra.md](docs/blog/proving-nemotron-3-ultra.md) | Full technical write-up of the Ultra port, Lean re-proofs, RFC 0018 rescaling, proofs and overhead analysis |
 | [docs/SPEC.md](docs/SPEC.md) | Technical specification: architecture, bounds, hardware plan and success criteria |
 | [rfcs/README.md](rfcs/README.md) | 19 RFCs covering every design change, including [RFC 0018](rfcs/0018-reversible-ultra-ingest.md) and [RFC 0019](rfcs/0019-ultra-weight-files.md) |
@@ -212,11 +233,12 @@ python3 -m unittest discover -s tests -v
 
 ```bibtex
 @misc{lucid2026nemoflash,
-  title  = {NemoFlash: Proving NVIDIA Nemotron 3 Ultra (550B-A55B) Inference with FlashProve},
+  title  = {NemoFlash: Formally Verified Zero-Knowledge and Public-Weight Inference Proofs for a 550B-Parameter Hybrid Mamba-2 and Mixture-of-Experts Model in Native BF16},
   author = {{Lucid Computing}},
   year   = {2026},
   month  = dec,
-  url    = {https://github.com/Lucid-Computing/NemoFlash}
+  url    = {https://github.com/Lucid-Computing/NemoFlash},
+  note   = {26-page technical paper (paper/nemoflash.pdf) and public proof archive (Discussion \#71)}
 }
 ```
 

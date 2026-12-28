@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -97,6 +98,11 @@ class Run(unittest.TestCase):
         self.light = pipeline.Step("echo", "test", "P3", "test", False, (), "echo {word}", "-", "ok", "-", "-", "M0", 19)
         self.heavy = pipeline.Step("big", "test", "P3", "test", True, ("P3:echo",), "echo big", "-", "big", "-", "-", "M0", 19)
         pipeline.STEPS["selftest"] = [self.light, self.heavy]
+        # The machine that runs the tests may have swap, which the schema refuses on a real run.
+        real = manifest._meminfo
+        patch = mock.patch.object(manifest, "_meminfo", lambda key: 0 if key == "SwapTotal" else real(key))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def tearDown(self):
         pipeline.OUT, manifest.OUT = self.saved

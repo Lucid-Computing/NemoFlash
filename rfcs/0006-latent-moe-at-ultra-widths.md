@@ -203,6 +203,8 @@ Lean bounds each sum exactly through these lemmas. The GPU computes them exactly
 
 ## Implementation status
 
+**Since then.** [measured] The queue through 0027 is the code that made the first native Ultra proof on 2026-12-24, at 1K tokens with eight slots ([RFC 0018](0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release)). The text below is from 2026-12-20 and hasn't been revised for it.
+
 Written, not run. Series 5 is `[rfc0006 1/4]` to `[rfc0006 4/4]` in `fork/patches/`; `python3 tools/fork.py check` replays the queue on the pin: 23 commits on c0b9013294, 0 problem(s) [ours]. The B5 spike is in [docs/research/06-b5-spike.md](../docs/research/06-b5-spike.md).
 - 1/4: `Experts.ok`'s shared bound to `2 ^ 14`, with two `decide +kernel` examples at Ultra's sizes. `total.size`'s closing goal keeps its shape (2^267 + 2^228 ≤ 2^272). Not built.
 - 2/4, 3/4: Python's shared bound to 16384; B5 by Plan A, 2^19 rows a card (`takes.py` pool·max ≤ 2^22, the cards line ≤ 2^19). The spike read the planner and kernels and found no fixed-size structure behind 2^18; Plan A stays provisional until RFC 0007's planner dry run and test 4.

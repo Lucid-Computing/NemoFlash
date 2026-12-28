@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:38:15 +0000
-Subject: [PATCH 19/23] [rfc0009 4/4] setup: disk for kept trees grows past
+Subject: [PATCH 19/24] [rfc0009 4/4] setup: disk for kept trees grows past
  codes of 2^34 in bf16
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -33,12 +33,12 @@ NemoFlash-RFC: 0009
  4 files changed, 17 insertions(+), 4 deletions(-)
 
 diff --git a/NEMOFLASH.md b/NEMOFLASH.md
-index 75ec630f..3dfad699 100644
+index 9d9739a3..1623f8ee 100644
 --- a/NEMOFLASH.md
 +++ b/NEMOFLASH.md
 @@ -17,6 +17,7 @@ Rules (NemoFlash RFC 0002 §3):
  | 3 | 0007 | `[rfc0007 1/1]` | `functions/hybrid/takes.py`, `spec/TAKEN.md`, `tests/takes.py` | a pair in `tests/takes.py` (64 taken, 65 refused) | written, not run |
- | 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/scan_steps.cu`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` and `GROUPS` in `tests/scan_calls.py` (`OWN=32 GROUPS=8,8` is Ultra's 256 heads) | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
+ | 4 | 0005 | `[rfc0005 1/3]` to `[rfc0005 3/3]` | `functions/hybrid/scan.py`, `functions/hybrid/scan_folds.cu`, `functions/hybrid/scan_steps.cu`, `functions/hybrid/takes.py`, `lean/KL/DslMember.lean`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MemberBf16Bounds.lean`, `lean/KL/MemberBf16Forms.lean`, `lean/KL/MemberBf16Lay.lean`, `lean/KL/MemberBf16Seen.lean`, `lean/KL/MixLine.lean`, `lean/KL/MixScanFill.lean`, `lean/KL/MixScanRules.lean`, `lean/KL/MixScanTop.lean`, `lean/KL/SaysHoused.lean`, `lean/README.md`, `spec/TAKEN.md`, `statement/members.py`, `tests/scan_calls.py`, `tests/takes.py` | both-sides rows in `tests/takes.py` (256 heads, 32 a group); `OWN` and `GROUPS` in `tests/scan_calls.py` (`OWN=32 GROUPS=8,8` is Ultra's 256 heads) | written, not run: no Lean build, no `check.sh`, no compile of `scan_folds.cu`, no GPU run; past 16 heads a group not run |
  | 5 | 0006 | `[rfc0006 1/4]` to `[rfc0006 4/4]` | `functions/hybrid/experts.py`, `functions/hybrid/rules.py`, `functions/hybrid/takes.py`, `lean/KL/DslWalkFloats.lean`, `lean/KL/MixExperts.lean`, `lean/README.md`, `spec/TAKEN.md`, `tests/takes.py` | rows in `tests/takes.py` (shared 16384, 2^19 rows a card); two `decide +kernel` examples in `lean/KL/MixExperts.lean` | written, not run: no Lean build or `check.sh`; 2^19 rows (Plan A) provisional until RFC 0007's planner dry run |
 +| 6 | 0009 | `[rfc0009 1/4]` to `[rfc0009 4/4]` | `functions/exact/card.py`, `functions/exact/takes.py`, `prover/main.cpp`, `prover/program.cpp`, `run/long/fit.py`, `run/long/setup.py`, `run/setup.py`, `start.py`, `tests/README.md`, `tests/quick.sh`, `tests/ultra_card.py` | `tests/ultra_card.py` (unset or 84.9e9 gives upstream's rooms byte for byte; refused values; fit; `kept_gib`) | written, not run: rooms for H200 are [est] until RFC 0003's A1 measures the card; the PK-digest test has not run |
  

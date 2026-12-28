@@ -13,18 +13,21 @@ What separates it from FlashProve is size, not kind.
 
 ## Status
 
-**Phase 1: the MVP is written on paper.** The specification and RFCs are drafts for review. No run has been made on Ultra. Of the fork's code only upstream's CPU-only Python tests that the queue touches have run, and they pass; no Lean build, no CUDA or C++ compile, no full test suite and no GPU run exists.
+**Phase 1 has its first proof, and its plan is far from done.** The specification and RFCs are drafts for review. On 22 to 24 December 2026 the queue was built, with Lean and CUDA, and run on H200s ([fork/README.md](fork/README.md), RFC 0018). The widened Lean library passes `lean/tools/check.sh`. The Lean text for clients in `readable/` isn't adapted to it yet (RFC 0005). Upstream's full test suite and the last steps of `proved/check.sh` haven't run on it.
 
 The plan is tracked as GitHub issues, epic #3, with one epic per milestone; [docs/ROADMAP.md](docs/ROADMAP.md) mirrors it, with what each task waits on.
 
-Written and tested here, without GPUs, Lean or weights:
-- **The fork's patch queue** (RFC 0002), 9 series in 23 commits in `fork/`, replayed on the pin and linted in CI:
+One request to Ultra now has a native proof, made on eight H200 cards and checked on two other machines, with the limits in [RFC 0018](rfcs/0018-reversible-ultra-ingest.md#the-first-proof-and-the-comparison-with-the-release). The proof covers a rescaled copy of the release's weights.
+
+Written and tested here, without GPUs, Lean or weights unless an RFC records a run:
+- **The fork's patch queue** (RFC 0002), 13 series in 27 commits in `fork/`, replayed on the pin and linted by `tools/fork.py`:
   - the config normaliser and `--pinned` (RFC 0004);
   - depth to 64 (RFC 0007);
   - Mamba2 to 256 heads, with Lean's `Scan.ok` and ten proofs edited and a two-pass kernel (RFC 0005);
   - shared hidden to 2^14 and 2^19 expert rows a card (RFC 0006);
   - card-aware rooms (RFC 0009), `--gains` (RFC 0008) and the writer's cache (RFC 0012);
   - Ultra's bf16 texts and rung 5 (RFC 0010);
+  - the reversible rescaling of three expert blocks (RFC 0018) and the full BF16 weight files (RFC 0019);
   - the fork's own CI.
 - **Tools** (`tools/`):
   - the NemotronH config normaliser and a port of upstream's source-text writer, with Ultra's text in `texts/`;
@@ -37,7 +40,7 @@ Written and tested here, without GPUs, Lean or weights:
   - the client's rule ported and the evaluation's analysis, in `eval/` (RFC 0013).
 - **Operations:** run manifests and `tools/pipeline.py`, which orders every heavy step with its command, budget and expectation, and generates `ops/RUNBOOKS.md` (RFC 0016).
 
-Still to come, and each needs a machine: the Lean builds that would show the re-proofs close; the kernel's compile and GPU tests; the calibration run; conversion, planning, commit and keep of `ultra-bf16`; and first light. Every number in these documents is tagged as one of:
+Still to come: an outside review of the widened Lean limits; a check of the proof on someone else's machine; a listed verifier key and a real safeguard; the calibration run; and longer requests. Every number in these documents is tagged as one of:
 - documented upstream;
 - read from Hugging Face;
 - computed by our tools;
@@ -56,7 +59,7 @@ Still to come, and each needs a machine: the Lean builds that would show the re-
 ## Read this first
 
 1. [docs/SPEC.md](docs/SPEC.md): the specification (what and why).
-2. [rfcs/README.md](rfcs/README.md): 17 RFCs (how), with the process and the dependency graph.
+2. [rfcs/README.md](rfcs/README.md): 19 RFCs (how), with the process and the dependency graph.
 3. [docs/research/](docs/research/): the evidence, in four notes:
    - [model selection](docs/research/01-model-selection.md)
    - [FlashProve system map](docs/research/02-flashprove-system-map.md)

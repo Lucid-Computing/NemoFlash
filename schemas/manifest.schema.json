@@ -210,7 +210,7 @@
       "additionalProperties": {
         "type": "string"
       },
-      "description": "allow-listed variables only (PICK, JOBS, GB, GPUS, PROVE_BESIDE, KL, AHEAD)"
+      "description": "allow-listed variables only (PICK, JOBS, GB, GPUS, PROVE_BESIDE, KL, AHEAD, PLANNERS, NEMOFLASH_CARD_BYTES)"
     },
     "cwd": {
       "type": "string"

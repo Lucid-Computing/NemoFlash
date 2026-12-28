@@ -121,7 +121,7 @@ Every step runs under the long-command contract (RFC 0016 §2): `manifest.py beg
 
 - **Command:** `cd {checkpoint} && sha256sum -c {nemoflash}/configs/ultra-checkpoint.sha256`
 - **Manifest:** step `check`, milestone M3
-- **Budget:** [est] reads 1.04 TiB once; tens of minutes
+- **Budget:** [est] reads 1.02 TiB once; tens of minutes
 - **Expect:** 225 shards and 7 files OK
 - **Resume:** Call the same command on the same folder; the new manifest gets --resumes <old run ID> (RFC 0016 §5).
 - **On failure:** A mismatch is never mended in place: download the revision again into a new folder

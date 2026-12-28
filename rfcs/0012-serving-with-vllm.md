@@ -224,9 +224,18 @@ Writing a 1K batch of 120 replies: memory-bound decode streams ≈ 72.9 GB per c
 
 ## Implementation status
 
-Written, not run.
+V1 has run, and so has the writer for the one request of [RFC 0018](0018-reversible-ultra-ingest.md). The service has not.
 - Series 8, `[rfc0012 1/1]` in `fork/patches/`: `run/write.py` bounds the KV cache to 8 GiB a card for NemotronH configs 8192 wide or more, and leaves Super's and Nano's settings unchanged [ours: `tests/ultra_writer.py` in isolation]. No `hf_overrides` fallback is written before V1 runs.
-- `tools/writer_v1.py` runs V1 offline with `trust_remote_code=False` and compares the block kinds that transformers and vLLM resolve with the pinned 108-block pattern. Only its plumbing is tested, against fake libraries [ours: `tests/test_writer_v1.py`]. Here it ends `V1: MISSING`, exit 3; vLLM has not run.
+- [ours] `tools/writer_v1.py` runs V1 offline with `trust_remote_code=False` and compares the block kinds that Transformers and vLLM resolve with the pinned 108-block pattern. The unit tests in `tests/test_writer_v1.py` use substitutes.
+
+[measured] V1 passed for the pinned Ultra BF16 configuration on fork `8910397ad2566173c7a865a3eed2a2d7f176113d`. Transformers 5.19.0 and vLLM 0.32.0 both resolved the expected sequence of 48 Mamba, 48 MoE and 12 attention blocks. Both calls to `tools/writer_v1.py` exited 0 with last line `V1: PASSED`.
+
+| Allocation | Run and private log | Stage log |
+|---|---|---|
+| x86-64 CPU only | `out-h200-05/logs/20261222T133916Z-P3-natvone-1-job-14724.log` | `natvone-14724/v1.log` |
+| One H200 | `out-h200-05/logs/20261222T134211Z-P3-natwgpu-1-job-14728.log` | `natwgpu-14728/v1.log` |
+
+[measured] The CPU environment lacked GPU operators. On the H200, PyTorch 2.13.0+cu130 detected CUDA, vLLM selected `NvmlCudaPlatform` and the operator count was 107 (`natwgpu-14728/platform.log`). These checks loaded the configuration and imports only. Neither run created an engine, loaded the weights or generated a reply.
 
 ## References
 

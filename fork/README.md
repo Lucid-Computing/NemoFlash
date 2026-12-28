@@ -20,8 +20,28 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 | 0020 | 7 `[rfc0008 1/1]` | `run/setup.py --gains` |
 | 0021 | 8 `[rfc0012 1/1]` | An 8 GiB KV cache a card for Ultra in the writer |
 | 0022–0023 | 9 `[rfc0010 1/2..2/2]` | Ultra's bf16 texts (1K, 8K) and RFC 0014's rung 5 |
+| 0024 | 10 `[rfc0014 1/1]` | `tests/ultra_scan.py` checks the scan test inputs on CPU, including 256 live heads with no padding |
+| 0025 | 11 `[rfc0011 1/1]` | Bind the lowerer to the two changed KL fingerprints and check the branch's FV source identity and build products. This changes the tag of the proved verifier's sources, so the fork refuses upstream's bundled verifier programs (RFC 0002, risk 6) |
+| 0026 | 12 `[rfc0018 1/1]` | Derive the reversible Ultra BF16 representation and run the unmodified native filler with a separate 1K, eight-slot profile |
+| 0027 | 13 `[rfc0019 1/1]` | Store the 949 direct BF16 views as full files, so that the weight files that must fit in the host's memory before proving take 1.101 TB instead of 2.162 TB, measured in CPU jobs |
 
-**Little of it has run.** The patches are replayed on the pin and linted by `tools/fork.py check`, and every Python file they change compiles. On CPU, upstream's `tests/takes.py`, `spec.py`, `members.py` and `host.py` (with an H200's card) and the queue's `ultra_*` tests end ok on CPU, run as an unprivileged account with upstream's `PYTHONPATH=.:tests` and torch 2.9.1+cpu, not the hash-pinned wheel [ours, 2026-12-20; the open item in `NEMOFLASH.md`]. `python3 start.py test` (all of `quick.sh`, which builds and proves toys), every Lean build, every compile of the CUDA and C++ changes, and every GPU run have not run. Running them needs the fork's machine and an unprivileged account (upstream's `AGENTS.md`).
+## Checks on the queue
+
+[ours] `tools/fork.py check` replays the patches on the pin, lints the queue and compiles changed Python files. The 2026-12-20 CPU checks covered `takes.py`, `spec.py`, `members.py`, `host.py` with H200 parameters and the queue's `ultra_*` tests. That environment used `PYTHONPATH=.:tests` and torch 2.9.1+cpu. The hash-pinned wheel check remains open in `NEMOFLASH.md`.
+
+[measured] The following runs used Linux x86-64 on 2026-12-22. The first used the queue through 0025 (`c1f0619`). The others included 0026 (`8910397`). Logs are in the private run archive.
+
+| Run | Result | Log |
+|---|---|---|
+| `20261222T081752Z-P3-natlean-1-job-14049` | Built KL, lower and emit. **`lean/tools/check.sh` passed:** 3,428 files built from nothing, 121,409 theorems resting on `propext`, `Classical.choice` and `Quot.sound` alone, all replayed. `kld check` returned `provable` for both Ultra parameter files. | `natlean-14049/build.log`, `check.log` and `small.log` |
+| `20261222T085227Z-P3-natproof-1-job-14124` | `proved/check.sh`, the check of the fast verifier: its proofs (428 files), axioms, replay and tests passed, then `check.sh: FAILED: builds: not all are in ../SUMS`. That list holds upstream's builds and is unchanged. The steps after it, among them the stored toy through the builds, haven't run. | `natproof-14124/proofs.log` |
+| `20261222T085021Z-P3-natcuda-1-job-14139` | Built the CPU and CUDA programs, including the dry planner and the SM90a prover. | `natcuda-14139/CPU.log`, `CUDA.log` and `dry.log` |
+| `20261222T090041Z-P3-natcard-1-job-14196` | On one H200, the card test checked and cleared 3.2 GB. | `natcard-14196/health.log` |
+| `20261222T093348Z-P3-nattrans-4-job-14280` | The verifier translation and compiler MIR comparison passed. | `nattrans-14280/translate.log` and `alike.log` |
+
+[measured] The last line of `lean/tools/check.sh` in the first run was `check.sh: passed: text, build, axioms, replay of 3428 files, built from nothing, on Lean (version 4.33.1, x86_64-unknown-linux-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release); sum 61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55; 64 min`. A second build from nothing on another machine (job 14267, commit `8910397`) ended the same in 65 min, with the same sum. Patch 0027 touches nothing under `lean/`, so the sum is also that of the code that made the proof.
+
+[measured] [RFC 0018](../rfcs/0018-reversible-ultra-ingest.md#implementation-status) records the full CPU conversion and its independent checks. [measured] The first commitment and the first verified reply came on 2026-12-24 with the queue through 0027; RFC 0018 has them. [ours] Still open: `python3 start.py test`, the last steps of `proved/check.sh`, a listed key and release approval.
 
 ```
 python3 tools/fork.py check                  # replay on the pin (clones from GitHub) and lint; CI runs it

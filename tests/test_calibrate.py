@@ -225,6 +225,59 @@ class Decide(unittest.TestCase):
         s = self.side(st)
         self.assertNotEqual(s["outcome"], "data")
 
+    def test_converter_refuses_default_despite_clean_activations(self):
+        st = moe_stats(CLEAN)
+        # At e <= -1 the clamp fails. At e >= 0 the weights fail the faint test.
+        info = st.layers[1]["gains"]["latent"]
+        info.update(sizes_max=0.5, reach=2**15, usual=1, lossless=list(range(-24, 25)),
+                    faint_by_e={str(e): 0 if e < 0 else 2**-11 for e in range(-24, 25)})
+        res = D.decide(st)
+        s = res["gains"][0]["sides"]["latent"]
+        self.assertEqual((s["outcome"], s["cause"], s["chosen"]), ("review", ["E3"], None))
+        self.assertIn("weight-side faint", s["reasons"][0])
+        self.assertEqual([res["rows"][r]["outcome"] for r in ("E1", "E2", "E3")], ["accept", "accept", "review"])
+        self.assertFalse(any(c["converter_takes"] for c in s["candidates"]))
+        gain = D.gain_file(res, st)
+        self.assertEqual(gain["pairs"], [[None, 0]])
+        self.assertEqual(gain["entries"][0]["converter"], [0, 0])
+        self.assertIsNone(D.setup_gains_file(gain))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertNotIn("gains.json", D.write_outputs(res, st, d))
+            self.assertFalse((Path(d) / "gains.json").exists())
+
+    def test_converter_refuses_default_but_accepts_next_power(self):
+        st = moe_stats(CLEAN)
+        st.layers[1]["gains"]["latent"].update(sizes_max=0.5, reach=2**16, usual=1,
+              lossless=list(range(-24, 25)), faint_by_e={str(e): 0 for e in range(-24, 25)})
+        res = D.decide(st)
+        s = res["gains"][0]["sides"]["latent"]
+        self.assertEqual((s["outcome"], s["cause"], s["chosen"]), ("data", ["E3"], 1))
+        self.assertIn("weight-side clamp", s["reasons"][0])
+        self.assertTrue(res["requires_remeasure"])
+        self.assertEqual(D.gain_file(res, st)["pairs"], [[1, 0]])
+
+    def test_missing_candidate_checks_cannot_replace_a_refused_default(self):
+        st = moe_stats(CLEAN)
+        st.layers[1]["gains"]["latent"].update(sizes_max=0.5, reach=1, usual=1,
+                                                faint_by_e={"0": 1})
+        self.assertIsNone(self.side(st)["chosen"])
+
+    def test_declined_default_never_resurfaces_as_fallback(self):
+        for values in (CLEAN + [(2.0 ** 18, 1.0)], [(1, 0)]):
+            st = moe_stats(values)
+            st.layers[1]["gains"]["latent"]["lossless"] = []
+            self.assertIsNone(self.side(st)["chosen"])
+
+    def test_no_stale_setup_file_beside_a_refusal(self):
+        st = moe_stats(CLEAN)
+        with tempfile.TemporaryDirectory() as d:
+            D.write_outputs(D.decide(st), st, d)
+            before = {p.name: p.read_bytes() for p in Path(d).iterdir()}
+            st.layers[1]["gains"]["latent"]["lossless"] = []
+            with self.assertRaisesRegex(FileExistsError, "gains.json"):
+                D.write_outputs(D.decide(st), st, d)
+            self.assertEqual(before, {p.name: p.read_bytes() for p in Path(d).iterdir()})
+
     def test_router(self):
         for agree, in_band, out_band, want in ((9995, 5, 0, "accept"), (9950, 50, 0, "review"),
                                               (9999, 0, 1, "review"), (9800, 200, 0, "lean")):

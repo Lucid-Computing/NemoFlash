@@ -54,7 +54,7 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 | [#31](https://github.com/AbdelStark/NemoFlash/issues/31) | RFC 0009: card-aware memory constants (NEMOFLASH_CARD_BYTES) | paper | 0009 | - | written, not run: series 6 |
 | [#32](https://github.com/AbdelStark/NemoFlash/issues/32) | RFC 0009: additive room rule in hbm_estimate.py and the slot regression test | paper | 0009, 0010 | - | written: `hbm_estimate.py --room-rule additive` |
 | [#33](https://github.com/AbdelStark/NemoFlash/issues/33) | RFC 0009: memory measurements M-1 to M-7 on toys at full width | run | 0009 | #31, #15, #39, #44 | - |
-| [#34](https://github.com/AbdelStark/NemoFlash/issues/34) | RFC 0012 V1: Ultra's config resolves natively in the writer venv | paper | 0012 | - | written, not run: `tools/writer_v1.py` |
+| [#34](https://github.com/AbdelStark/NemoFlash/issues/34) | RFC 0012 V1: Ultra's config resolves natively in the writer venv | paper | 0012 | - | done 2026-12-22: RFC 0012 |
 | [#35](https://github.com/AbdelStark/NemoFlash/issues/35) | Rung 4 items 1-2 on mu-2, mu-3 and mu-7 (check, draw, CPU = GPU) | run | 0014 | #39, #44, #40, #15 | - |
 | [#36](https://github.com/AbdelStark/NemoFlash/issues/36) | RFC 0010 G3: index --hiding on a mini-Ultra toy | run | 0010 | #35 | - |
 | [#37](https://github.com/AbdelStark/NemoFlash/issues/37) | RFC 0005 spike: why scan.py:42 is strict, the seat audit and joined's additivity | paper | 0005 | - | written: `docs/research/05-mamba-spike.md` |
@@ -66,11 +66,11 @@ Milestones M1 and M2 run in parallel (SPEC §9), so a task can wait on one in th
 
 | Issue | Task | Kind | RFCs | Waits on | Status |
 |---|---|---|---|---|---|
-| [#38](https://github.com/AbdelStark/NemoFlash/issues/38) | RFC 0005 B2: Scan.ok to heads <= 256 and members < 256; re-prove wide, forced and total | paper | 0005 | #37 | written, not run, not built: `[rfc0005 1/3]` |
-| [#40](https://github.com/AbdelStark/NemoFlash/issues/40) | RFC 0005 B3: addStates over member halves (option c) and the cards line | paper | 0005 | #37 | written, not run, not compiled: `[rfc0005 2/3]` |
+| [#38](https://github.com/AbdelStark/NemoFlash/issues/38) | RFC 0005 B2: Scan.ok to heads <= 256 and members < 256; re-prove wide, forced and total | paper | 0005 | #37 | written; Lean built and `check.sh` passed 2026-12-22: `[rfc0005 1/3]` |
+| [#40](https://github.com/AbdelStark/NemoFlash/issues/40) | RFC 0005 B3: addStates over member halves (option c) and the cards line | paper | 0005 | #37 | written and compiled; ran at 256 heads in 8 groups only: `[rfc0005 2/3]` |
 | [#41](https://github.com/AbdelStark/NemoFlash/issues/41) | RFC 0005: scan_calls.py at 32 members against scan_model.py on P3 | run | 0005, 0014 | #40, #15 | - |
-| [#43](https://github.com/AbdelStark/NemoFlash/issues/43) | RFC 0006 B4: Experts.ok shared <= 2^14 and MixExpertsTotal.total.size | paper | 0006 | - | written, not run, not built: `[rfc0006 1/4]` |
-| [#45](https://github.com/AbdelStark/NemoFlash/issues/45) | lean/tools/check.sh on the fork with series 4-5 | run | 0005, 0006 | #38, #43, #40, #15 | - |
+| [#43](https://github.com/AbdelStark/NemoFlash/issues/43) | RFC 0006 B4: Experts.ok shared <= 2^14 and MixExpertsTotal.total.size | paper | 0006 | - | written; Lean built and `check.sh` passed 2026-12-22: `[rfc0006 1/4]` |
+| [#45](https://github.com/AbdelStark/NemoFlash/issues/45) | lean/tools/check.sh on the fork with series 4-5 | run | 0005, 0006 | #38, #43, #40, #15 | done 2026-12-22, twice: `fork/README.md` |
 | [#46](https://github.com/AbdelStark/NemoFlash/issues/46) | RFC 0006: hybrid reference tests at Ultra's MoE widths (latent 2048) | run | 0006 | #44, #15 | - |
 | [#47](https://github.com/AbdelStark/NemoFlash/issues/47) | Rung 4: every mini-Ultra member passes items 1-6; toys kept by Lean | run | 0014, 0011 | #35, #45 | - |
 

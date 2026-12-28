@@ -6,11 +6,13 @@ out/runs/<run-id>/MANIFEST.json, valid against schemas/manifest.schema.json:
 
   ID=$(tools/manifest.py id --machine P1 --step commit --target ultra-bf16)
   mkdir -p out/logs out/runs/$ID
-  tools/manifest.py begin $ID --step setup --machine P1 --heavy --fork-commit <sha> -- <command>
+  tools/manifest.py begin $ID --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command>
   nohup sh -c '<command>; echo "exit code $?"' > out/logs/$ID.log 2>&1 &
   tools/manifest.py watch $ID --pid $! &          # peak RSS of the tree and peak HBM per card, every 10 s
   tail -n 2 out/logs/$ID.log                      # poll
   tools/manifest.py end $ID                       # exit code, last line, wall time, cost; status done|failed
+
+  tools/manifest.py abandon $ID                   # only if the command never started
 
   tools/manifest.py validate FILE...              # exit 1 if any is invalid
   tools/manifest.py cost [DIR...]                 # GPU and CPU hours by milestone, machine and step (RFC 0016 §8)
@@ -40,9 +42,11 @@ SCHEMA = ROOT / "schemas" / "manifest.schema.json"
 LIMITS = ROOT / "configs" / "flashprove-limits.json"
 PIN = ROOT / "configs" / "ultra-checkpoint.sha256"
 OUT = Path(os.environ.get("NEMOFLASH_OUT", "out"))
-ENV_ALLOWED = ("PICK", "JOBS", "GB", "GPUS", "PROVE_BESIDE", "KL", "AHEAD")
-PRIVATE = re.compile(r"(^|[/\s=])(SITE|site)/private(/|\s|$)")
+ENV_ALLOWED = ("PICK", "JOBS", "GB", "GPUS", "PROVE_BESIDE", "KL", "AHEAD", "PLANNERS",
+               "NEMOFLASH_CARD_BYTES")
+PRIVATE = re.compile(r"(^|[^\w.-])(SITE|sites?)(/[^/\s]+)*/private(?![\w.-])")
 EXIT = re.compile(r"^exit code (-?\d+)\s*$")
+HEAVY = ("setup", "prove")  # sections 2 and 3: one at a time on a machine, and logs that stay private
 
 
 # --- validation: the subset of JSON Schema 2020-12 that the manifest schema uses -------------------
@@ -148,14 +152,21 @@ def _meminfo(key: str) -> int:
     return 0
 
 
-def gpus() -> list[dict]:
+def _gpu_rows(query: str) -> list[str]:
     if not shutil.which("nvidia-smi"):
         return []
-    q = "name,memory.total,ecc.mode.current,driver_version,uuid"
-    out = subprocess.run(["nvidia-smi", f"--query-gpu={q}", "--format=csv,noheader,nounits"],
+    out = subprocess.run(["nvidia-smi", f"--query-gpu={query}", "--format=csv,noheader,nounits"],
                          capture_output=True, text=True, timeout=60)
+    # Slurm can install nvidia-smi on a host but expose no devices to a CPU job.
+    if out.returncode == 6 and (out.stdout + out.stderr).strip() == "No devices were found":
+        return []
+    out.check_returncode()
+    return out.stdout.strip().splitlines()
+
+
+def gpus() -> list[dict]:
     cards = []
-    for line in out.stdout.strip().splitlines():
+    for line in _gpu_rows("name,memory.total,ecc.mode.current,driver_version,uuid"):
         name, mib, ecc, driver, uuid = (x.strip() for x in line.split(","))
         cards.append({"name": name, "memory_bytes": int(float(mib)) * 2**20, "ecc": ecc.lower() == "enabled",
                       "driver": driver, "uuid_hash": _digest(uuid)})
@@ -178,6 +189,10 @@ def pinned_model() -> dict:
     head = PIN.read_text().splitlines()[0]
     m = re.match(r"# (\S+) at revision ([0-9a-f]{40})", head)
     return {"repo": m.group(1), "revision": m.group(2), "weights": "released"}
+
+
+def environment() -> dict:
+    return {k: os.environ[k] for k in ENV_ALLOWED if k in os.environ}
 
 
 def now() -> str:
@@ -209,7 +224,7 @@ def running_heavy(machine: str) -> list[str]:
             m = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        if m.get("status") == "running" and m.get("heavy") and m.get("hardware", {}).get("machine") == machine:
+        if m.get("status") in ("running", "resumed") and m.get("heavy") and m.get("hardware", {}).get("machine") == machine:
             out.append(m["run_id"])
     return out
 
@@ -221,6 +236,9 @@ def begin(a) -> int:
     machine = a.run_id.split("-")[1] if a.run_id.count("-") else ""
     if a.machine and a.machine != machine:
         print(f"manifest: --machine {a.machine} disagrees with the run ID's {machine!r}", file=sys.stderr)
+        return 1
+    if a.step in HEAVY and not (a.heavy and a.secret_log):
+        print(f"manifest: a {a.step} run needs --heavy and --secret-log", file=sys.stderr)
         return 1
     if a.heavy and (busy := running_heavy(machine)):
         print(f"manifest: {machine} already runs {busy[0]}; one heavy run at a time", file=sys.stderr)
@@ -237,7 +255,7 @@ def begin(a) -> int:
         "upstream_pin": json.loads(LIMITS.read_text())["upstream_commit"], "model": model, "key": a.key,
         **({"milestone": a.milestone} if a.milestone else {}),
         "hardware": hardware(machine), "command": a.command, "cwd": str(Path.cwd()),
-        "env": {k: os.environ[k] for k in ENV_ALLOWED if k in os.environ},
+        "env": environment(),
         "started_at": now(), "ended_at": None, "wall_seconds": None, "exit_code": None, "last_line": None,
         "peak_rss_bytes": None, "peak_hbm_bytes": None, "secret_log": a.secret_log, "log_sha256": None,
         "inputs": [], "outputs": [],
@@ -276,11 +294,8 @@ def tree_rss(pid: int) -> int:
 
 
 def hbm_used() -> list[int] | None:
-    if not shutil.which("nvidia-smi"):
-        return None
-    out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-                         capture_output=True, text=True, timeout=60).stdout
-    return [int(float(x)) * 2**20 for x in out.split()]
+    rows = _gpu_rows("memory.used")
+    return [int(float(x)) * 2**20 for x in rows] or None
 
 
 def alive(pid: int) -> bool:
@@ -293,8 +308,8 @@ def alive(pid: int) -> bool:
 
 def watch(a) -> int:
     while alive(a.pid):
-        m = read(a.run_id)
         rss, hbm = tree_rss(a.pid), hbm_used()
+        m = read(a.run_id)  # after the slow part, so that a run ended meanwhile isn't written back as running
         m["peak_rss_bytes"] = max(m["peak_rss_bytes"] or 0, rss)
         if hbm is not None:
             old = m["peak_hbm_bytes"] or [0] * len(hbm)
@@ -306,22 +321,26 @@ def watch(a) -> int:
 
 
 def tail(log: Path) -> tuple[int | None, str | None]:
-    """The code of the last `exit code N` line, and the last non-empty line before it, whole."""
-    lines = log.read_text(errors="replace").splitlines()
-    for i in range(len(lines) - 1, -1, -1):
-        if m := EXIT.match(lines[i]):
-            before = next((x for x in reversed(lines[:i]) if x.strip()), None)
-            return int(m.group(1)), before
-    return None, next((x for x in reversed(lines) if x.strip()), None)
+    """The code of an `exit code N` line that ends the log, and the last non-empty line before it, whole."""
+    lines = [x for x in log.read_text(errors="replace").splitlines() if x.strip()]
+    if lines and (m := EXIT.match(lines[-1])):
+        return int(m.group(1)), lines[-2] if lines[1:] else None
+    return None, lines[-1] if lines else None
 
 
-def end(a) -> int:
+def finish(a) -> tuple[int, dict | None]:
+    """The finished record of a run, checked but not written, so that a caller can check more first."""
     m = read(a.run_id)
+    if m["status"] not in ("running", "resumed"):
+        print(f"manifest: {a.run_id} already ended as {m['status']}", file=sys.stderr)
+        return 1, None
     log = Path(a.log) if a.log else OUT / "logs" / f"{a.run_id}.log"
     code, last = tail(log)
     if code is None:
         print(f"manifest: {log} has no 'exit code' line yet; the run may still go on", file=sys.stderr)
-        return 3
+        return 3, None
+    if last and PRIVATE.search(last):
+        last = "withheld: the last line names a private folder"
     start = datetime.fromisoformat(m["started_at"].replace("Z", "+00:00"))
     wall = (datetime.now(timezone.utc) - start).total_seconds()
     hours = wall / 3600
@@ -331,10 +350,31 @@ def end(a) -> int:
           "gpu_hours": round(hours * len(m["hardware"]["gpus"]), 3), "cpu_core_hours": round(hours * cores, 3)}
     if errors := validate(m):
         print("manifest: invalid:\n  " + "\n  ".join(errors), file=sys.stderr)
+        return 1, None
+    return 0, m
+
+
+def say(m) -> None:
+    """After the record is written: a closed pipe must not cost it."""
+    print(f"{m['run_id']}: exit code {m['exit_code']}")
+    print(m["last_line"] or "")
+
+
+def end(a) -> int:
+    code, m = finish(a)
+    if m:
+        write(m)
+        say(m)
+    return code
+
+
+def abandon(a) -> int:
+    """Close a manifest whose command never started, so that it doesn't hold the machine."""
+    m = read(a.run_id)
+    if m["status"] not in ("running", "resumed") or m["peak_rss_bytes"] is not None:
+        print(f"manifest: {a.run_id} started or has ended; use end", file=sys.stderr)
         return 1
-    write(m)
-    print(f"{m['run_id']}: exit code {code}")
-    print(last or "")
+    write(m | {"status": "abandoned", "ended_at": now()})
     return 0
 
 
@@ -418,6 +458,9 @@ def main(argv: list[str]) -> int:
     e.add_argument("run_id")
     e.add_argument("--log")
 
+    n = sub.add_parser("abandon", help="close the manifest of a command that never started")
+    n.add_argument("run_id")
+
     v = sub.add_parser("validate")
     v.add_argument("files", nargs="+")
 
@@ -425,7 +468,8 @@ def main(argv: list[str]) -> int:
     c.add_argument("dirs", nargs="*", default=[str(OUT / "runs"), str(ROOT / "runs")])
 
     a = ap.parse_args(argv)
-    return {"id": new_id, "begin": begin, "watch": watch, "end": end, "validate": check_files, "cost": cost}[a.cmd](a)
+    return {"id": new_id, "begin": begin, "watch": watch, "end": end, "abandon": abandon,
+            "validate": check_files, "cost": cost}[a.cmd](a)
 
 
 if __name__ == "__main__":

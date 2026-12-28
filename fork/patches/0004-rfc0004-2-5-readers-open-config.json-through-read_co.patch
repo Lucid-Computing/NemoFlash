@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 08:27:29 +0000
-Subject: [PATCH 04/23] [rfc0004 2/5] readers: open config.json through
+Subject: [PATCH 04/24] [rfc0004 2/5] readers: open config.json through
  read_config
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: NemoFlash maintainers <maintainers@nemoflash.invalid>
 Date: Sun, 20 Dec 2026 09:32:43 +0000
-Subject: [PATCH 12/23] [rfc0006 1/4] lean: shared hidden to 2^14 in Experts.ok
+Subject: [PATCH 12/24] [rfc0006 1/4] lean: shared hidden to 2^14 in Experts.ok
 
 Why: Nemotron 3 Ultra's shared expert has 10240 neurons, and
 Experts.ok (lean/KL/MixExperts.lean:14) takes 2^13. One theorem reads
@@ -59,15 +59,15 @@ index 7f816814..0ca007a0 100644
  /-! ## The function -/
  section
 diff --git a/lean/README.md b/lean/README.md
-index 4f72474b..859150ab 100644
+index 0f4a7a73..66b8e6f9 100644
 --- a/lean/README.md
 +++ b/lean/README.md
 @@ -48,7 +48,7 @@ This takes Lean 4.33.1, checks every proof, prints the axioms of each top theore
      export LEAN_NUM_THREADS=7
      for m in SpecPlaced Bf16FitStore MemberIntsBounds; do lake build KL.$m; done; lake build
  
--`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `805df0a550a2fce21e676231bdc34ee36591f6ffa2271554fc28cc5fd75473e7`.
-+`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `12b71f08f80d5d0bfb890475d4e5b46b45f4e55565b7dcebba2cd6ff069a7790`.
+-`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `013e275eed1b42f18d210c90cb971bdbd70579b2b438cba1f5dddbc296797071`.
++`bash tools/check.sh` builds in this way, fails on `sorry`, and adds the sums, a walk of the axioms under every theorem and a replay of every file in Lean's kernel. It trusts a build that it finds, and says so. It doesn't stop all that a hostile author could do (GAPS.md, 7). It holds Library/AsPublished to FlashProve 0.16.0's files, three of them without the words of reworded comments: their sums in tools/published.sums are what the script's second sed gives on the originals (CREDITS.md has the whole sums). The sum of the sources is `2829a2e98d537ce275d19b5ebbfb8a31ddb56543e9e58252973b953c5e2750fc`.
  
  On 12 cores and 32 GB sources of half the size (format I) passed once in about three hours, with 2.5 GB left, and once didn't end; these haven't been tried there. Run nothing beside it. Files that run out of memory are replayed alone.
  

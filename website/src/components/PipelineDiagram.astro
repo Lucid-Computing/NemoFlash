@@ -96,11 +96,11 @@ const stages = [
     rfc: 'RFC 0011',
     rfcHref: '/rfcs/0011-lean-keep-listing-and-trust/',
     summary:
-      'Anyone can verify both proofs without weights or GPUs: a 3-minute Docker --quick check runs on Anthropic’s unchanged FlashProve binaries (checking generic IOP consistency against the prover-supplied key without Lean), while a full x86-64 Linux reproduction derives the verifier key from the three source texts with Lean in ~2 h (45.98 GiB / 49.37 GB RSS) and runs both Lean klv and Rust fv in 25.6 s.',
+      'With the archive and source, you can check both proofs on CPU without loading the weights. The Docker --quick check uses the supplied verifier key and skips Lean. On x86-64 Linux, deriving the key from the model, constraints and parameters took about two hours. Checking the one-reply proof with Lean and Rust took another 25.6 seconds on a separate machine.',
     specs: [
       { k: 'Cross-Host CPU Verify', v: '25.648 s (Machine-B, Lean)' },
       { k: 'Key Derivation (Lean)', v: '1h 57m (96 thr, 45.98 GiB)' },
-      { k: 'Verifier Key SHA-256', v: 'fbb40e66…9cbd2409' },
+      { k: 'Verifier key ID', v: 'fbb40e66…9cbd2409' },
       { k: 'Tamper Refusal', v: '1-bit reply & proof edits → NO' },
     ],
   },

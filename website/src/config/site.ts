@@ -1,7 +1,7 @@
 /**
  * Central configuration and verified proof-bundle facts for the NemoFlash site.
  *
- * Every numerical figure, SHA-256 digest, and caveat here is sourced verbatim from:
+ * Sources for measurements, file hashes, FlashProve identifiers and limitations include
  *   - nemoflash-ultra-proofs/claims.json, START-HERE.md, manifest.json, overhead/report-output.txt
  *   - docs/SPEC.md, rfcs/0018-reversible-ultra-ingest.md, rfcs/0019-ultra-weight-files.md
  *   - Verified competitive landscape & archive split dossier (2026-12-28)

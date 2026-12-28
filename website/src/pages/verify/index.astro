@@ -15,7 +15,7 @@ const tocHeadings = [
   { depth: 3, slug: 'track-full-lean', text: 'Track B: Full Lean + key derivation' },
   { depth: 3, slug: 'track-overhead', text: 'Track C: Recompute overhead numbers' },
   { depth: 2, slug: 'tamper-checks', text: '3. Negative tamper-refusal checks' },
-  { depth: 2, slug: 'pinned-digests', text: '4. Pinned SHA-256 digests' },
+  { depth: 2, slug: 'pinned-digests', text: '4. File hashes, commits and FlashProve IDs' },
   { depth: 2, slug: 'trust-boundaries', text: '5. What verification proves (and leaves out)' },
 ];
 
@@ -54,20 +54,20 @@ RECHECKED with Lean, on a verifier key derived just now in WORK: the verifier pa
 RECHECKED with Lean, on a verifier key derived in WORK by an earlier run: the verifier passed this proof and refused both changed copies.
 ALL DONE`;
 
-const digestRows = [
-  { name: 'Proof archive tarball (nemoflash-ultra-proofs.tar.gz)', sha: ARCHIVE_PARTS.tarballSha256 },
-  { name: 'Verifier key (vk, 8-slot ultra-1k-8.par)', sha: PROOFS.verifierKey },
-  { name: 'Spec digest (fp spec)', sha: PROOFS.specDigest },
-  { name: 'Tokenizer / text digest', sha: PROOFS.textDigest },
-  { name: 'Proof 1: proofs/one-reply/given/proof (18,435,474 B)', sha: PROOFS.oneReply.proofSha256 },
-  { name: 'Proof 1: model commitment (secret PRF key)', sha: PROOFS.oneReply.modelCommitment },
-  { name: 'Proof 2: proofs/eight-replies/given/proof (18,433,394 B)', sha: PROOFS.eightReplies.proofSha256 },
-  { name: 'Proof 2: model commitment (--published key)', sha: PROOFS.eightReplies.modelCommitment },
-  { name: 'Upstream FlashProve commit (v0.20.0)', sha: SITE_CONFIG.pins.upstreamCommit },
-  { name: 'Fork commit (27 patches; Proof 2 adds verify/published.patch)', sha: SITE_CONFIG.pins.forkCommit },
-  { name: 'Source 232-shard NVIDIA manifest (rev 77df655d)', sha: SITE_CONFIG.pins.sourceManifestSha256 },
-  { name: 'Derived 232-shard rescaled manifest (RFC 0018)', sha: SITE_CONFIG.pins.derivedManifestSha256 },
-  { name: 'Lean check.sh suite replay sum (3,428 files)', sha: SITE_CONFIG.pins.leanSuiteSum },
+const pinRows = [
+  { name: 'Proof archive tarball (nemoflash-ultra-proofs.tar.gz)', value: ARCHIVE_PARTS.tarballSha256 },
+  { name: 'Verifier key (vk, 8-slot ultra-1k-8.par)', value: PROOFS.verifierKey },
+  { name: 'Spec digest (fp digest)', value: PROOFS.specDigest },
+  { name: 'Tokenizer / text digest', value: PROOFS.textDigest },
+  { name: 'Proof 1: proofs/one-reply/given/proof (18,435,474 B)', value: PROOFS.oneReply.proofSha256 },
+  { name: 'Proof 1: model commitment (secret PRF key)', value: PROOFS.oneReply.modelCommitment },
+  { name: 'Proof 2: proofs/eight-replies/given/proof (18,433,394 B)', value: PROOFS.eightReplies.proofSha256 },
+  { name: 'Proof 2: model commitment (--published key)', value: PROOFS.eightReplies.modelCommitment },
+  { name: 'Upstream FlashProve commit (v0.20.0)', value: SITE_CONFIG.pins.upstreamCommit },
+  { name: 'Fork commit (27 patches; Proof 2 adds verify/published.patch)', value: SITE_CONFIG.pins.forkCommit },
+  { name: 'Source 232-shard NVIDIA manifest (rev 77df655d)', value: SITE_CONFIG.pins.sourceManifestSha256 },
+  { name: 'Derived 232-shard rescaled manifest (RFC 0018)', value: SITE_CONFIG.pins.derivedManifestSha256 },
+  { name: 'Lean check.sh suite replay sum (3,428 files)', value: SITE_CONFIG.pins.leanSuiteSum },
 ];
 ---
 
@@ -329,10 +329,12 @@ const digestRows = [
           </table>
         </div>
 
-        <h2 id="pinned-digests">4. Pinned SHA-256 digests</h2>
+        <h2 id="pinned-digests">4. File hashes, commits and FlashProve IDs</h2>
         <p>
-          Click any digest button below to copy the exact hexadecimal value for automated scripts or
-          independent comparison against Discussion #{SITE_CONFIG.discussionsNumber}.
+          Use SHA-256 for the archive, proof files and shard manifests. For the Lean source
+          sum, run <code>bash lean/tools/check.sh sum</code> in the pinned fork. Compare commits
+          with Git and FlashProve IDs with the verifier output or each bundle’s
+          <code>commitments.json</code>.
         </p>
 
         <div class="table-scroll">
@@ -340,21 +342,21 @@ const digestRows = [
             <thead>
               <tr>
                 <th>Artifact</th>
-                <th>SHA-256 / Commit</th>
+                <th>Value (hex)</th>
                 <th>Copy</th>
               </tr>
             </thead>
             <tbody>
-              {digestRows.map((row) => (
+              {pinRows.map((row) => (
                 <tr>
                   <td>{row.name}</td>
-                  <td class="mono" style="font-size: 0.76rem; word-break: break-all;">{row.sha}</td>
+                  <td class="mono" style="font-size: 0.76rem; word-break: break-all;">{row.value}</td>
                   <td>
                     <button
                       type="button"
                       class="copy-btn"
-                      data-copy-code={row.sha}
-                      aria-label={`Copy hash for ${row.name}`}
+                      data-copy-code={row.value}
+                      aria-label={`Copy value for ${row.name}`}
                     >
                       <span class="copy-btn-text">Copy</span>
                     </button>

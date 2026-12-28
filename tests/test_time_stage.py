@@ -86,6 +86,16 @@ class Stage(unittest.TestCase):
             self.assertIn("environment differs", self.capture(3).stderr)
         self.assertFalse(any(self.d.iterdir()))
 
+    def test_cpu_count_and_source_must_match_begin(self):
+        self.begin()
+        m = audit.read(self.live)
+        for count, source in ((32, "SLURM_CPUS_ON_NODE"), (64, "affinity")):
+            m["hardware"].update(allocated_cpus=count, cpu_count_source=source)
+            self.live.write_text(json.dumps(m))
+            with mock.patch.dict(os.environ, SLURM_CPUS_ON_NODE="64"):
+                self.assertIn("CPU allocation differs", self.capture(3).stderr)
+            self.assertFalse(any(self.d.iterdir()))
+
     def test_heavy_stages_need_both_marks(self):
         for stage in ("setup", "prove"):
             self.stage = stage
@@ -120,6 +130,25 @@ class Stage(unittest.TestCase):
         self.live.write_text(json.dumps(m))
         self.capture(0)
         self.assertEqual(audit.read(self.live)["outputs"][0]["sha256"], audit.sha(output))
+
+    def test_interruption_after_exit_before_evidence_cannot_be_closed_as_done(self):
+        self.begin()
+        old = os.getcwd()
+        os.chdir(self.base)
+        self.addCleanup(os.chdir, old)
+        with mock.patch.object(time_stage.manifest, "OUT", self.base), \
+                mock.patch.dict(os.environ, NEMOFLASH_OUT=str(self.base)), \
+                mock.patch.object(time_stage, "save", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            time_stage.capture(self.d, self.stage, self.ident, self.cmd)
+        self.assertFalse((self.d / "control.timing.json").exists())
+        with mock.patch.object(audit.manifest, "OUT", self.base), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(audit.manifest.main(["abandon", self.ident]), 1)
+            self.assertEqual(audit.manifest.main(["end", self.ident, "--log", str(self.d / "control.log")]), 1)
+        m = audit.read(self.live)
+        self.assertEqual((m["status"], m["exit_code"], audit.manifest.validate(m)), ("halted", 0, []))
+        self.assertIn("incomplete capture", m["notes"])
 
     def test_a_halted_run_cannot_be_ended_as_done(self):
         self.begin()

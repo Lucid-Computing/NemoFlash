@@ -2,9 +2,9 @@
 """Time one explicitly supplied command from one_request.py in an active manifest.
 
 Run in the operator's FlashProve checkout, with NEMOFLASH_OUT set as for manifest.py.
-First call manifest.py begin with the exact command, step and key per one_request.py.
-Then run this helper under the allocation in place of that command, with the
-same environment. Only the variables that manifest.py allows are compared, so
+Inside the allocation call manifest.py begin with the exact command, step and key per one_request.py.
+Run this helper in the same allocation in place of that command. It compares
+the recorded CPU count and its source and the manifest's allow-listed variables, so
 CUDA_VISIBLE_DEVICES and the like are up to you. For control and run it records the SHA-256 of the replies. For example
 
     python3 /path/to/tools/time_stage.py D control ID -- ./fp run SITE D/asked D/control-replies
@@ -68,9 +68,14 @@ def measure(command, run_id, log, stderr, stamp=None):
 
 
 def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescaled=False, ultra_files=False):
+    require(re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-P[123]-[a-z0-9-]+", run_id), "invalid run ID")
+    with manifest.owner(run_id):
+        return _capture(d, stage, run_id, command, private_log, trusted, rescaled, ultra_files)
+
+
+def _capture(d, stage, run_id, command, private_log, trusted, rescaled, ultra_files):
     require(stage == "setup" or not ultra_files and not any(x.partition("=")[0] == "--ultra-files" for x in command),
             "--ultra-files applies to setup capture only")
-    require(re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-P[123]-[a-z0-9-]+", run_id), "invalid run ID")
     m = manifest.read(run_id)
     require(not manifest.validate(m) and m["status"] == "running" and m["run_id"] == run_id
             and m["command"] == command and m["step"] == STEPS[stage] and m["cwd"] == str(Path.cwd())
@@ -78,6 +83,9 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
             "expected the active Ultra manifest for this exact command and directory")
     require(stage not in manifest.HEAVY or m["heavy"] and m["secret_log"], f"begin {stage} with --heavy and --secret-log")
     require(m.get("env", {}) == manifest.environment(), "the environment differs from the one at manifest begin")
+    if "allocated_cpus" in m["hardware"]:
+        require(manifest.cpu_allocation() == (m["hardware"]["allocated_cpus"], m["hardware"]["cpu_count_source"]),
+                "the CPU allocation differs from the one at manifest begin")
     require(d.is_dir() and d == d.resolve(), "expected a canonical absolute operator directory")
     timing, record = d / f"{stage}.timing.json", d / f"{stage}.json"
     require(not any(p.exists() or p.is_symlink() for p in (timing, record)), "stage already recorded")
@@ -105,10 +113,13 @@ def capture(d, stage, run_id, command, private_log=None, trusted=None, *, rescal
     with ExitStack() as stack:
         stdout = stack.enter_context(log.open("x+b"))
         stderr = stack.enter_context((d / "verify.stderr").open("xb")) if stamp else subprocess.STDOUT
+        # Survives loss of the owner lock if the helper dies before it saves evidence.
+        manifest.path_of(run_id).with_name(".capture").touch(exist_ok=False)
         if stage == "setup":
             manifest.write(m)  # only now: a log that can't be opened leaves the manifest fit for another try
         interval, sampler = measure(command, run_id, stdout, stderr, stamp)
-    failed, completed = manifest.finish(argparse.Namespace(run_id=run_id, log=log))
+    failed, completed = manifest.finish(argparse.Namespace(run_id=run_id, log=log),
+                                        ended=datetime.fromisoformat(interval["ended_at"]))
     require(not failed, "manifest end failed")
     why = None
     if sampler:

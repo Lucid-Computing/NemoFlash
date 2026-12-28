@@ -1,10 +1,10 @@
 ---
 rfc: 0016
 title: Operations, runbooks and provenance
-status: draft
+status: review
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-28
 depends-on: [0003]
 supersedes: []
 milestone: M0
@@ -63,20 +63,24 @@ This RFC turns that discipline into runbooks for each step on P1 and P2: machine
 ### 2. The long-command contract
 
 ```
-mkdir -p out/logs out/runs/$ID
-tools/manifest.py begin $ID --step <step> --machine P1 --fork-commit <sha> [--heavy] [--secret-log] -- <command>   # writes MANIFEST.json (status: running)
-nohup sh -c '<command>; echo "exit code $?"' > out/logs/$ID.log 2>&1 &
-tools/manifest.py watch $ID --pid $! &                                  # peaks, every 10 s, until the run ends
-tail -n 2 out/logs/$ID.log                                              # poll
-tools/manifest.py end $ID                                               # reads exit code and last line, peaks; status: done|failed
+export NEMOFLASH_OUT=/absolute/path/to/out
+mkdir -p "$NEMOFLASH_OUT/logs"
+LOG="$NEMOFLASH_OUT/logs/$ID.log"
+python3 tools/manifest.py begin "$ID" --step <step> --machine P1 --fork-commit <sha> [--heavy] [--secret-log] -- <command>
+nohup sh -c 'sh -c "$1"; printf "\nexit code %s\n" "$?"' run '<command>' > "$LOG" 2>&1 &
+python3 tools/manifest.py watch "$ID" --pid $! &
+tail -n 2 "$LOG"
+python3 tools/manifest.py end "$ID"  # after the process exits
 ```
 
 - This is upstream's pattern [up: `AGENTS.md:18-23`] wrapped by `tools/manifest.py`, a new tool of this repository [ours].
-- `begin` records the static fields.
+- [ours] Run `begin` and the command in the same allocation. Use one absolute `NEMOFLASH_OUT` per machine across all checkouts. File locks cover only that directory. A heavy run requires an absolute path. Stop if `begin` fails.
+- [ours] For the one-request experiment use `tools/time_stage.py` in place of the wrapper, sampler and `end`. It checks the recorded CPU count and source, the allow-listed environment variables and the exact command. It owns finalization until the capture ends.
 - A sampler (`tools/manifest.py watch $ID --pid $!`, started after the `nohup` line, since `begin` runs before the command has a process) records peak RSS of the process tree and peak HBM per card every 10 s, from `/proc` and `nvidia-smi --query-gpu=memory.used`. A process that has ended but is not yet reaped counts as ended.
-- `end` parses `exit code N`, which must be the log's last non-empty line, and the line before it. It refuses a run that has already ended.
+- [ours] After a failed HBM query the sampler continues recording RSS and retries HBM at the next interval. It marks HBM samples incomplete and returns a failure to the timing helper. The resulting HBM maximum is only a lower bound. Omit it from measured peak claims.
+- `end` requires a newline-terminated `exit code N` as the last non-empty line. It refuses a live tracked process, an active timing capture or a run that has already ended.
 - `begin` refuses a `setup` or `prove` run without `--heavy` and `--secret-log`. `abandon` closes the manifest of a command that never started, so that it doesn't hold the machine.
-- **One heavy run per machine**, because "two don't fit in memory" [up: `AGENTS.md:18`]. `begin` refuses to start if another manifest on the machine has `status: running` and `heavy: true`.
+- **One heavy run per machine**, because "two don't fit in memory" [up: `AGENTS.md:18`]. Admission and sampler updates use a file lock under `out/runs`. Both running and resumed heavy runs hold the machine. The sampler records the PID, boot digest and process start ticks in a local `.process` file outside the manifest.
 
 ### 3. Manifest schema
 
@@ -128,6 +132,8 @@ The fields required by AGENTS.md are: the fork commit and upstream pin, the mode
         "cuda": {"type": "string"},
         "cpu": {"type": "string"},
         "cores": {"type": "integer"},
+        "allocated_cpus": {"type": "integer"},
+        "cpu_count_source": {"enum": ["SLURM_CPUS_ON_NODE", "SLURM_JOB_CPUS_PER_NODE", "SLURM_CPUS_PER_TASK", "affinity", "host"]},
         "host_ram_bytes": {"type": "integer"},
         "swap_bytes": {"type": "integer", "const": 0}
       }
@@ -227,7 +233,10 @@ Each runbook lists, in order: machine, preconditions, command, resources [est un
 
 ### 5. Resumability
 
-- A stopped run resumes by calling the same command on the same folder [up: `AGENTS.md:25`]. The new manifest sets `resumes` to the old run ID and `status: resumed`.
+- [ours] A log without a final exit marker leaves the run active. Confirm independently that the job and all its children have stopped, including any requeue. A PID check on another machine cannot establish that. Then run `python3 tools/manifest.py halt ID --confirmed-stopped` with `--log FILE` for a non-default log. If no log exists, explicitly add `--no-log`. The tool refuses a known live process or a valid exit marker. A log predating the run cannot establish completion. Use the same confirmed-stop procedure for that case.
+- [ours] Use `end` for a complete log. If the timing helper died after command exit but before finalization, the persistent `.capture` marker makes manual `end` preserve the exit code while recording `halted`. The command returns a failure because the evidence is incomplete.
+- [ours] For a missing or stale exit marker the interrupted manifest retains its peaks and any log digest. It records `halted`, the time of the operator's decision and null exit code, duration and costs. This releases the machine in the tracker. It neither certifies a step nor authorizes a restart. The operator must resolve any site incident first.
+- A stopped run resumes by calling the same command on the same folder [up: `AGENTS.md:25`]. [ours] The pipeline refuses automatic resumption of a halted step. After incident resolution, for an operation that supports resuming, repeat §2 by hand with a fresh ID and log. Add `--resumes OLD_ID` before `--` in `manifest.py begin` and leave the site, command and provider state paths unchanged. The new status is `resumed`. Use a fresh capture for `time_stage.py`. Its evidence requires a running, unresumed manifest.
 - **Never delete a run folder.** If a step names a folder that a broken step left, stop and ask the user: "It can hold secret keys and unchecked proofs" [up: `AGENTS.md:25`].
 - Never use `rm`, `chmod`, `chown` or `sudo` to get past an error [up: `AGENTS.md:29`].
 - `SITE/private` is never copied, backed up or restored. "Never copy it or put an older state back: proofs would then show the weights" [up: `run/README.md:59`]. Backups therefore cover `out/runs`, `out/logs` (subject to §7), PKs and public outputs only.
@@ -237,7 +246,7 @@ Each runbook lists, in order: machine, preconditions, command, resources [est un
 | Incident | Detection | Immediate action | Follow-up |
 |---|---|---|---|
 | **FALSE** (exit 4) from any test or verifier | exit code | Stop all runs; keep every file; no retry | Soundness review (soundness-reviewer agent and a human); RFC 0014 flake policy item 1; disclose upstream if it reproduces on the pin |
-| **HALTED** | `SITE/private/HALTED` says why: a refused proof, a lost mask, a crash or a silent writer [up: `run/README.md:74`] | Do not remove HALTED; do not change `--log` [up: `AGENTS.md:31`]; record the reason in the manifest (`status: halted`) | A human reads the cause. HALTED/REFUSED "may go once the cause is mended" [up: `run/README.md:76`], and only by a maintainer |
+| **HALTED** | `SITE/private/HALTED` says why: a refused proof, a lost mask, a crash or a silent writer [up: `run/README.md:74`] | Do not remove HALTED; do not change `--log` [up: `AGENTS.md:31`]; record the reason and run ID in the incident report without private details. For a complete exit marker use `end` and preserve the actual exit status. For an interruption see §5. A manifest status never clears the site incident | A human reads the cause. HALTED/REFUSED "may go once the cause is mended" [up: `run/README.md:76`], and only by a maintainer |
 | **OOM** (kernel OOM-kill or CUDA OOM) | exit code, `dmesg`, peaks in the manifest | Leave the folder; do not start a second run | Compare peaks with RFC 0009's plan; fix by fit/room or a larger machine, never by deleting state; then resume |
 | **ECC** (uncorrectable or row-remap pending) | `nvidia-smi -q -d ECC,ROW_REMAPPER`, `dmesg` Xid 48/63/64/94/95 | Stop heavy runs on P1; mark affected manifests `incident` | Reset or replace the card; re-run the GPU test of R5's publication gate; results from the affected window are invalid unless re-verified |
 | **Disk full** | `df`, write errors | Stop; free only non-run files (caches, old builds) | Re-plan the disk budget (RFC 0003) |
@@ -259,10 +268,11 @@ Each incident gets `incidents/<date>-<slug>.md` in this repository: timeline, ma
 
 ### 8. Cost tracking
 
-- `gpu_hours` = wall hours × cards held. `cpu_core_hours` = wall hours × cores requested (`JOBS` or the machine's cores).
+- [ours] `gpu_hours` = wall hours × cards held. `cpu_core_hours` = wall hours × logical CPUs allocated to this run. Operation time starts at `begin` and ends at the final log write (the exit marker) or at child exit for `time_stage.py`. Keep the original log and its modification time intact. Delays before calling `end` do not count. Scheduler billing and the monotonic command measurement are separate. `hardware.cores` records the host size. `hardware.allocated_cpus` and `hardware.cpu_count_source` record the count used for cost. `JOBS` controls parallelism. Older records without the pair retain their original accounting.
+- [ours] For a single-node job, prefer the [Slurm batch step's allocation](https://slurm.schedmd.com/sbatch.html#OPT_SLURM_CPUS_ON_NODE) (`SLURM_CPUS_ON_NODE`, accessed 2026-12-28). [ours] Fall back to the single-node job count, then the per-task count for one task. Without scheduler counts, use the process affinity, then the host count. The per-task, affinity and host fallbacks are estimates. Check `cpu_count_source` before using them for billing.
 - `tools/manifest.py cost` sums them by milestone and step into `ops/COSTS.md`.
 - **Budget** (`docs/SPEC.md` §9, RFC 0003 §9): ≈ 1 P1-week at M0, 0.5 at M1, 2–3 at M3, 2 at M4, 1 at M5, 0.5 at M6, i.e. ≈ 7–8.5 P1-weeks ≈ 9,400–11,400 GPU-hours, plus 25% contingency [est].
-- A milestone that reaches 80% of its GPU budget triggers a review before more runs.
+- A milestone that reaches 80% of its GPU budget triggers a review before more runs. [ours] The table flags runs with unknown costs. Reconcile them against scheduler accounting before using these totals for a budget decision. Until then use the interval from start to confirmed stop times allocated GPUs as a conservative upper bound for an interrupted single allocation.
 
 ### 9. Publication with digests
 
@@ -290,6 +300,7 @@ A reader verifies any artifact by digest against the signed `RELEASE.json`, then
 - **Soundness.** None directly. These procedures protect soundness by keeping trusted inputs away from the provider (R8) and by treating FALSE as an incident.
 - **Hiding.** The rule against copying `SITE/private` [up: `run/README.md:59`] is what keeps the proofs hiding; this RFC makes it operational.
 - **Trust.** Manifests are claims by us, not proofs. They make our numbers auditable, not trustworthy by themselves.
+- [ours] Interruption and allocation records change only the operator's accounting. **No proof, constraint, key or Lean definition changes.** No new keep, seal, klq or spec-check run is required. An interrupted record cannot satisfy a completion gate.
 
 ## Resource impact
 
@@ -302,13 +313,14 @@ A reader verifies any artifact by digest against the signed `RELEASE.json`, then
 - **M0.**
   - `schemas/manifest.schema.json` and `tools/manifest.py` exist.
   - `test_manifest.py` validates a fixture and rejects five malformed ones (missing field, bad hash, swap ≠ 0, secret path in the command, unknown step).
+  - [ours] Run `python3 -m unittest discover -s tests -p test_manifest.py -v` on Linux. A missing exit marker must hold the machine until explicit recovery. A live tracked process must prevent `end`, `halt` and `abandon` even after a sampler failure. A 64-CPU allocation on a 192-CPU host must charge 64 CPU-hours per hour.
   - R0 and R1 are run on P1 with manifests.
   - Upstream's route 5 on Super (M0's gate) is run under R5 to R8, and every [measured] number from it cites a manifest.
 - **Each later milestone.** All of its runs have manifests, and `ops/COSTS.md` is updated.
 
 **Status (2026-12-20).** `schemas/manifest.schema.json` (§3's block, which `tests/test_manifest.py` checks is the same) and `tools/manifest.py` (`id`, `begin`, `watch`, `end`, `validate`, `cost`) exist. The validator is dependency-free and refuses schema keywords it doesn't read. `test_manifest.py` validates a fixture, rejects the five malformed manifests above and nine more, and runs a manifest's life on a short command [ours]. Notes from writing it:
 - A run ID's middle part is a free label: §1's example `…-P1-commit-ultra-bf16` names no step value (a commit is the step `setup`).
-- `cost` sums by machine and step. The schema has no milestone field, so a sum by milestone needs one, or a table of run IDs.
+- `cost` sums by milestone, machine and step. It lists unknown costs and estimated allocation counts separately.
 - R0 and R1 are not run.
 
 ## Alternatives considered
@@ -324,7 +336,7 @@ A reader verifies any artifact by digest against the signed `RELEASE.json`, then
 
 ## Implementation status
 
-Written; no run has used it on P1 or P2.
+[measured] The 24 December one-reply archive contains manifests for P1 and P2. These historical records live with the proofs and are outside the cost tool’s default directories. In `records/one-reply/verify.json` (run `20261224T155553Z-P2-verify-ultra-JOB-2`, job number redacted, log `records/one-reply/verify.log`), the 28.0 s operation was charged at 192 host CPUs. `operator-client.json` records 64 allocated CPUs. [est] The corrected estimate is 28.0 × 64 / 3,600 ≈ 0.498 allocated CPU-hours. The archive retains the original 1.493. The verifier command itself took 25.648 s (`verify.timing.json`).
 - Manifests gain an optional `milestone` (M0 to M6), and `tools/manifest.py cost` sums by it.
 - `tools/pipeline.py` holds SPEC §9's steps as one table: machine, needs, command, budget, expectation and issue. It reads manifests to say which steps are done, ready or blocked. `run` wraps the long-command contract and refuses a heavy step without `--confirm MACHINE:NAME` [ours: `tests/test_pipeline.py`].
 - `ops/RUNBOOKS.md` is generated from that table, and `ops/site.example.json` lists the site words.

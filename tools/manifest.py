@@ -4,27 +4,33 @@
 Every long run (convert, plan, keep, commit, serve, prove, verify, tests) gets
 out/runs/<run-id>/MANIFEST.json, valid against schemas/manifest.schema.json:
 
-  ID=$(tools/manifest.py id --machine P1 --step commit --target ultra-bf16)
-  mkdir -p out/logs out/runs/$ID
-  tools/manifest.py begin $ID --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command>
-  nohup sh -c '<command>; echo "exit code $?"' > out/logs/$ID.log 2>&1 &
-  tools/manifest.py watch $ID --pid $! &          # peak RSS of the tree and peak HBM per card, every 10 s
-  tail -n 2 out/logs/$ID.log                      # poll
-  tools/manifest.py end $ID                       # exit code, last line, wall time, cost; status done|failed
+  export NEMOFLASH_OUT=/absolute/path/to/out    # use one tracker for all runs on a machine
+  ID=$(python3 tools/manifest.py id --machine P1 --step commit --target ultra-bf16)
+  mkdir -p "$NEMOFLASH_OUT/logs"
+  LOG="$NEMOFLASH_OUT/logs/$ID.log"
+  python3 tools/manifest.py begin "$ID" --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command>
+  nohup sh -c 'sh -c "$1"; printf "\\nexit code %s\\n" "$?"' run '<command>' > "$LOG" 2>&1 &
+  python3 tools/manifest.py watch "$ID" --pid $! &    # peak RSS of the tree and peak HBM per card
+  tail -n 2 "$LOG"
+  python3 tools/manifest.py end "$ID"                # after the process has exited
 
-  tools/manifest.py abandon $ID                   # only if the command never started
+  python3 tools/manifest.py abandon $ID                   # only if the command never started
+  python3 tools/manifest.py halt $ID --confirmed-stopped  # operator verified the job stopped without an exit marker
 
-  tools/manifest.py validate FILE...              # exit 1 if any is invalid
-  tools/manifest.py cost [DIR...]                 # GPU and CPU hours by milestone, machine and step (RFC 0016 §8)
+  python3 tools/manifest.py validate FILE...              # exit 1 if any is invalid
+  python3 tools/manifest.py cost [DIR...]                 # GPU and CPU hours by milestone, machine and step (RFC 0016 §8)
 
 `begin` refuses while another heavy run on this machine is `running` ("two don't fit in
 memory", upstream AGENTS.md), refuses a command that names a provider's private folder,
 and records the hardware it reads from /proc and nvidia-smi. Hostnames and GPU UUIDs are
-kept only as SHA-256 digests. Nothing here reads a log's content but its last lines.
+kept only as SHA-256 digests. Logs are hashed in place. Only the final status
+and last non-empty output line of a finished command go in the manifest.
 """
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -47,6 +53,7 @@ ENV_ALLOWED = ("PICK", "JOBS", "GB", "GPUS", "PROVE_BESIDE", "KL", "AHEAD", "PLA
 PRIVATE = re.compile(r"(^|[^\w.-])(SITE|sites?)(/[^/\s]+)*/private(?![\w.-])")
 EXIT = re.compile(r"^exit code (-?\d+)\s*$")
 HEAVY = ("setup", "prove")  # sections 2 and 3: one at a time on a machine, and logs that stay private
+ACTIVE = ("running", "resumed")
 
 
 # --- validation: the subset of JSON Schema 2020-12 that the manifest schema uses -------------------
@@ -136,6 +143,12 @@ def validate(m, schema: dict | None = None) -> list[str]:
             errors += [f"$.env: {k} is not allow-listed" for k in m["env"] if k not in ENV_ALLOWED]
         if m.get("status") in ("done", "failed") and m.get("exit_code") is None:
             errors.append("$: a finished run has an exit code")
+        hw = m.get("hardware")
+        if isinstance(hw, dict):
+            if ("allocated_cpus" in hw) != ("cpu_count_source" in hw):
+                errors.append("$.hardware: record the CPU count and its source together")
+            if type(hw.get("allocated_cpus")) is int and hw["allocated_cpus"] <= 0:
+                errors.append("$.hardware.allocated_cpus: expected a positive count")
     return errors
 
 
@@ -173,10 +186,29 @@ def gpus() -> list[dict]:
     return cards
 
 
+def cpu_allocation() -> tuple[int, str]:
+    """Cores held on this node. JOBS is a build setting and may be unrelated."""
+    for key in ("SLURM_CPUS_ON_NODE", "SLURM_JOB_CPUS_PER_NODE", "SLURM_CPUS_PER_TASK"):
+        if key in os.environ:
+            raw = os.environ[key]
+            if not re.fullmatch(r"[1-9][0-9]*", raw):
+                raise ValueError(f"{key} must give a positive CPU count for one node")
+            if key == "SLURM_CPUS_PER_TASK" and os.environ.get("SLURM_NTASKS", "1") != "1":
+                raise ValueError("multiple tasks need a node CPU allocation")
+            return int(raw), key
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0)), "affinity"
+    if count := os.cpu_count():
+        return count, "host"
+    raise ValueError("cannot determine CPU count")
+
+
 def hardware(machine: str) -> dict:
     cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                 if line.startswith("model name")), "unknown")
+    count, source = cpu_allocation()
     hw = {"machine": machine, "hostname_hash": _digest(socket.gethostname()), "gpus": gpus(), "cpu": cpu,
+          "allocated_cpus": count, "cpu_count_source": source,
           "cores": os.cpu_count() or 0, "host_ram_bytes": _meminfo("MemTotal"), "swap_bytes": _meminfo("SwapTotal")}
     if shutil.which("nvcc"):
         v = subprocess.run(["nvcc", "--version"], capture_output=True, text=True).stdout
@@ -205,6 +237,27 @@ def path_of(run_id: str) -> Path:
     return OUT / "runs" / run_id / "MANIFEST.json"
 
 
+@contextmanager
+def locked():
+    """Serialize admission and short read/modify/write operations, including sampler updates."""
+    directory = OUT / "runs"
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def owner(run_id: str):
+    """An active timing capture owns finalization, even before its first sample."""
+    with path_of(run_id).with_name(".owner").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(f"{run_id} has an active capture or another finalizer") from None
+        yield
+
+
 def write(m: dict) -> None:
     p = path_of(m["run_id"])
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -222,9 +275,9 @@ def running_heavy(machine: str) -> list[str]:
     for p in sorted((OUT / "runs").glob("*/MANIFEST.json")):
         try:
             m = json.loads(p.read_text())
-        except (OSError, ValueError):
-            continue
-        if m.get("status") in ("running", "resumed") and m.get("heavy") and m.get("hardware", {}).get("machine") == machine:
+        except ValueError as exc:
+            raise ValueError(f"cannot check active runs, invalid manifest {p}") from exc
+        if m.get("status") in ACTIVE and m.get("heavy") and m.get("hardware", {}).get("machine") == machine:
             out.append(m["run_id"])
     return out
 
@@ -239,6 +292,9 @@ def begin(a) -> int:
         return 1
     if a.step in HEAVY and not (a.heavy and a.secret_log):
         print(f"manifest: a {a.step} run needs --heavy and --secret-log", file=sys.stderr)
+        return 1
+    if a.heavy and not OUT.is_absolute():
+        print("manifest: set NEMOFLASH_OUT to the machine's shared absolute tracker path", file=sys.stderr)
         return 1
     if a.heavy and (busy := running_heavy(machine)):
         print(f"manifest: {machine} already runs {busy[0]}; one heavy run at a time", file=sys.stderr)
@@ -298,54 +354,107 @@ def hbm_used() -> list[int] | None:
     return [int(float(x)) * 2**20 for x in rows] or None
 
 
-def alive(pid: int) -> bool:
-    """A process that has ended but not been reaped (a zombie) still has /proc/PID: it counts as ended."""
+def process(pid: int) -> dict | None:
+    """Tie a local PID to this boot and its start time. A zombie has already exited."""
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] not in ("Z", "X")
-    except (OSError, IndexError):
+        fields = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    if fields[0] in (b"Z", b"X"):
+        return None
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    return {"pid": pid, "boot": _digest(boot), "start": int(fields[19])}  # stat field 22
+
+
+def watching(run_id: str) -> bool:
+    marker = path_of(run_id).with_name(".process")
+    if not marker.exists():
         return False
+    saved = json.loads(marker.read_text())
+    return saved == process(saved["pid"])
 
 
 def watch(a) -> int:
-    while alive(a.pid):
-        rss, hbm = tree_rss(a.pid), hbm_used()
-        m = read(a.run_id)  # after the slow part, so that a run ended meanwhile isn't written back as running
-        m["peak_rss_bytes"] = max(m["peak_rss_bytes"] or 0, rss)
-        if hbm is not None:
-            old = m["peak_hbm_bytes"] or [0] * len(hbm)
-            m["peak_hbm_bytes"] = [max(x, y) for x, y in zip(old, hbm)] if len(old) == len(hbm) else hbm
-        if m["status"] in ("running", "resumed"):
+    with locked():
+        m = read(a.run_id)
+        if m["status"] not in ACTIVE:
+            return 0
+        expected = len(m["hardware"]["gpus"])
+        target = process(a.pid)
+        if target is None:
+            return 0
+        marker = path_of(a.run_id).with_name(".process")
+        if marker.exists() and json.loads(marker.read_text()) != target:
+            print("manifest: this run already tracked a different process", file=sys.stderr)
+            return 1
+        tmp = marker.with_name(".process.tmp")
+        tmp.write_text(json.dumps(target))
+        tmp.replace(marker)
+    incomplete = False
+    while process(a.pid) == target:
+        rss = tree_rss(a.pid)
+        try:
+            hbm = hbm_used()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            hbm = None
+            incomplete = True
+        if len(hbm or []) != expected:
+            hbm = None
+            incomplete = True
+        with locked():
+            m = read(a.run_id)
+            if m["status"] not in ACTIVE:
+                return int(incomplete)
+            m["peak_rss_bytes"] = max(m["peak_rss_bytes"] or 0, rss)
+            warning = "HBM sampling incomplete"
+            if incomplete and warning not in m.get("notes", ""):
+                m["notes"] = "; ".join(filter(None, [m.get("notes"), warning]))
+            if hbm is not None:
+                old = m["peak_hbm_bytes"] or [0] * len(hbm)
+                m["peak_hbm_bytes"] = [max(x, y) for x, y in zip(old, hbm)] if len(old) == len(hbm) else hbm
             write(m)
         time.sleep(a.every)
-    return 0
+    return int(incomplete)
 
 
 def tail(log: Path) -> tuple[int | None, str | None]:
     """The code of an `exit code N` line that ends the log, and the last non-empty line before it, whole."""
-    lines = [x for x in log.read_text(errors="replace").splitlines() if x.strip()]
-    if lines and (m := EXIT.match(lines[-1])):
+    text = log.read_text(errors="replace")
+    lines = [x for x in text.splitlines() if x.strip()]
+    if text.endswith("\n") and lines and (m := EXIT.match(lines[-1])):
         return int(m.group(1)), lines[-2] if lines[1:] else None
     return None, lines[-1] if lines else None
 
 
-def finish(a) -> tuple[int, dict | None]:
+def finish(a, *, ended: datetime | None = None) -> tuple[int, dict | None]:
     """The finished record of a run, checked but not written, so that a caller can check more first."""
     m = read(a.run_id)
-    if m["status"] not in ("running", "resumed"):
+    if m["status"] not in ACTIVE:
         print(f"manifest: {a.run_id} already ended as {m['status']}", file=sys.stderr)
         return 1, None
     log = Path(a.log) if a.log else OUT / "logs" / f"{a.run_id}.log"
-    code, last = tail(log)
+    if watching(a.run_id):
+        print(f"manifest: {a.run_id} still has a live process", file=sys.stderr)
+        return 3, None
+    code, last = tail(log) if log.exists() else (None, None)
     if code is None:
         print(f"manifest: {log} has no 'exit code' line yet; the run may still go on", file=sys.stderr)
         return 3, None
     if last and PRIVATE.search(last):
         last = "withheld: the last line names a private folder"
     start = datetime.fromisoformat(m["started_at"].replace("Z", "+00:00"))
-    wall = (datetime.now(timezone.utc) - start).total_seconds()
+    # A detached run may sit for hours before an operator invokes end.
+    # For manual runs the wrapper's last write is the exit marker.
+    ended = ended or datetime.fromtimestamp(log.stat().st_mtime, timezone.utc)
+    wall = (ended - start).total_seconds()
+    if wall < 0:
+        print("manifest: log predates the run", file=sys.stderr)
+        return 1, None
     hours = wall / 3600
-    cores = int(m.get("env", {}).get("JOBS") or m["hardware"].get("cores") or 0)
-    m |= {"ended_at": now(), "wall_seconds": round(wall, 1), "exit_code": code, "last_line": last,
+    # Earlier manifests recorded only host size and the optional JOBS override.
+    cores = int(m["hardware"].get("allocated_cpus") or m.get("env", {}).get("JOBS") or m["hardware"].get("cores") or 0)
+    m |= {"ended_at": ended.strftime("%Y-%m-%dT%H:%M:%SZ"), "wall_seconds": round(wall, 1),
+          "exit_code": code, "last_line": last,
           "status": "done" if code == 0 else "failed", "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
           "gpu_hours": round(hours * len(m["hardware"]["gpus"]), 3), "cpu_core_hours": round(hours * cores, 3)}
     if errors := validate(m):
@@ -363,6 +472,13 @@ def say(m) -> None:
 def end(a) -> int:
     code, m = finish(a)
     if m:
+        # A dead time_stage can leave a complete log but no evidence sidecar.
+        # Preserve its command's exit code without satisfying a completion gate.
+        if path_of(a.run_id).with_name(".capture").exists():
+            m["status"] = "halted"
+            m["notes"] = "; ".join(filter(None, [m.get("notes"), "incomplete capture: timing helper stopped"]))
+            print("manifest: incomplete timing capture, recorded as halted", file=sys.stderr)
+            code = 1
         write(m)
         say(m)
     return code
@@ -371,31 +487,78 @@ def end(a) -> int:
 def abandon(a) -> int:
     """Close a manifest whose command never started, so that it doesn't hold the machine."""
     m = read(a.run_id)
-    if m["status"] not in ("running", "resumed") or m["peak_rss_bytes"] is not None:
+    if (m["status"] not in ACTIVE or m["peak_rss_bytes"] is not None
+            or any(path_of(a.run_id).with_name(name).exists() for name in (".process", ".capture"))
+            or (OUT / "logs" / f"{a.run_id}.log").exists()):
         print(f"manifest: {a.run_id} started or has ended; use end", file=sys.stderr)
         return 1
     write(m | {"status": "abandoned", "ended_at": now()})
     return 0
 
 
+def halt(a) -> int:
+    """Record an interrupted run. Never infer that a job stopped from a missing PID or log."""
+    m = read(a.run_id)
+    if not a.confirmed_stopped:
+        print("manifest: confirm the job and its children stopped before using --confirmed-stopped", file=sys.stderr)
+        return 1
+    if m["status"] not in ACTIVE or watching(a.run_id):
+        print(f"manifest: {a.run_id} has already ended or its process is still alive", file=sys.stderr)
+        return 1
+    default = OUT / "logs" / f"{a.run_id}.log"
+    log = Path(a.log) if a.log else default
+    if default.exists() and (a.no_log or a.log and not default.samefile(log)):
+        print("manifest: the default log exists, use that log", file=sys.stderr)
+        return 1
+    if not log.is_file() and not a.no_log:
+        print("manifest: missing log, supply --log FILE or explicitly confirm --no-log", file=sys.stderr)
+        return 1
+    predates = log.exists() and log.stat().st_mtime < datetime.fromisoformat(m["started_at"].replace("Z", "+00:00")).timestamp()
+    if log.exists() and not predates and tail(log)[0] is not None:
+        print("manifest: log has an exit code, use end", file=sys.stderr)
+        return 1
+    # A partial line can contain private material. Preserve the log in place.
+    m.update(status="halted", ended_at=now(), exit_code=None, last_line=None, wall_seconds=None,
+             cpu_core_hours=None, gpu_hours=None,
+             log_sha256=hashlib.sha256(log.read_bytes()).hexdigest() if log.exists() else None)
+    reason = "log predates run" if predates else "no complete exit marker"
+    m["notes"] = "; ".join(filter(None, [m.get("notes"), f"operator confirmed interruption ({reason})"]))
+    if errors := validate(m):
+        print("manifest: " + ", ".join(errors), file=sys.stderr)
+        return 1
+    write(m)
+    print(f"{a.run_id}: halted without an exit code, duration and cost unknown")
+    return 0
+
+
 def cost(a) -> int:
-    rows: dict[tuple[str, str], list[float]] = {}
+    rows: dict[tuple[str, str, str], list[float]] = {}
     files = [p for d in a.dirs for p in sorted(Path(d).glob("**/*.json"))]
     for p in files:
         m = json.loads(p.read_text())
-        if m.get("schema_version") != 1:
+        if not isinstance(m, dict) or m.get("schema_version") != 1 or "run_id" not in m:
             continue
-        r = rows.setdefault((m.get("milestone", "-"), m["hardware"]["machine"], m["step"]), [0, 0.0, 0.0])
+        unknown = m["status"] != "abandoned" and (m.get("gpu_hours") is None or m.get("cpu_core_hours") is None)
+        if unknown:
+            print(f"manifest: totals exclude unknown cost of {m['status']} run {m['run_id']}", file=sys.stderr)
+        r = rows.setdefault((m.get("milestone", "-"), m["hardware"]["machine"], m["step"]), [0, 0.0, 0.0, 0, 0])
         r[0] += 1
         r[1] += m.get("gpu_hours") or 0
         r[2] += m.get("cpu_core_hours") or 0
-    lines = ["| Milestone | Machine | Step | Runs | GPU-hours | CPU core-hours |", "|---|---|---|---|---|---|"]
-    lines += [f"| {k[0]} | {k[1]} | {k[2]} | {r[0]} | {r[1]:.1f} | {r[2]:.1f} |" for k, r in sorted(rows.items())]
+        r[3] += unknown
+        if m.get("cpu_core_hours") is not None:
+            r[4] += m["hardware"].get("cpu_count_source") not in ("SLURM_CPUS_ON_NODE", "SLURM_JOB_CPUS_PER_NODE")
+
+    def line(key, records):
+        runs, gpu, cpu, missing, estimates = (sum(r[i] for r in records) for i in range(5))
+        return f"| {' | '.join(key)} | {runs} | {gpu:.1f} | {cpu:.1f} | {missing} | {estimates} |"
+
+    lines = ["| Milestone | Machine | Step | Runs | GPU-hours | CPU core-hours | Unknown costs | Estimated CPU counts |",
+             "|---|---|---|---|---|---|---|---|"]
+    lines += [line(k, [r]) for k, r in sorted(rows.items())]
     for ms in sorted({k[0] for k in rows}):
-        sub = [r for k, r in rows.items() if k[0] == ms]
-        lines.append(f"| {ms} | all | all | {sum(r[0] for r in sub)} | {sum(r[1] for r in sub):.1f} | {sum(r[2] for r in sub):.1f} |")
-    total = [sum(r[i] for r in rows.values()) for i in range(3)]
-    lines.append(f"| all | all | all | {total[0]} | {total[1]:.1f} | {total[2]:.1f} |")
+        lines.append(line((ms, "all", "all"), [r for k, r in rows.items() if k[0] == ms]))
+    lines.append(line(("all", "all", "all"), rows.values()))
     print("\n".join(lines))
     return 0
 
@@ -461,6 +624,13 @@ def main(argv: list[str]) -> int:
     n = sub.add_parser("abandon", help="close the manifest of a command that never started")
     n.add_argument("run_id")
 
+    h = sub.add_parser("halt", help="record an interruption after independently confirming the entire job stopped")
+    h.add_argument("run_id")
+    location = h.add_mutually_exclusive_group()
+    location.add_argument("--log", help="the log passed to end, if different from the default")
+    location.add_argument("--no-log", action="store_true", help="confirmed that no log exists")
+    h.add_argument("--confirmed-stopped", action="store_true", help="the job and every child have stopped")
+
     v = sub.add_parser("validate")
     v.add_argument("files", nargs="+")
 
@@ -468,8 +638,21 @@ def main(argv: list[str]) -> int:
     c.add_argument("dirs", nargs="*", default=[str(OUT / "runs"), str(ROOT / "runs")])
 
     a = ap.parse_args(argv)
-    return {"id": new_id, "begin": begin, "watch": watch, "end": end, "abandon": abandon,
-            "validate": check_files, "cost": cost}[a.cmd](a)
+    if a.cmd in ("begin", "watch", "end", "abandon", "halt"):
+        try:
+            if a.cmd == "watch":
+                return watch(a)
+            with locked():
+                if a.cmd == "begin":
+                    return begin(a)
+                with owner(a.run_id):
+                    return {"end": end, "abandon": abandon, "halt": halt}[a.cmd](a)
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, BrokenPipeError):
+                raise
+            print(f"manifest: {exc}", file=sys.stderr)
+            return 1
+    return {"id": new_id, "validate": check_files, "cost": cost}[a.cmd](a)
 
 
 if __name__ == "__main__":

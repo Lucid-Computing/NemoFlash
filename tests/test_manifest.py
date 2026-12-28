@@ -6,13 +6,17 @@ Validates the fixture, rejects RFC 0016's five malformed manifests, runs a manif
 Run: python3 -m unittest discover -s tests -v
 """
 import contextlib
+import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -251,6 +255,153 @@ class Life(unittest.TestCase):
         manifest.write(manifest.read("20261220T120001Z-P2-test-b") | {"peak_rss_bytes": 1})
         self.assertEqual(quiet(manifest.main, ["abandon", "20261220T120001Z-P2-test-b"]), 1)
 
+    def test_interruption_preserves_evidence_and_permits_an_explicit_resume(self):
+        run = "20261220T120015Z-P2-test-stopped"
+        new = "20261220T120016Z-P2-test-resume"
+        self.assertEqual(self.begin(run, "--heavy", "--secret-log"), 0)
+        self.log(run, "partial output from SITE/private/keys\nexit code 1")  # truncated marker
+        log = manifest.OUT / "logs" / f"{run}.log"
+        original = log.read_bytes()
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.25)"]) as p:
+            self.assertEqual(manifest.main(["watch", run, "--pid", str(p.pid), "--every", "0.02"]), 0)
+        peak = manifest.read(run)["peak_rss_bytes"]
+        self.assertIsNotNone(peak)
+        self.assertEqual(quiet(manifest.main, ["end", run]), 3)
+        self.assertEqual(quiet(manifest.main, ["abandon", run]), 1)
+        self.assertEqual(quiet(manifest.main, ["halt", run]), 1)
+        self.assertEqual(self.begin(new, "--heavy"), 1)
+        halt = ["halt", run, "--confirmed-stopped"]
+        self.assertEqual(quiet(manifest.main, halt), 0)
+        m = manifest.read(run)
+        self.assertEqual(manifest.validate(m), [])
+        self.assertEqual((m["status"], m["peak_rss_bytes"]), ("halted", peak))
+        for field in ("exit_code", "wall_seconds", "last_line", "gpu_hours", "cpu_core_hours"):
+            self.assertIsNone(m[field])
+        self.assertNotIn("SITE/private", json.dumps(m))
+        self.assertEqual(log.read_bytes(), original)
+        self.assertEqual(m["log_sha256"], hashlib.sha256(original).hexdigest())
+        self.assertEqual(quiet(manifest.main, halt), 1)
+        self.assertEqual(quiet(manifest.main, ["end", run]), 1)
+        self.assertEqual(self.begin(new, "--heavy", "--resumes", run), 0)
+        self.assertEqual(manifest.running_heavy("P2"), [new])
+        self.assertEqual(manifest.read(new)["resumes"], run)
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(manifest.main(["cost", str(manifest.OUT / "runs")]), 0)
+        self.assertIn(f"unknown cost of halted run {run}", err.getvalue())
+        self.assertIn("Unknown costs", out.getvalue())
+        self.assertIn("| all | all | all | 2 | 0.0 | 0.0 | 2 | 0 |", out.getvalue())
+
+    def test_simultaneous_heavy_admission(self):
+        def reserve(n):
+            return manifest.main(["begin", f"20261220T12002{n}Z-P1-test-heavy", "--step", "test",
+                                  "--fork-commit", self.fork, "--heavy", "--", "true"])
+
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()), \
+                ThreadPoolExecutor(max_workers=2) as workers:
+            self.assertEqual(sorted(workers.map(reserve, (1, 2))), [0, 1])
+        self.assertEqual(len(manifest.running_heavy("P1")), 1)
+
+    def test_hbm_gap_keeps_sampling_without_certifying_a_complete_capture(self):
+        run = "20261220T120023Z-P2-test-hbm"
+        with mock.patch.object(manifest, "gpus", return_value=good()["hardware"]["gpus"][:1]):
+            self.assertEqual(self.begin(run), 0)
+        p = manifest.process(os.getpid())
+        with mock.patch.object(manifest, "process", side_effect=[p, p, p, None]), \
+                mock.patch.object(manifest, "tree_rss", side_effect=[999, 100]), \
+                mock.patch.object(manifest, "hbm_used", side_effect=[subprocess.TimeoutExpired("gpu", 1), [123]]):
+            self.assertEqual(quiet(manifest.main, ["watch", run, "--pid", str(os.getpid()), "--every", "0"]), 1)
+        m = manifest.read(run)
+        self.assertEqual((m["peak_rss_bytes"], m["peak_hbm_bytes"]), (999, [123]))
+        self.assertIn("HBM sampling incomplete", m["notes"])
+
+    def test_live_process_blocks_early_release_even_if_sampling_failed(self):
+        run = "20261220T120017Z-P2-test-live"
+        self.assertEqual(self.begin(run, "--heavy"), 0)
+        with mock.patch.object(manifest, "tree_rss", side_effect=OSError("interrupted sampler")):
+            self.assertEqual(quiet(manifest.main, ["watch", run, "--pid", str(os.getpid())]), 1)
+        self.assertIsNone(manifest.read(run)["peak_rss_bytes"])
+        self.assertEqual(quiet(manifest.main, ["abandon", run]), 1)
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped"]), 1)
+        self.log(run, "exit code 0\n")
+        self.assertEqual(quiet(manifest.main, ["end", run]), 3)
+        self.assertEqual(manifest.running_heavy("P2"), [run])
+
+    def test_missing_log_and_capture_ownership(self):
+        run = "20261220T120018Z-P1-test-unknown"
+        self.assertEqual(self.begin(run, "--heavy"), 0)
+        halt = ["halt", run, "--confirmed-stopped"]
+        with manifest.owner(run):
+            for args in (["abandon", run], ["end", run], halt):
+                self.assertEqual(quiet(manifest.main, args), 1)
+        self.assertEqual(quiet(manifest.main, ["end", run]), 3)
+        self.assertEqual(quiet(manifest.main, [*halt, "--log", str(manifest.OUT / "missing")]), 1)
+        self.assertEqual(quiet(manifest.main, halt), 1)
+        self.assertEqual(quiet(manifest.main, [*halt, "--no-log"]), 0)
+        self.assertIsNone(manifest.read(run)["log_sha256"])
+
+    def test_custom_interrupted_log(self):
+        run = "20261220T120024Z-P1-test-other"
+        self.assertEqual(self.begin(run), 0)
+        log = manifest.OUT / "alternate.log"
+        log.write_bytes(b"partial output")
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--log", str(log)]), 0)
+        self.assertEqual(manifest.read(run)["log_sha256"], hashlib.sha256(log.read_bytes()).hexdigest())
+
+    def test_complete_log_must_use_end(self):
+        run = "20261220T120019Z-P2-test-complete"
+        self.assertEqual(self.begin(run, "--heavy"), 0)
+        self.log(run, "actual failure\nexit code 1\n")
+        self.assertEqual(quiet(manifest.main, ["abandon", run]), 1)
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped"]), 1)
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--no-log"]), 1)
+        other = manifest.OUT / "partial"
+        other.write_text("unrelated log")
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--log", str(other)]), 1)
+        self.assertEqual(quiet(manifest.main, ["end", run]), 0)
+        self.assertEqual(manifest.read(run)["status"], "failed")
+
+    def test_log_predating_run_cannot_complete_it_or_block_recovery(self):
+        run = "20261220T120025Z-P2-test-stale"
+        self.assertEqual(self.begin(run, "--heavy"), 0)
+        self.log(run, "stale result\nexit code 0\n")
+        os.utime(manifest.OUT / "logs" / f"{run}.log", (1, 1))
+        self.assertEqual(quiet(manifest.main, ["end", run]), 1)
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped"]), 0)
+        self.assertEqual(manifest.read(run)["status"], "halted")
+        self.assertIn("log predates run", manifest.read(run)["notes"])
+
+    def test_charge_the_allocation_at_begin(self):
+        run = "20261220T120020Z-P2-test-allocation"
+        env = dict(SLURM_CPUS_ON_NODE="64", SLURM_CPUS_PER_TASK="8", JOBS="12")
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(os, "cpu_count", return_value=192):
+            self.assertEqual(self.begin(run), 0)
+        self.log(run, "real status\nexit code 0\n")
+        start = datetime.fromisoformat(manifest.read(run)["started_at"].replace("Z", "+00:00"))
+        end = (start + timedelta(seconds=28)).timestamp()
+        os.utime(manifest.OUT / "logs" / f"{run}.log", (end, end))
+        with mock.patch.dict(os.environ, {"SLURM_CPUS_ON_NODE": "192"}), \
+                mock.patch.object(manifest, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = start + timedelta(hours=5)
+            self.assertEqual(quiet(manifest.main, ["end", run]), 0)
+        m = manifest.read(run)
+        hw = m["hardware"]
+        self.assertEqual((hw["cores"], hw["allocated_cpus"], hw["cpu_count_source"]), (192, 64, "SLURM_CPUS_ON_NODE"))
+        self.assertEqual((m["wall_seconds"], m["cpu_core_hours"]), (28.0, 0.498))
+        self.assertEqual(m["ended_at"], (start + timedelta(seconds=28)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        hw.pop("cpu_count_source")
+        self.assertTrue(manifest.validate(m))
+
+    def test_cpu_count_sources(self):
+        for key in ("SLURM_CPUS_ON_NODE", "SLURM_JOB_CPUS_PER_NODE", "SLURM_CPUS_PER_TASK"):
+            with mock.patch.dict(os.environ, {key: "32"}, clear=True):
+                self.assertEqual(manifest.cpu_allocation(), (32, key))
+        with mock.patch.dict(os.environ, {"JOBS": "128"}, clear=True), \
+                mock.patch.object(os, "sched_getaffinity", return_value=set(range(23))):
+            self.assertEqual(manifest.cpu_allocation(), (23, "affinity"))
+        for raw in ("64(x2)", "-1", "", "two", "0"):
+            with mock.patch.dict(os.environ, {"SLURM_CPUS_ON_NODE": raw}, clear=True):
+                self.assertEqual(self.begin("20261220T120021Z-P2-test-invalid"), 1)
+
     def test_cost(self):
         d = manifest.OUT / "archive"
         d.mkdir()
@@ -262,6 +413,7 @@ class Life(unittest.TestCase):
             manifest.main(["cost", str(d)])
         self.assertIn("| P1 | prove | 1 | 8.0 |", out.getvalue())
         self.assertIn("| all | all | 2 | 8.8 |", out.getvalue())
+        self.assertTrue(out.getvalue().strip().endswith("| 0 | 2 |"))
 
     def test_new_id(self):
         out = io.StringIO()

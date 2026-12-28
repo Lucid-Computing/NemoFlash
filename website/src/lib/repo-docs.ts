@@ -56,33 +56,79 @@ export interface BlogDocument {
   subtitle: string;
   date: string;
   authors: string[];
-  isDraftPlaceholder: boolean;
+  tags: string[];
   sourceLabel: string;
-  relPath?: string;
+  relPath: string;
   body: string;
 }
 
-function parseSimpleFrontMatter(raw: string): { fields: Record<string, string>; body: string } {
+function stripYamlComment(line: string): string {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(line[i - 1]))) {
+      return line.slice(0, i).trimEnd();
+    }
+  }
+  return line.trimEnd();
+}
+
+function unquoteYaml(val: string): string {
+  const s = val.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1);
+  }
+  return s;
+}
+
+function parseSimpleFrontMatter(raw: string): {
+  fields: Record<string, string>;
+  lists: Record<string, string[]>;
+  body: string;
+} {
   if (!raw.startsWith('---\n')) {
-    return { fields: {}, body: raw };
+    return { fields: {}, lists: {}, body: raw };
   }
   const end = raw.indexOf('\n---\n', 4);
   if (end < 0) {
-    return { fields: {}, body: raw };
+    return { fields: {}, lists: {}, body: raw };
   }
   const block = raw.slice(4, end);
   const body = raw.slice(end + 5);
   const fields: Record<string, string> = {};
+  const lists: Record<string, string[]> = {};
+  let currentListKey: string | null = null;
+
   for (const rawLine of block.split('\n')) {
-    const line = rawLine.split('#')[0].trimEnd();
+    const line = stripYamlComment(rawLine);
     if (!line.trim()) continue;
+
+    const listMatch = line.match(/^\s+-\s+(.*)$/);
+    if (listMatch && currentListKey) {
+      lists[currentListKey] = lists[currentListKey] || [];
+      lists[currentListKey].push(unquoteYaml(listMatch[1]));
+      continue;
+    }
+
+    currentListKey = null;
     const sep = line.indexOf(':');
     if (sep < 0) continue;
     const key = line.slice(0, sep).trim();
     const val = line.slice(sep + 1).trim();
-    fields[key] = val.replace(/^["']|["']$/g, '');
+    if (!val) {
+      currentListKey = key;
+      lists[key] = lists[key] || [];
+    } else if (val.startsWith('[') && val.endsWith(']')) {
+      fields[key] = val;
+      lists[key] = parseBracketList(val);
+    } else {
+      fields[key] = unquoteYaml(val);
+    }
   }
-  return { fields, body };
+  return { fields, lists, body };
 }
 
 function parseBracketList(value?: string): string[] {
@@ -237,16 +283,8 @@ export async function getRoadmapDocument(): Promise<{ title: string; rendered: R
 }
 
 /**
- * Discover the flagship Technical Blog Post from the repository once blog-author lands it.
- *
- * Supported drop-in paths (checked in order):
- *   1. process.env.BLOG_POST_PATH (relative to repo root)
- *   2. docs/blog/proving-nemotron-3-ultra.md
- *   3. docs/blog/nemotron-3-ultra.md
- *   4. docs/blog/index.md
- *   5. First .md file in docs/blog/
- *   6. BLOG.md at repo root
- *   7. Fallback: website/src/content/blog-placeholder.md
+ * Load the flagship Technical Blog Post directly from the parent repository
+ * (`docs/blog/proving-nemotron-3-ultra.md`, or `process.env.BLOG_POST_PATH`).
  */
 export function getBlogDocument(): BlogDocument {
   const candidates: string[] = [];
@@ -267,24 +305,28 @@ export function getBlogDocument(): BlogDocument {
       }
     }
   }
-  candidates.push(path.join(REPO_ROOT, 'BLOG.md'));
 
   for (const candidate of candidates) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       const raw = fs.readFileSync(candidate, 'utf-8');
-      const { fields, body } = parseSimpleFrontMatter(raw);
+      const { fields, lists, body } = parseSimpleFrontMatter(raw);
       const relPath = path.relative(REPO_ROOT, candidate).split(path.sep).join('/');
+      const authors = lists['authors']?.length
+        ? lists['authors']
+        : parseBracketList(fields['authors']).length
+          ? parseBracketList(fields['authors'])
+          : ['Lucid Computing'];
+      const tags = lists['tags']?.length ? lists['tags'] : parseBracketList(fields['tags']);
       return {
-        title: fields['title'] || extractTitle(body, 'Proving Nemotron 3 Ultra 550B-A55B with FlashProve'),
+        title: fields['title'] || extractTitle(body, 'Proving NVIDIA Nemotron 3 Ultra (550B-A55B) in native BF16 with FlashProve'),
         subtitle:
+          fields['summary'] ||
           fields['subtitle'] ||
           fields['description'] ||
           'Zero-knowledge proofs of inference for a 550B hybrid Mamba-2 and Latent-MoE model on 8×H200 GPUs.',
         date: fields['date'] || '2026-12-28',
-        authors: parseBracketList(fields['authors']).length
-          ? parseBracketList(fields['authors'])
-          : ['Lucid Computing'],
-        isDraftPlaceholder: false,
+        authors,
+        tags,
         sourceLabel: relPath,
         relPath,
         body,
@@ -292,21 +334,7 @@ export function getBlogDocument(): BlogDocument {
     }
   }
 
-  const placeholderPath = path.join(WEBSITE_ROOT, 'src', 'content', 'blog-placeholder.md');
-  const raw = fs.readFileSync(placeholderPath, 'utf-8');
-  const { fields, body } = parseSimpleFrontMatter(raw);
-  return {
-    title: fields['title'] || 'Proving Inference on NVIDIA Nemotron 3 Ultra 550B-A55B',
-    subtitle:
-      fields['subtitle'] ||
-      'How Lucid Computing extended Anthropic’s FlashProve across five architectural limits, rescaled 0.27% of expert neurons reversibly, and produced 18.4 MB verifiable proofs on 8×H200 GPUs.',
-    date: fields['date'] || '2026-12-28',
-    authors: parseBracketList(fields['authors']).length
-      ? parseBracketList(fields['authors'])
-      : ['Lucid Computing Research'],
-    isDraftPlaceholder: true,
-    sourceLabel: 'website/src/content/blog-placeholder.md',
-    relPath: 'website/src/content/blog-placeholder.md',
-    body,
-  };
+  throw new Error(
+    'Flagship blog post not found. Expected docs/blog/proving-nemotron-3-ultra.md in parent repository.',
+  );
 }

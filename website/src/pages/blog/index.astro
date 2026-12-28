@@ -17,49 +17,48 @@ const rendered = await renderMarkdown(blog.body, {
 ---
 
 <BaseLayout title={blog.title} description={blog.subtitle}>
-  <div class="container blog-shell">
+  <div class="container wide-doc-shell">
     <article style="min-width: 0;">
       <header style="margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border-subtle);">
-        <h1 style="font-size: clamp(1.9rem, 3.2vw, 2.65rem); margin: 0 0 0.85rem;">
+        <h1 style="font-size: clamp(1.9rem, 3.2vw, 2.65rem); margin: 0 0 0.85rem; max-width: 28ch;">
           {blog.title}
         </h1>
-        <p style="font-size: 1.125rem; line-height: 1.6; color: var(--ink-secondary); margin: 0 0 1.15rem;">
+        <p style="font-size: 1.1rem; line-height: 1.62; color: var(--ink-secondary); margin: 0 0 1.15rem; max-width: 68ch;">
           {blog.subtitle}
         </p>
 
         <div
           class="mono"
-          style="display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; font-size: 0.8rem; color: var(--ink-muted);"
+          style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.4rem; font-size: 0.8rem; color: var(--ink-muted);"
         >
           <span>{blog.authors.join(', ')}</span>
           <span>Published {blog.date}</span>
           <span>{rendered.readingMinutes} min read ({rendered.wordCount.toLocaleString('en-US')} words)</span>
-          <span>Source: <code>{blog.sourceLabel}</code></span>
+          <a
+            href={`${SITE_CONFIG.repoUrl}/blob/main/${blog.sourceLabel}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {blog.sourceLabel}
+          </a>
         </div>
+
+        {blog.tags.length > 0 && (
+          <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.9rem;">
+            {blog.tags.map((tag) => (
+              <span class="badge">{tag}</span>
+            ))}
+          </div>
+        )}
       </header>
 
-      {blog.isDraftPlaceholder && (
-        <div class="callout callout-info" style="margin-top: 0;">
-          <div class="callout-title">
-            <Icons name="terminal" size={15} />
-            <span>Drop-in blog loader active</span>
-          </div>
-          <p style="margin: 0;">
-            This page automatically renders <code>docs/blog/proving-nemotron-3-ultra.md</code> from
-            the repository at build time once merged. Until then, it displays our verified technical
-            summary sourced strictly from <code>claims.json</code>, <code>RFC 0018</code>, and
-            <code>RFC 0019</code>.
-          </p>
-        </div>
-      )}
+      <div class="prose prose-wide" set:html={rendered.html} />
 
-      <div class="prose" set:html={rendered.html} />
-
-      <!-- Companion Scientific Figures -->
+      <!-- Companion Quantitative Figures -->
       <section style="margin-top: 2.75rem; padding-top: 1.75rem; border-top: 1px solid var(--border-subtle);">
-        <h2 style="font-size: 1.45rem; margin: 0 0 0.5rem;">Key quantitative figures</h2>
-        <p style="margin: 0 0 1rem; color: var(--ink-secondary); font-size: 0.95rem;">
-          Direct plots of the RFC 0018 squared-ReLU dynamic-range clash and the 27 December 8×H200
+        <h2 style="font-size: 1.45rem; margin: 0 0 0.5rem;">Companion quantitative figures</h2>
+        <p style="margin: 0 0 1rem; color: var(--ink-secondary); font-size: 0.95rem; max-width: 68ch;">
+          Visual plots of the RFC 0018 squared-ReLU dynamic-range clash and the 27 December 8×H200
           steady-state throughput benchmark. See <a href={withBase('/benchmarks/')}>Benchmarks &amp; Overhead</a> for
           batch jitter plots, wall-time breakdowns, and hardware regime tables.
         </p>
@@ -68,7 +67,7 @@ const rendered = await renderMarkdown(blog.body, {
       </section>
 
       <!-- Call to Independent Verification -->
-      <div class="callout callout-verify" style="margin-top: 2.25rem;">
+      <div class="callout callout-verify" style="margin-top: 2.25rem; max-width: 68ch;">
         <div class="callout-title">
           <Icons name="shield" size={15} />
           <span>Verify both proofs on your own hardware</span>

@@ -206,12 +206,40 @@ function rehypeCollectHeadings(headings: TocHeading[]) {
   };
 }
 
+/**
+ * Normalize standalone single-line `$$...$$` display-math lines into multiline fenced
+ * `$$\n...\n$$` blocks (outside code fences) so remark-math v6 parses them as block
+ * display math rather than inline math.
+ */
+function normalizeSingleLineDisplayMath(markdown: string): string {
+  const lines = markdown.split('\n');
+  let inFence = false;
+  const out: string[] = [];
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      out.push(line);
+      continue;
+    }
+    if (!inFence) {
+      const m = line.match(/^\s*\$\$([^\n]+?)\$\$\s*$/);
+      if (m && m[1].trim().length > 0) {
+        out.push('$$', m[1].trim(), '$$');
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
 export async function renderMarkdown(
   rawMarkdown: string,
   options: RenderOptions = {},
 ): Promise<RenderedMarkdown> {
+  const normalizedMarkdown = normalizeSingleLineDisplayMath(rawMarkdown);
   const headings: TocHeading[] = [];
-  const words = rawMarkdown
+  const words = normalizedMarkdown
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[#*_`[\]()>|]/g, ' ')
     .trim()
@@ -254,7 +282,7 @@ export async function renderMarkdown(
     .use(rehypeWrapTables())
     .use(rehypeStringify, { allowDangerousHtml: true });
 
-  const file = await processor.process(rawMarkdown);
+  const file = await processor.process(normalizedMarkdown);
   return {
     html: String(file),
     headings,

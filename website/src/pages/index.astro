@@ -30,8 +30,10 @@ const researchNotes = getAllResearchNotes();
           Lucid Computing generated and verified two full end-to-end, native-BF16 zero-knowledge
           inference proofs covering all 108 blocks (60 FlashProve layers) of Nemotron 3 Ultra
           (<strong>549.3B backbone / 560.5B stored; 55.0B active per token</strong>) — to our
-          knowledge, the largest model by both total and active parameters with a publicly
-          verifiable, full end-to-end ZK inference proof.
+          knowledge, the largest model with an <strong>open-source, publicly verifiable</strong>
+          full end-to-end ZK inference proof, the largest proved end-to-end in <strong>native
+          BF16</strong> without weight quantization, and the highest active-parameter compute per
+          token (<strong>55.0B</strong>) publicly reported for an end-to-end ZK proof.
         </p>
 
         <div class="btn-row">
@@ -222,8 +224,10 @@ const researchNotes = getAllResearchNotes();
         <div>
           <h2>Where NemoFlash sits in cryptographic verifiable inference</h2>
           <p class="section-desc">
-            Strictly comparing software-only, cryptographic zero-knowledge proof systems (distinct
-            from hardware TEE attestation, optimistic fraud proofs, or activation hashing like TOPLOC).
+            Comparing software-only cryptographic zero-knowledge proof systems — both open-source
+            systems with downloadable proof artifacts and closed-source commercial reports (such as
+            Attestable’s 4 Dec 2026 modified integer-quantized GLM-5.3 benchmark), distinct from
+            hardware TEE attestation, optimistic fraud proofs, or activation hashing like TOPLOC.
           </p>
         </div>
         <a href={withBase('/benchmarks/')} class="btn btn-secondary">Full Benchmarks &amp; Overhead</a>
@@ -244,7 +248,17 @@ const researchNotes = getAllResearchNotes();
           <tbody>
             {ZKML_LANDSCAPE.map((row) => (
               <tr style={row.highlight ? 'background: var(--accent-verify-bg);' : undefined}>
-                <td><strong>{row.system}</strong></td>
+                <td>
+                  <strong>
+                    {row.url ? (
+                      <a href={row.url} target="_blank" rel="noopener noreferrer">
+                        {row.system}
+                      </a>
+                    ) : (
+                      row.system
+                    )}
+                  </strong>
+                </td>
                 <td>{row.model}</td>
                 <td class="mono">{row.params}</td>
                 <td>{row.scope}</td>

@@ -906,7 +906,7 @@ def make_fig2_architecture(out_pdf: Path, preview_dir: Path | None) -> None:
             ("Machine-C: own vk (1h57m, 45.98 GiB), klv+fv*", False, SLATE),
             ("One-time: ~5 h build+vk / ~6 h +check.sh (64 m)", False, SLATE),
             ("3,428 Lean files (121,409 thms) · 6 Lean patches", False, SLATE),
-            ("Toolchain TCB: Lean→C/g++, rustc, Aeneas MIR", False, TEAL),
+            ("Toolchain TCB: Lean→C/clang, rustc, Aeneas MIR", False, TEAL),
         ],
         hdr_color=TEAL,
         hdr_fs=6.25,

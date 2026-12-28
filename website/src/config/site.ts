@@ -11,7 +11,7 @@ export const SITE_CONFIG = {
   name: 'NemoFlash',
   org: 'Lucid Computing',
   tagline:
-    'Full end-to-end zero-knowledge proofs of inference for NVIDIA Nemotron 3 Ultra 550B-A55B',
+    'Full end-to-end cryptographic proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra 550B-A55B',
   repoOwner: 'Lucid-Computing',
   repoName: 'NemoFlash',
   repoUrl: 'https://github.com/Lucid-Computing/NemoFlash',
@@ -108,9 +108,9 @@ export const PROOFS = {
     writeSeconds: 118.569,
     controlSeconds: 120.632,
     setupSeconds: 13_820.782,
-    hidingMode: 'Secret random PRF key (hides weights)',
+    hidingMode: 'Zero-knowledge proof — secret random PRF key (hides weights; 27 patches)',
     verifiedMachines:
-      'Accepted on Machine-B (64 CPU threads, Lean + proved verifier) and Machine-C (from-scratch Lean VK)',
+      'Cross-host internal replay: Machine-B (64 CPU threads, Lean + proved verifier without fast/) and Machine-C (from-scratch Lean VK, with fast/)',
   },
   eightReplies: {
     id: 'eight-replies',
@@ -134,9 +134,9 @@ export const PROOFS = {
     safeguardsCommitment: '4e38a7ae7b9aa01aef9dfd28d1897ba66128be02389044f6caaae10d351c7dc6',
     proveSeconds: 192,
     verifySeconds: 25,
-    hidingMode: 'Published key (--published; public reproducibility, weights not hidden)',
+    hidingMode: 'Public-weight validity proof (--published via verify/published.patch; weights not hidden)',
     verifiedMachines:
-      'Accepted on Machine-A (prover host) and Machine-C (from-scratch Lean VK)',
+      'Cross-host internal replay: Machine-A (prover host, without fast/) and Machine-C (from-scratch Lean VK, with fast/)',
   },
 } as const;
 
@@ -235,10 +235,10 @@ export const ZKML_LANDSCAPE = [
     model: 'NVIDIA Nemotron 3 Ultra (native BF16; Mamba-2 + NoPE Attn + LatentMoE)',
     params: '549.3B backbone (560.5B stored) / 55.0B active',
     precision: 'Native BF16 (0.27% reversible rescaling)',
-    scope: 'Full end-to-end (all 60 FP layers)',
-    publicArtifact: 'Yes (open-source; 2 proofs in Discussion #71; 27-patch fork)',
-    speed: '541 tok/s on 8×H200 (68/GPU @ 112 slots)',
-    proofAndVerify: '18.4 MB (8-slot) / 28.7 MB (112-slot); ~25 s CPU w/ Lean',
+    scope: 'Full end-to-end (all 60 FP layers; 1K ctx, limit = 1 published)',
+    publicArtifact: 'Yes (open-source; 2 verified 8-slot proofs in Discussion #71; 27+1 patches)',
+    speed: 'Unverified 112-slot timing: 541 tok/s on 8×H200 (68/GPU; prover self-check only)',
+    proofAndVerify: 'Published 8-slot: 18.4 MB, ~25 s CPU w/ Lean · 112-slot timing: 28.7 MB (unverified)',
     highlight: true,
   },
   {
@@ -307,31 +307,31 @@ export const EXPLICIT_LIMITS = [
   {
     title: 'Commitment binding vs. model identity',
     detail:
-      'The verifier checks a cryptographic commitment, not a model name. That rescaled Nemotron 3 Ultra lies behind the commitment rests on Lucid Computing’s conversion and setup records. The two proofs carry different model commitments (secret PRF key vs. --published).',
+      'The verifier checks a cryptographic commitment, not a model name. That rescaled Nemotron 3 Ultra lies behind the commitment rests on Lucid Computing’s conversion and setup records. Proof 1 (one-reply) is a weight-hiding ZK proof (secret PRF key); Proof 2 (eight-replies) is a public-weight validity proof (--published via verify/published.patch).',
   },
   {
-    title: 'Reversible weight rescaling (0.27%)',
+    title: 'Reversible weight rescaling (0.27%) & floor/clamp semantics',
     detail:
-      '336,168 routed expert neuron pairs in blocks 1, 3, and 5 were power-of-two rescaled so FlashProve’s stock converter accepts them. Inverting the shifts recovers NVIDIA’s exact SHA-256 on all 15 modified shards. The 4,097-prompt / 537M-logit zero-diff check used synthetic templates and does not replace RFC 0008 corpus calibration.',
+      '336,168 routed expert neuron pairs in blocks 1, 3, and 5 were power-of-two rescaled so FlashProve’s stock converter accepts them. Stored-weight shard inversion is bit-for-bit exact to NVIDIA’s SHA-256 on all 15 shards, and unclamped PyTorch BF16 logits matched on 4,097 synthetic prompts (537M logits, 0 diffs). FlashProve’s non-homogeneous floor/clamp operator Φ was spot-checked on one prompt; full RFC 0008 corpus calibration remains pending.',
   },
   {
     title: 'Unlisted verifier key & unaudited fork',
     detail:
-      'The Ultra verifier key (fbb40e66…) is unlisted, so Anthropic’s Rust-verifier theorem is not claimed for it. Full verification with Lean requires Lucid’s 27-patch fork (PR #69); readable/ is not yet adapted, and nobody outside Lucid has audited the widened Lean predicates or re-checked the proofs.',
+      'The Ultra verifier key (fbb40e66…) is unlisted, so Anthropic’s Rust-verifier theorem is not claimed for it. Six patches touch .lean files (widening Scan.ok, MixScanTop.wide, Dsl.sized, Experts.ok, and non-theorem cards guards; zero top-level soundness theorems changed in FinalTop/BareCompiled). readable/ is not yet adapted, proved/check.sh stops at upstream ../SUMS, and nobody outside Lucid has audited the fork or re-checked the proofs.',
   },
   {
     title: 'Quick check vs. full Lean verification',
     detail:
-      'The 3-minute Docker --quick path runs on Anthropic’s unchanged FlashProve binaries (tested on arm64 Mac), but skips Lean and the proved verifier and trusts the bundle’s key. Full independent checking derives the verifier key from scratch (~2 h on 96 CPU threads, 48 GB RAM).',
+      'The 3-minute Docker --quick path runs on Anthropic’s unchanged FlashProve binaries (tested on arm64 Mac), checking only generic IOP transcript consistency against the prover-supplied key without Lean or verifying Ultra’s B1–B5 invariants. Full checking derives the key from scratch (~2 h on 96 CPU threads, 45.98 GiB / 49.37 GB peak RSS).',
   },
   {
-    title: 'FlashProve arithmetic & stand-in safeguard',
+    title: 'FlashProve arithmetic, single-token scope & stand-in safeguard',
     detail:
-      'Exact (G = 0) certifies exact first choice under FlashProve’s BF16 exact-sums function (not necessarily NVIDIA/vLLM rounding; "state space drops old tokens, and floors and clamps go untold"). The safeguard model is FlashProve’s stand-in placeholder.',
+      'Both published proofs are single-token greedy (limit = 1, temp = 0, 1K ctx). Exact (G = 0) certifies exact first choice under FlashProve’s BF16 exact-sums function ("state space drops old tokens, and floors and clamps go untold"), not necessarily NVIDIA/vLLM rounding. The safeguard model is FlashProve’s stand-in placeholder.',
   },
   {
     title: 'Steady-state overhead scope & benchmark comparability',
     detail:
-      'The 32.8× and 48.9× overhead figures come from separate timed runs (checked only by the prover’s unproved self-check; no 112-req proof was client-verified) against BF16 vLLM 0.35.0 without NVLS (~39× / ~59× traffic-free estimate). Not directly comparable to Anthropic’s 12–22× FP8-expert H100 range.',
+      'The 32.8× and 48.9× overhead figures come from separate unverified synthetic-token timed runs (timing logs archived in overhead/; 30 proof binaries excluded, checked only by prover self-check — no 112-req proof was client-verified) against eager BF16 vLLM 0.35.0 with NVLS off (~39× / ~59× traffic-free estimate). Not comparable to Anthropic’s 12–22× FP8-expert H100 range.',
   },
 ] as const;

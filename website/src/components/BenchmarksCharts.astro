@@ -1,0 +1,377 @@
+---
+import { OVERHEAD, PROOFS } from '../config/site';
+
+interface Props {
+  /** Render only the throughput & overhead chart (for embedding inside the Blog Post) */
+  compact?: boolean;
+}
+
+const { compact = false } = Astro.props;
+
+const throughputBars = [
+  {
+    label: 'vLLM BF16 (0-traffic est.)',
+    sub: 'Rough 1.20× bound [est]',
+    tokPerSec: OVERHEAD.vllmTokPerSecZeroTrafficEst,
+    note: '~21,314 tok/s',
+    color: 'var(--chart-est)',
+    fill: 'var(--bg-subtle)',
+    dashed: true,
+  },
+  {
+    label: 'vLLM BF16 (measured)',
+    sub: '8×H200, no NVLS',
+    tokPerSec: OVERHEAD.vllmTokPerSec,
+    note: '17,725 tok/s (1.0×)',
+    color: 'var(--chart-vllm)',
+    fill: 'var(--accent-link-bg)',
+    dashed: false,
+  },
+  {
+    label: 'FlashProve Ultra (112 req)',
+    sub: '207.2 s · 68 tok/s/GPU',
+    tokPerSec: OVERHEAD.batch112.tokensPerSecond,
+    note: '541 tok/s · 32.8×',
+    color: 'var(--chart-prover)',
+    fill: 'var(--accent-verify-bg)',
+    dashed: false,
+  },
+  {
+    label: 'FlashProve Ultra (8 req)',
+    sub: '22.1 s · 45 tok/s/GPU',
+    tokPerSec: OVERHEAD.batch8.tokensPerSecond,
+    note: '363 tok/s · 48.9×',
+    color: 'var(--chart-prover-alt)',
+    fill: 'var(--accent-verify-bg)',
+    dashed: false,
+  },
+];
+
+// Log10 scale from 100 tok/s (log=2.0) to 40,000 tok/s (log=4.6)
+const logMin = 2.0;
+const logMax = 4.6;
+const scaleLogX = (val: number) => {
+  const clamped = Math.max(100, val);
+  return ((Math.log10(clamped) - logMin) / (logMax - logMin)) * 450;
+};
+
+const coldVsSteady = [
+  { label: 'One-time site setup', sec: PROOFS.oneReply.setupSeconds, display: '13,820.8 s (3h 50m)', kind: 'setup' },
+  { label: 'Steady 112-req batch', sec: OVERHEAD.batch112.meanBatchSeconds, display: '207.2 s (112k tok)', kind: 'steady' },
+  { label: 'Cold prove (24 Dec)', sec: PROOFS.oneReply.proveSeconds, display: '200.7 s (incl. load)', kind: 'cold' },
+  { label: 'Cold vLLM control', sec: PROOFS.oneReply.controlSeconds, display: '120.6 s (~5.3 s gen)', kind: 'vllm' },
+  { label: 'CPU verify (64 cores)', sec: PROOFS.oneReply.verifySeconds, display: '25.6 s (with Lean)', kind: 'verify' },
+  { label: 'Steady 8-req batch', sec: OVERHEAD.batch8.meanBatchSeconds, display: '22.1 s (8k tok)', kind: 'steady' },
+];
+---
+
+<!-- Chart 1: Steady-State Throughput & Overhead -->
+<figure class="figure-panel">
+  <div class="figure-header">
+    <h3 class="figure-title">
+      Steady-state proving throughput vs. BF16 vLLM prefill on 8×H200 SXM
+    </h3>
+    <span class="figure-unit">tokens / second (log₁₀ axis) · batches 1–9 mean</span>
+  </div>
+
+  <div class="figure-body">
+    <svg
+      viewBox="0 0 920 290"
+      style="width: 100%; height: auto; display: block;"
+      role="img"
+      aria-label="Log-scale bar chart comparing vLLM BF16 prefill at 17,725 tokens per second against FlashProve Ultra at 541 tokens per second for 112 requests per batch (32.8x overhead) and 363 tokens per second for 8 requests per batch (48.9x overhead)"
+    >
+      {[100, 300, 1000, 3000, 10000, 30000].map((tick) => {
+        const x = 250 + scaleLogX(tick);
+        return (
+          <g>
+            <line x1={x} y1="16" x2={x} y2="238" stroke="var(--chart-grid)" stroke-width="1" />
+            <text
+              x={x}
+              y="260"
+              text-anchor="middle"
+              font-family="var(--font-mono)"
+              font-size="12"
+              fill="var(--ink-muted)"
+            >
+              {tick >= 1000 ? `${tick / 1000}k` : tick}
+            </text>
+          </g>
+        );
+      })}
+      <text x="475" y="282" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+        throughput (tokens / second across 8×H200, log scale)
+      </text>
+
+      {throughputBars.map((row, idx) => {
+        const y = 26 + idx * 52;
+        const w = Math.max(14, scaleLogX(row.tokPerSec));
+        return (
+          <g>
+            <text x="12" y={y + 15} font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="var(--ink-primary)">
+              {row.label}
+            </text>
+            <text x="12" y={y + 33} font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+              {row.sub}
+            </text>
+            <rect
+              x="250"
+              y={y + 2}
+              width={w}
+              height="28"
+              rx="3"
+              fill={row.fill}
+              stroke={row.color}
+              stroke-width="1.4"
+              stroke-dasharray={row.dashed ? '4 3' : undefined}
+            />
+            <text
+              x={250 + w + 10}
+              y={y + 21}
+              font-family="var(--font-mono)"
+              font-size="12.5"
+              font-weight="600"
+              fill={row.color}
+            >
+              {row.note}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  </div>
+
+  <figcaption class="figure-caption">
+    <p class="figure-caption-text">
+      <strong>Recomputable from bundle logs:</strong> <code>overhead/report-output.txt</code>.
+      Against measured BF16 vLLM prefill without NVLS (<code>17,725 tok/s</code>), proving takes
+      <strong>32.8×</strong> per token at 112 requests/batch and <strong>48.9×</strong> at 8
+      requests/batch (~39× and ~59× against the rough zero-traffic vLLM estimate). Timed runs used
+      the prover’s own unproved self-check, not the client verifier.
+    </p>
+  </figcaption>
+</figure>
+
+{!compact && (
+  <>
+    <!-- Chart 2: Steady-state batch stability across batches 1..13 -->
+    <figure class="figure-panel">
+      <div class="figure-header">
+        <h3 class="figure-title">
+          Batch-to-batch stability across steady-state runs (batches 1–13)
+        </h3>
+        <span class="figure-unit">112-req: 206.6–207.8 s (&lt;0.6% spread) · 8-req: 21.85–22.31 s</span>
+      </div>
+
+      <div class="figure-body">
+        <svg
+          viewBox="0 0 920 236"
+          style="width: 100%; height: auto; display: block;"
+          role="img"
+          aria-label="Two side-by-side line plots showing flat batch timing across 13 consecutive proving batches for 112-request and 8-request loads"
+        >
+          <!-- Left plot: 112-req (range 205..209s) -->
+          <text x="16" y="20" font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="var(--ink-primary)">
+            112 requests / batch (112,112 tokens)
+          </text>
+          {[205, 206, 207, 208, 209].map((sec) => {
+            const y = 188 - ((sec - 205) / 4) * 140;
+            return (
+              <g>
+                <line x1="62" y1={y} x2="430" y2={y} stroke="var(--chart-grid)" stroke-width="1" />
+                <text x="54" y={y + 4} text-anchor="end" font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+                  {sec}s
+                </text>
+              </g>
+            );
+          })}
+          <line
+            x1="62"
+            y1={188 - ((207.2 - 205) / 4) * 140}
+            x2="430"
+            y2={188 - ((207.2 - 205) / 4) * 140}
+            stroke="var(--accent-verify)"
+            stroke-width="1.2"
+            stroke-dasharray="4 3"
+          />
+          <polyline
+            fill="none"
+            stroke="var(--chart-prover)"
+            stroke-width="2.2"
+            points={OVERHEAD.batch112.batchTimesSec
+              .map((t, i) => `${72 + i * 29},${(188 - ((t - 205) / 4) * 140).toFixed(1)}`)
+              .join(' ')}
+          />
+          {OVERHEAD.batch112.batchTimesSec.map((t, i) => {
+            const cx = 72 + i * 29;
+            const cy = 188 - ((t - 205) / 4) * 140;
+            return (
+              <g>
+                <circle cx={cx} cy={cy} r="3.5" fill="var(--chart-prover)" />
+                {i % 2 === 0 && (
+                  <text x={cx} y="212" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+                    b{i + 1}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          <!-- Divider -->
+          <line x1="460" y1="10" x2="460" y2="222" stroke="var(--border-subtle)" stroke-width="1" />
+
+          <!-- Right plot: 8-req (range 21.0..23.0s) -->
+          <text x="484" y="20" font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="var(--ink-primary)">
+            8 requests / batch (8,008 tokens)
+          </text>
+          {[21.0, 21.5, 22.0, 22.5, 23.0].map((sec) => {
+            const y = 188 - ((sec - 21.0) / 2.0) * 140;
+            return (
+              <g>
+                <line x1="538" y1={y} x2="904" y2={y} stroke="var(--chart-grid)" stroke-width="1" />
+                <text x="530" y={y + 4} text-anchor="end" font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+                  {sec.toFixed(1)}s
+                </text>
+              </g>
+            );
+          })}
+          <line
+            x1="538"
+            y1={188 - ((22.1 - 21.0) / 2.0) * 140}
+            x2="904"
+            y2={188 - ((22.1 - 21.0) / 2.0) * 140}
+            stroke="var(--accent-link)"
+            stroke-width="1.2"
+            stroke-dasharray="4 3"
+          />
+          <polyline
+            fill="none"
+            stroke="var(--chart-vllm)"
+            stroke-width="2.2"
+            points={OVERHEAD.batch8.batchTimesSec
+              .map((t, i) => `${548 + i * 29},${(188 - ((t - 21.0) / 2.0) * 140).toFixed(1)}`)
+              .join(' ')}
+          />
+          {OVERHEAD.batch8.batchTimesSec.map((t, i) => {
+            const cx = 548 + i * 29;
+            const cy = 188 - ((t - 21.0) / 2.0) * 140;
+            return (
+              <g>
+                <circle cx={cx} cy={cy} r="3.5" fill="var(--chart-vllm)" />
+                {i % 2 === 0 && (
+                  <text x={cx} y="212" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+                    b{i + 1}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      <figcaption class="figure-caption">
+        <p class="figure-caption-text">
+          <strong>Source:</strong> <code>overhead/prove-112.log</code> and
+          <code>overhead/prove-8.log</code> (batches 1–13 plotted; batch 0 warms pinning). Both
+          regimes exhibit tight determinism (&lt;1.2 s peak-to-peak on 112-request batches),
+          confirming sustained streaming of the 1.1 TB weight tree without page-cache thrashing.
+        </p>
+      </figcaption>
+    </figure>
+
+    <!-- Chart 3: Cold-start vs Steady-state vs Verification & Proof/RAM Footprint -->
+    <figure class="figure-panel">
+      <div class="figure-header">
+        <h3 class="figure-title">
+          Wall-time stages (cold-load vs. steady-state vs. verification) &amp; memory footprint
+        </h3>
+        <span class="figure-unit">seconds (log₁₀) · host page cache GB</span>
+      </div>
+
+      <div class="figure-body">
+        <svg
+          viewBox="0 0 920 356"
+          style="width: 100%; height: auto; display: block;"
+          role="img"
+          aria-label="Wall-time comparison across setup, cold commands, steady batches, and CPU verification alongside RFC 0019 page-cache savings"
+        >
+          <text x="14" y="22" font-family="var(--font-sans)" font-size="14" font-weight="600" fill="var(--ink-primary)">
+            A. Command wall times across lifecycle stages (log₁₀ seconds)
+          </text>
+          {[10, 30, 100, 300, 1000, 3000, 10000].map((s) => {
+            const x = 224 + ((Math.log10(s) - 1.0) / 3.3) * 440;
+            return (
+              <g>
+                <line x1={x} y1="36" x2={x} y2="232" stroke="var(--chart-grid)" stroke-width="1" />
+                <text x={x} y="252" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+                  {s >= 1000 ? `${s / 1000}k s` : `${s}s`}
+                </text>
+              </g>
+            );
+          })}
+          {coldVsSteady.map((row, idx) => {
+            const y = 44 + idx * 31;
+            const w = Math.max(10, ((Math.log10(row.sec) - 1.0) / 3.3) * 440);
+            const stroke =
+              row.kind === 'verify'
+                ? 'var(--accent-verify)'
+                : row.kind === 'steady'
+                  ? 'var(--chart-prover-alt)'
+                  : row.kind === 'vllm'
+                    ? 'var(--chart-vllm)'
+                    : 'var(--chart-warn)';
+            const fill =
+              row.kind === 'verify' || row.kind === 'steady'
+                ? 'var(--accent-verify-bg)'
+                : row.kind === 'vllm'
+                  ? 'var(--accent-link-bg)'
+                  : 'var(--accent-warn-bg)';
+            return (
+              <g>
+                <text x="14" y={y + 16} font-family="var(--font-sans)" font-size="13" fill="var(--ink-primary)">
+                  {row.label}
+                </text>
+                <rect x="224" y={y + 1} width={w} height="21" rx="3" fill={fill} stroke={stroke} stroke-width="1.3" />
+                <text x={224 + w + 10} y={y + 16} font-family="var(--font-mono)" font-size="12" font-weight="600" fill={stroke}>
+                  {row.display}
+                </text>
+              </g>
+            );
+          })}
+
+          <!-- Bottom: RFC 0019 Host RAM Cache Footprint Reduction -->
+          <line x1="14" y1="272" x2="906" y2="272" stroke="var(--border-subtle)" stroke-width="1" />
+          <text x="14" y="296" font-family="var(--font-sans)" font-size="14" font-weight="600" fill="var(--ink-primary)">
+            B. Host page-cache weight footprint (RFC 0019)
+          </text>
+
+          <text x="14" y="324" font-family="var(--font-mono)" font-size="12.5" fill="var(--ink-secondary)">
+            Stock linked layout
+          </text>
+          <rect x="204" y="310" width="420" height="19" rx="3" fill="var(--accent-warn-bg)" stroke="var(--accent-warn)" stroke-width="1.25" />
+          <text x="634" y="324" font-family="var(--font-mono)" font-size="12.5" font-weight="600" fill="var(--accent-warn)">
+            2,161.8 GB (exceeds 1,984 GiB)
+          </text>
+
+          <text x="14" y="350" font-family="var(--font-mono)" font-size="12.5" fill="var(--ink-secondary)">
+            RFC 0019 direct views
+          </text>
+          <rect x="204" y="336" width="214" height="19" rx="3" fill="var(--accent-verify-bg)" stroke="var(--accent-verify)" stroke-width="1.25" />
+          <text x="428" y="350" font-family="var(--font-mono)" font-size="12.5" font-weight="600" fill="var(--accent-verify)">
+            1,101.0 GB (−1,060.8 GB saved)
+          </text>
+        </svg>
+      </div>
+
+      <figcaption class="figure-caption">
+        <p class="figure-caption-text">
+          <strong>Why 2.65× (24 Dec cold run) is not steady-state overhead:</strong> Writing the
+          reply (<code>118.6 s</code>) and unproved control (<code>120.6 s</code>) each spent ~115 s
+          cold-loading weights and only ~5.3–5.4 s generating. Under steady load, 8-request batches
+          prove in <code>22.1 s</code> and 112-request batches prove in <code>207.2 s</code>. CPU
+          verification takes <code>25.6 s</code> on 64 threads.
+        </p>
+      </figcaption>
+    </figure>
+  </>
+)}

@@ -1,0 +1,420 @@
+/* ==========================================================================
+   Base Typography, Prose Column, Browser Surfaces, Shiki & KaTeX
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.65;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-h) + 1.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  caret-color: var(--accent-verify);
+}
+
+::selection {
+  background: var(--selection-bg);
+  color: var(--selection-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+/* Subtle themed scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* Skip link for keyboard navigation */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0.5rem;
+  z-index: 200;
+  padding: 0.5rem 0.9rem;
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--radius-xs);
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+}
+
+/* Links */
+a {
+  color: var(--accent-link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+a:hover {
+  color: var(--accent-link-hover);
+}
+
+/* Headings */
+h1,
+h2,
+h3,
+h4 {
+  color: var(--ink-primary);
+  text-wrap: balance;
+  margin-top: 0;
+}
+
+h1 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+h2 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  line-height: 1.25;
+}
+
+h3,
+h4 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================================================
+   Editorial Prose Column (68ch calm reading rhythm)
+   ========================================================================== */
+
+.prose {
+  max-width: var(--measure-prose);
+  font-size: 1.03125rem;
+  line-height: 1.72;
+  color: var(--ink-primary);
+}
+
+.prose.prose-wide {
+  max-width: 100%;
+}
+
+.prose.prose-wide > p,
+.prose.prose-wide > ul,
+.prose.prose-wide > ol,
+.prose.prose-wide .track-panel > p,
+.prose.prose-wide .track-panel > ul {
+  max-width: var(--measure-prose);
+}
+
+.prose > *:first-child {
+  margin-top: 0;
+}
+
+.prose p {
+  margin: 0 0 1.15rem;
+}
+
+.prose h2 {
+  font-size: 1.55rem;
+  margin-top: 2.75rem;
+  margin-bottom: 0.85rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.prose h3 {
+  font-size: 1.175rem;
+  margin-top: 2rem;
+  margin-bottom: 0.6rem;
+}
+
+.prose h4 {
+  font-size: 1rem;
+  margin-top: 1.5rem;
+  margin-bottom: 0.45rem;
+  color: var(--ink-secondary);
+}
+
+.prose .heading-anchor {
+  margin-left: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  font-weight: 400;
+  color: var(--ink-muted);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.prose h2:hover .heading-anchor,
+.prose h3:hover .heading-anchor,
+.prose .heading-anchor:focus-visible {
+  opacity: 1;
+}
+
+.prose .heading-anchor:hover {
+  color: var(--accent-link);
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 1.25rem;
+  padding-left: 1.45rem;
+}
+
+.prose li {
+  margin-bottom: 0.4rem;
+}
+
+.prose li > p {
+  margin-bottom: 0.45rem;
+}
+
+.prose hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 2.25rem 0;
+}
+
+.prose blockquote {
+  margin: 1.4rem 0;
+  padding: 0.85rem 1.15rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--ink-secondary);
+}
+
+.prose blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.prose strong {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.prose code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.12em 0.36em;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+/* Code blocks + Shiki dual-theme integration */
+.prose pre,
+pre.shiki {
+  position: relative;
+  margin: 1.35rem 0;
+  padding: 1rem 1.15rem;
+  background: var(--bg-code) !important;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.845rem;
+  line-height: 1.62;
+  tab-size: 2;
+}
+
+.prose pre code {
+  font-family: inherit;
+  font-size: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+[data-theme='light'] .shiki,
+[data-theme='light'] .shiki span {
+  color: var(--shiki-light) !important;
+  background-color: transparent !important;
+}
+
+[data-theme='dark'] .shiki,
+[data-theme='dark'] .shiki span {
+  color: var(--shiki-dark) !important;
+  background-color: transparent !important;
+}
+
+/* Tables inside prose */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.prose table,
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.prose table th,
+.data-table th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--border-default);
+  white-space: nowrap;
+}
+
+.prose table td,
+.data-table td {
+  padding: 0.6rem 0.85rem;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+.prose table tbody tr:last-child td,
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.prose table tbody tr:hover,
+.data-table tbody tr:hover {
+  background: var(--bg-subtle);
+}
+
+/* Evidence Tags — NemoFlash provenance micro-taxonomy */
+.ev-tag {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.1;
+  padding: 0.14rem 0.42rem;
+  border-radius: var(--radius-xs);
+  vertical-align: 0.06em;
+  letter-spacing: 0.01em;
+  margin: 0 0.15em;
+  border: 1px solid transparent;
+  cursor: help;
+}
+
+.ev-measured {
+  background: var(--accent-verify-bg);
+  color: var(--accent-verify);
+  border-color: var(--accent-verify-border);
+}
+
+.ev-ours {
+  background: var(--accent-link-bg);
+  color: var(--accent-link);
+  border-color: var(--accent-link-border);
+}
+
+.ev-up {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  border-color: var(--border-default);
+}
+
+.ev-hf {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  border-color: var(--border-default);
+}
+
+.ev-est {
+  background: var(--accent-warn-bg);
+  color: var(--accent-warn);
+  border-color: var(--accent-warn-border);
+}
+
+.ev-web {
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  border-color: var(--border-subtle);
+}
+
+/* KaTeX math display containers */
+.katex-display {
+  margin: 1.4rem 0;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.katex {
+  font-size: 1.04em;
+}

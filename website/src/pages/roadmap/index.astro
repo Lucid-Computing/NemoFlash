@@ -1,0 +1,36 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+import { getRoadmapDocument } from '../../lib/repo-docs';
+import { SITE_CONFIG } from '../../config/site';
+
+const { title, rendered } = await getRoadmapDocument();
+---
+
+<DocsLayout
+  title={title}
+  description="NemoFlash milestone roadmap (M0–M6): paper tasks, cluster runs, maintainer decisions, and the longest dependency chain to first light."
+  headings={rendered.headings}
+  prev={{ label: 'Technical Specification', href: '/spec/' }}
+  next={{ label: 'RFCs Explorer', href: '/rfcs/' }}
+>
+  <header style="margin-bottom: 1.75rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border-subtle);">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.55rem;">
+      <span class="badge badge-milestone">docs/ROADMAP.md</span>
+      <a
+        href={`${SITE_CONFIG.repoUrl}/blob/main/docs/ROADMAP.md`}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="mono"
+        style="font-size: 0.76rem;"
+      >
+        View raw source on GitHub
+      </a>
+    </div>
+    <h1 style="font-size: clamp(1.75rem, 2.8vw, 2.35rem); margin: 0 0 0.45rem;">{title}</h1>
+    <div class="mono" style="font-size: 0.78rem; color: var(--ink-muted);">
+      Ingested live from repository · {rendered.readingMinutes} min read ({rendered.wordCount.toLocaleString('en-US')} words)
+    </div>
+  </header>
+
+  <div class="prose prose-wide" set:html={rendered.html} />
+</DocsLayout>

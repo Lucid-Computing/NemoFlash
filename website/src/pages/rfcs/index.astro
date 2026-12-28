@@ -1,0 +1,194 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import RfcDagDiagram from '../../components/RfcDagDiagram.astro';
+import { getAllRfcs } from '../../lib/repo-docs';
+import { withBase } from '../../lib/paths';
+
+const rfcs = getAllRfcs();
+const milestones = Array.from(new Set(rfcs.map((r) => r.frontMatter.milestone))).sort();
+const statuses = Array.from(new Set(rfcs.map((r) => r.frontMatter.status))).sort();
+---
+
+<BaseLayout
+  title="Architecture & RFCs Explorer"
+  description="Dynamically ingested index of all NemoFlash RFCs (0001–0019) with live search, milestone/status filters, and dependency graph."
+>
+  <section class="section section-surface" style="padding: 2.5rem 0 2rem;">
+    <div class="container">
+      <h1 style="font-size: clamp(1.85rem, 3vw, 2.5rem); margin: 0 0 0.7rem;">
+        Architecture &amp; RFCs Explorer
+      </h1>
+      <p style="font-size: 1.05rem; color: var(--ink-secondary); max-width: 68ch; margin: 0 0 1.25rem;">
+        Ingested directly from <code>rfcs/*.md</code> at build time ({rfcs.length} RFCs). Front
+        matter, status badges, dependency edges, and relative links stay strictly synchronized with
+        the repository — alongside the live <a href={withBase('/spec/')}>Technical Specification</a>,
+        <a href={withBase('/roadmap/')}>Milestone Roadmap</a>, and
+        <a href={withBase('/research/')}>Research Evidence Notes</a>.
+      </p>
+
+      <RfcDagDiagram rfcs={rfcs} />
+    </div>
+  </section>
+
+  <section class="section" style="padding-top: 2rem;">
+    <div class="container">
+      <div class="filter-toolbar" role="search" aria-label="Filter RFCs">
+        <label for="rfc-search" class="sr-only">Search RFCs by number, title, or summary</label>
+        <input
+          id="rfc-search"
+          type="search"
+          class="search-input"
+          placeholder="Search RFCs by number, title, milestone, or keyword (e.g. Lean, Mamba, 0018)…"
+        />
+
+        <div class="filter-group" role="group" aria-label="Filter by milestone">
+          <button type="button" class="filter-pill active" data-filter-milestone="all">All</button>
+          {milestones.map((m) => (
+            <button type="button" class="filter-pill" data-filter-milestone={m}>
+              {m}
+            </button>
+          ))}
+        </div>
+
+        {statuses.length > 1 && (
+          <div class="filter-group" role="group" aria-label="Filter by status">
+            <button type="button" class="filter-pill active" data-filter-status="all">Any status</button>
+            {statuses.map((s) => (
+              <button type="button" class="filter-pill" data-filter-status={s}>
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div
+        id="rfc-count"
+        class="mono"
+        style="font-size: 0.78rem; color: var(--ink-muted); margin-bottom: 0.75rem;"
+      >
+        Showing {rfcs.length} of {rfcs.length} RFCs
+      </div>
+
+      <div class="table-scroll" style="margin-top: 0;">
+        <table class="data-table" id="rfc-table">
+          <thead>
+            <tr>
+              <th>RFC</th>
+              <th>Title &amp; Summary</th>
+              <th>Milestone</th>
+              <th>Status</th>
+              <th>Depends on</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rfcs.map((r) => {
+              const fm = r.frontMatter;
+              const searchHaystack = `${fm.rfc} ${fm.title} ${fm.milestone} ${fm.status} ${r.summary}`.toLowerCase();
+              return (
+                <tr
+                  data-rfc-row
+                  data-milestone={fm.milestone}
+                  data-status={fm.status}
+                  data-search={searchHaystack}
+                >
+                  <td class="mono" style="font-weight: 600; white-space: nowrap;">
+                    <a href={withBase(`/rfcs/${r.slug}/`)}>RFC {fm.rfc}</a>
+                  </td>
+                  <td>
+                    <div style="font-weight: 600; margin-bottom: 0.2rem;">
+                      <a
+                        href={withBase(`/rfcs/${r.slug}/`)}
+                        style="color: var(--ink-primary); text-decoration: none;"
+                      >
+                        {fm.title}
+                      </a>
+                    </div>
+                    <div class="rfc-summary-text">
+                      {r.summary}
+                    </div>
+                  </td>
+                  <td>
+                    <span class="badge badge-milestone">{fm.milestone}</span>
+                  </td>
+                  <td>
+                    <span class:list={['badge', `badge-${fm.status}`]}>{fm.status}</span>
+                  </td>
+                  <td class="mono" style="font-size: 0.78rem; white-space: nowrap;">
+                    {fm.dependsOn.length === 0 ? (
+                      <span style="color: var(--ink-muted);">—</span>
+                    ) : (
+                      fm.dependsOn.join(', ')
+                    )}
+                  </td>
+                  <td class="mono" style="font-size: 0.78rem; color: var(--ink-muted); white-space: nowrap;">
+                    {fm.updated || fm.created}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div
+        id="rfc-empty"
+        class="callout"
+        style="display: none; text-align: center; color: var(--ink-secondary);"
+      >
+        No RFCs match the current search and milestone filters. Clear the search box or select
+        <strong>All</strong> to view all {rfcs.length} RFCs.
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const searchInput = document.getElementById('rfc-search') as HTMLInputElement | null;
+    const rows = Array.from(document.querySelectorAll<HTMLTableRowElement>('tr[data-rfc-row]'));
+    const countEl = document.getElementById('rfc-count');
+    const emptyEl = document.getElementById('rfc-empty');
+    const tableWrap = document.getElementById('rfc-table')?.closest<HTMLElement>('.table-scroll');
+    const milestoneBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-filter-milestone]'));
+    const statusBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-filter-status]'));
+
+    let selectedMilestone = 'all';
+    let selectedStatus = 'all';
+
+    const applyFilters = () => {
+      const q = (searchInput?.value || '').trim().toLowerCase();
+      let visible = 0;
+
+      for (const row of rows) {
+        const matchM = selectedMilestone === 'all' || row.dataset.milestone === selectedMilestone;
+        const matchS = selectedStatus === 'all' || row.dataset.status === selectedStatus;
+        const matchQ = !q || (row.dataset.search || '').includes(q);
+        const show = matchM && matchS && matchQ;
+        row.style.display = show ? '' : 'none';
+        if (show) visible++;
+      }
+
+      if (countEl) countEl.textContent = `Showing ${visible} of ${rows.length} RFCs`;
+      if (emptyEl) emptyEl.style.display = visible === 0 ? 'block' : 'none';
+      if (tableWrap) tableWrap.style.display = visible === 0 ? 'none' : '';
+    };
+
+    searchInput?.addEventListener('input', applyFilters);
+
+    for (const btn of milestoneBtns) {
+      btn.addEventListener('click', () => {
+        selectedMilestone = btn.dataset.filterMilestone || 'all';
+        milestoneBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        applyFilters();
+      });
+    }
+
+    for (const btn of statusBtns) {
+      btn.addEventListener('click', () => {
+        selectedStatus = btn.dataset.filterStatus || 'all';
+        statusBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        applyFilters();
+      });
+    }
+  </script>
+</BaseLayout>

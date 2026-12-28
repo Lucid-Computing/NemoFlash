@@ -1,0 +1,54 @@
+---
+import type { TocHeading } from '../lib/markdown';
+
+interface Props {
+  headings: TocHeading[];
+  title?: string;
+}
+
+const { headings, title = 'On this page' } = Astro.props;
+---
+
+{headings.length > 0 && (
+  <aside class="toc-rail" aria-label="Table of contents">
+    <div class="toc-title">{title}</div>
+    <ul class="toc-list">
+      {headings.map((h) => (
+        <li class:list={['toc-item', `depth-${h.depth}`]}>
+          <a href={`#${h.slug}`} class="toc-link" data-toc-slug={h.slug}>
+            {h.text}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </aside>
+)}
+
+<script>
+  const tocLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('.toc-link[data-toc-slug]'));
+  if (tocLinks.length > 0 && 'IntersectionObserver' in window) {
+    const targets = tocLinks
+      .map((a) => document.getElementById(a.dataset.tocSlug || ''))
+      .filter((el): el is HTMLElement => el !== null);
+
+    const setActive = (id: string) => {
+      for (const link of tocLinks) {
+        link.classList.toggle('active', link.dataset.tocSlug === id);
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setActive(entry.target.id);
+            break;
+          }
+        }
+      },
+      { rootMargin: '-80px 0px -70% 0px', threshold: 0 },
+    );
+
+    targets.forEach((t) => observer.observe(t));
+  }
+</script>

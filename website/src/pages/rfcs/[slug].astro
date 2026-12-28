@@ -1,0 +1,123 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+import { getAllRfcs, type RfcDocument } from '../../lib/repo-docs';
+import { renderMarkdown } from '../../lib/markdown';
+import { SITE_CONFIG } from '../../config/site';
+import { withBase } from '../../lib/paths';
+
+export function getStaticPaths() {
+  const rfcs = getAllRfcs();
+  return rfcs.map((rfc, idx) => ({
+    params: { slug: rfc.slug },
+    props: {
+      rfc,
+      prevRfc: idx > 0 ? rfcs[idx - 1] : null,
+      nextRfc: idx < rfcs.length - 1 ? rfcs[idx + 1] : null,
+      allRfcs: rfcs,
+    },
+  }));
+}
+
+interface Props {
+  rfc: RfcDocument;
+  prevRfc: RfcDocument | null;
+  nextRfc: RfcDocument | null;
+  allRfcs: RfcDocument[];
+}
+
+const { rfc, prevRfc, nextRfc, allRfcs } = Astro.props;
+const fm = rfc.frontMatter;
+const byNum = new Map(allRfcs.map((r) => [r.frontMatter.rfc, r]));
+const rendered = await renderMarkdown(rfc.body, {
+  sourceRelPath: rfc.relPath,
+  stripLeadingH1: true,
+});
+---
+
+<DocsLayout
+  title={`RFC ${fm.rfc}: ${fm.title}`}
+  description={rfc.summary}
+  headings={rendered.headings}
+  prev={prevRfc ? { label: `RFC ${prevRfc.frontMatter.rfc}: ${prevRfc.frontMatter.title}`, href: `/rfcs/${prevRfc.slug}/` } : { label: 'All RFCs', href: '/rfcs/' }}
+  next={nextRfc ? { label: `RFC ${nextRfc.frontMatter.rfc}: ${nextRfc.frontMatter.title}`, href: `/rfcs/${nextRfc.slug}/` } : undefined}
+>
+  <header>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.65rem;">
+      <span class="badge">RFC {fm.rfc}</span>
+      <span class:list={['badge', `badge-${fm.status}`]}>{fm.status}</span>
+      <span class="badge badge-milestone">{fm.milestone}</span>
+      <a
+        href={`${SITE_CONFIG.repoUrl}/blob/main/${rfc.relPath}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="mono"
+        style="font-size: 0.76rem; margin-left: auto;"
+      >
+        {rfc.relPath}
+      </a>
+    </div>
+
+    <h1 style="font-size: clamp(1.7rem, 2.8vw, 2.3rem); margin: 0 0 0.75rem;">
+      RFC {fm.rfc}: {fm.title}
+    </h1>
+
+    <div class="rfc-meta-ledger">
+      <div class="rfc-meta-grid">
+        <div class="rfc-meta-cell">
+          <div class="rfc-meta-label">Authors</div>
+          <div class="rfc-meta-value">{fm.authors.join(', ') || 'NemoFlash maintainers'}</div>
+        </div>
+        <div class="rfc-meta-cell">
+          <div class="rfc-meta-label">Created / Updated</div>
+          <div class="rfc-meta-value">{fm.created} / {fm.updated}</div>
+        </div>
+        <div class="rfc-meta-cell">
+          <div class="rfc-meta-label">Upstream Pin</div>
+          <div class="rfc-meta-value">{fm.upstreamPin.slice(0, 12) || SITE_CONFIG.pins.upstreamShort}</div>
+        </div>
+        <div class="rfc-meta-cell">
+          <div class="rfc-meta-label">Reading Time</div>
+          <div class="rfc-meta-value">{rendered.readingMinutes} min ({rendered.wordCount.toLocaleString('en-US')} w)</div>
+        </div>
+      </div>
+
+      <div class="rfc-deps-row">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;">
+          <span style="color: var(--ink-muted); font-size: 0.78rem;">Depends on:</span>
+          {fm.dependsOn.length === 0 ? (
+            <span class="mono" style="font-size: 0.78rem; color: var(--ink-muted);">None</span>
+          ) : (
+            fm.dependsOn.map((num) => {
+              const target = byNum.get(num);
+              return target ? (
+                <a href={withBase(`/rfcs/${target.slug}/`)} class="dep-chip">
+                  RFC {num}
+                </a>
+              ) : (
+                <span class="dep-chip">RFC {num}</span>
+              );
+            })
+          )}
+        </div>
+
+        {rfc.dependents.length > 0 && (
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;">
+            <span style="color: var(--ink-muted); font-size: 0.78rem;">Required by:</span>
+            {rfc.dependents.map((num) => {
+              const target = byNum.get(num);
+              return target ? (
+                <a href={withBase(`/rfcs/${target.slug}/`)} class="dep-chip">
+                  RFC {num}
+                </a>
+              ) : (
+                <span class="dep-chip">RFC {num}</span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  </header>
+
+  <div class="prose" set:html={rendered.html} />
+</DocsLayout>

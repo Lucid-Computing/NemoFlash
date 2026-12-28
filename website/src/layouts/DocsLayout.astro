@@ -1,0 +1,136 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import TableOfContents from '../components/TableOfContents.astro';
+import { getAllRfcs, getAllResearchNotes } from '../lib/repo-docs';
+import { isActivePath, withBase } from '../lib/paths';
+import type { TocHeading } from '../lib/markdown';
+
+interface PagerLink {
+  label: string;
+  href: string;
+}
+
+interface Props {
+  title: string;
+  description?: string;
+  headings: TocHeading[];
+  prev?: PagerLink;
+  next?: PagerLink;
+}
+
+const { title, description, headings, prev, next } = Astro.props;
+const pathname = Astro.url.pathname;
+const rfcs = getAllRfcs();
+const notes = getAllResearchNotes();
+---
+
+<BaseLayout title={title} description={description}>
+  <div class="container docs-shell">
+    <aside class="docs-sidebar" aria-label="Documentation navigation">
+      <div class="sidebar-group">
+        <div class="sidebar-heading">Architecture &amp; Plans</div>
+        <ul class="sidebar-list">
+          <li>
+            <a
+              href={withBase('/spec/')}
+              class:list={['sidebar-link', { active: isActivePath(pathname, '/spec/') }]}
+            >
+              <span>Technical Specification</span>
+            </a>
+          </li>
+          <li>
+            <a
+              href={withBase('/roadmap/')}
+              class:list={['sidebar-link', { active: isActivePath(pathname, '/roadmap/') }]}
+            >
+              <span>Milestone Roadmap</span>
+            </a>
+          </li>
+          <li>
+            <a
+              href={withBase('/rfcs/')}
+              class:list={['sidebar-link', { active: pathname.replace(/\/+$/, '').endsWith('/rfcs') }]}
+            >
+              <span>All RFCs ({rfcs.length})</span>
+            </a>
+          </li>
+          <li>
+            <a
+              href={withBase('/research/')}
+              class:list={['sidebar-link', { active: pathname.replace(/\/+$/, '').endsWith('/research') }]}
+            >
+              <span>Research Notes ({notes.length})</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <div class="sidebar-group">
+        <div class="sidebar-heading">Research Evidence</div>
+        <ul class="sidebar-list">
+          {notes.map((n) => (
+            <li>
+              <a
+                href={withBase(`/research/${n.slug}/`)}
+                class:list={[
+                  'sidebar-link',
+                  { active: isActivePath(pathname, `/research/${n.slug}/`) },
+                ]}
+              >
+                <span class="sidebar-num">0{n.order}</span>
+                <span>{n.title.replace(/^\d+\s*[—–-]\s*/, '')}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div class="sidebar-group">
+        <div class="sidebar-heading">RFCs (Live from rfcs/)</div>
+        <ul class="sidebar-list">
+          {rfcs.map((r) => (
+            <li>
+              <a
+                href={withBase(`/rfcs/${r.slug}/`)}
+                class:list={[
+                  'sidebar-link',
+                  { active: isActivePath(pathname, `/rfcs/${r.slug}/`) },
+                ]}
+              >
+                <span class="sidebar-num">{r.frontMatter.rfc}</span>
+                <span>{r.frontMatter.title}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </aside>
+
+    <article class="docs-article" style="min-width: 0;">
+      <slot />
+
+      {(prev || next) && (
+        <nav class="doc-pager" aria-label="Document pagination">
+          <div>
+            {prev && (
+              <a href={withBase(prev.href)} class="pager-link prev">
+                <span class="pager-dir">Previous</span>
+                <span class="pager-title">{prev.label}</span>
+              </a>
+            )}
+          </div>
+          <div>
+            {next && (
+              <a href={withBase(next.href)} class="pager-link next">
+                <span class="pager-dir">Next</span>
+                <span class="pager-title">{next.label}</span>
+              </a>
+            )}
+          </div>
+        </nav>
+      )}
+    </article>
+
+    <TableOfContents headings={headings} />
+  </div>
+</BaseLayout>

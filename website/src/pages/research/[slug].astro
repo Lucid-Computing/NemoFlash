@@ -1,0 +1,59 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+import { getAllResearchNotes, type ResearchDocument } from '../../lib/repo-docs';
+import { renderMarkdown } from '../../lib/markdown';
+import { SITE_CONFIG } from '../../config/site';
+
+export function getStaticPaths() {
+  const notes = getAllResearchNotes();
+  return notes.map((note, idx) => ({
+    params: { slug: note.slug },
+    props: {
+      note,
+      prevNote: idx > 0 ? notes[idx - 1] : null,
+      nextNote: idx < notes.length - 1 ? notes[idx + 1] : null,
+    },
+  }));
+}
+
+interface Props {
+  note: ResearchDocument;
+  prevNote: ResearchDocument | null;
+  nextNote: ResearchDocument | null;
+}
+
+const { note, prevNote, nextNote } = Astro.props;
+const rendered = await renderMarkdown(note.body, {
+  sourceRelPath: note.relPath,
+  stripLeadingH1: true,
+});
+---
+
+<DocsLayout
+  title={note.title}
+  description={note.summary}
+  headings={rendered.headings}
+  prev={prevNote ? { label: prevNote.title, href: `/research/${prevNote.slug}/` } : { label: 'Research Notes', href: '/research/' }}
+  next={nextNote ? { label: nextNote.title, href: `/research/${nextNote.slug}/` } : { label: 'RFCs Explorer', href: '/rfcs/' }}
+>
+  <header style="margin-bottom: 1.75rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border-subtle);">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.55rem;">
+      <span class="badge">Research Note 0{note.order}</span>
+      <a
+        href={`${SITE_CONFIG.repoUrl}/blob/main/${note.relPath}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="mono"
+        style="font-size: 0.76rem;"
+      >
+        {note.relPath}
+      </a>
+    </div>
+    <h1 style="font-size: clamp(1.7rem, 2.8vw, 2.3rem); margin: 0 0 0.45rem;">{note.title}</h1>
+    <div class="mono" style="font-size: 0.78rem; color: var(--ink-muted);">
+      Ingested live from repository · {rendered.readingMinutes} min read ({rendered.wordCount.toLocaleString('en-US')} words)
+    </div>
+  </header>
+
+  <div class="prose" set:html={rendered.html} />
+</DocsLayout>

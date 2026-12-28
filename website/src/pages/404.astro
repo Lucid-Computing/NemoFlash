@@ -1,0 +1,24 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { withBase } from '../lib/paths';
+---
+
+<BaseLayout title="Page not found" showProvenance={false}>
+  <section class="section" style="border-bottom: 0; padding: 5rem 0;">
+    <div class="container" style="max-width: 44rem;">
+      <p class="mono" style="color: var(--ink-muted); font-size: 0.85rem; margin: 0 0 0.5rem;">
+        HTTP 404
+      </p>
+      <h1 style="font-size: 2.2rem; margin: 0 0 0.9rem;">Document not found</h1>
+      <p style="color: var(--ink-secondary); margin: 0 0 1.5rem;">
+        The page or RFC you requested does not exist at this path. Use one of the entry points below
+        to return to the NemoFlash documentation.
+      </p>
+      <div class="btn-row">
+        <a href={withBase('/')} class="btn btn-primary">Overview</a>
+        <a href={withBase('/verify/')} class="btn btn-secondary">Verify Proofs</a>
+        <a href={withBase('/rfcs/')} class="btn btn-secondary">RFCs Explorer</a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

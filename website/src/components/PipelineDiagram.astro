@@ -1,0 +1,291 @@
+---
+import { withBase } from '../lib/paths';
+
+const stages = [
+  {
+    id: 'weights',
+    step: '01',
+    shortTitle: 'NVIDIA Weights',
+    sub: '232 shards · 1.12 TB',
+    title: 'Pinned NVIDIA Nemotron 3 Ultra BF16 Checkpoint',
+    rfc: 'RFC 0004',
+    rfcHref: '/rfcs/0004-checkpoint-ingestion-and-source-text/',
+    summary:
+      'Every ingestion run pins NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16 at revision 77df655d and verifies SHA-256 across all 232 shards before touching weights. The 11.2B MTP drafting head is excluded; the 549.31B backbone (108 blocks / 60 FlashProve layers) is committed.',
+    specs: [
+      { k: 'Backbone / Active', v: '549.31B / 54.99B' },
+      { k: 'Source Manifest SHA-256', v: 'ce700824…8f313ba8' },
+      { k: 'Layer Pattern', v: '48 Mamba-2 · 48 MoE · 12 Attn' },
+      { k: 'License', v: 'NVIDIA OpenMDW-1.1' },
+    ],
+  },
+  {
+    id: 'rescale',
+    step: '02',
+    shortTitle: 'Gauge Rescaling',
+    sub: '0.27% · 336k pairs',
+    title: 'Reversible Squared-ReLU Gauge Rescaling (RFC 0018)',
+    rfc: 'RFC 0018',
+    rfcHref: '/rfcs/0018-reversible-ultra-ingest/',
+    summary:
+      'Blocks 1, 3, and 5 exhibit an incompatible clamp vs. faint-line gap in FlashProve’s stock converter. Replacing (U, D) with (2^q U, 2^-2q D) on 336,168 expert neuron pairs leaves ReLU²(Ux)·D invariant in exact arithmetic, satisfies all 96 stock gain checks, inverts bit-for-bit to NVIDIA’s SHA-256, and matched 537M next-token logits with 0 differences.',
+    specs: [
+      { k: 'Rescaled Pairs', v: '336,168 (0.27% of experts)' },
+      { k: 'Rewritten Shards', v: '15 of 232 (217 linked unchanged)' },
+      { k: 'Logit Differences', v: '0 / 537,001,984 (4,097 prompts)' },
+      { k: 'Derived Manifest', v: 'd3fd8314…1aacb2847' },
+    ],
+  },
+  {
+    id: 'convert',
+    step: '03',
+    shortTitle: 'Stock Converter',
+    sub: '1,663 files · 1.10 TB',
+    title: 'Untouched FlashProve Converter + Direct BF16 Views (RFC 0019)',
+    rfc: 'RFC 0019',
+    rfcHref: '/rfcs/0019-ultra-weight-files/',
+    summary:
+      'The derived checkpoint feeds FlashProve’s unmodified Filler.fill() converter. Writing the 949 non-expert BF16 views (60.31 GB) directly alongside the 714 transposed expert stacks detaches the original shard symlink from the OS cache walk, cutting page-cache weight footprint from 2.16 TB to 1.10 TB (-1.06 TB).',
+    specs: [
+      { k: 'Converted + Direct Files', v: '714 + 949 = 1,663 binaries' },
+      { k: 'Cache Footprint Saved', v: '1,060.77 GB (49% reduction)' },
+      { k: 'Setup Wall Time (once)', v: '13,820.8 s (3h 50m)' },
+      { k: 'Converter Rule Delta', v: 'None (stock acceptance rule)' },
+    ],
+  },
+  {
+    id: 'prover',
+    step: '04',
+    shortTitle: '8×H200 Prover',
+    sub: 'UltraWide · B1–B5',
+    title: '8×H200 SXM GPU Prover under UltraWide Bounds',
+    rfc: 'RFC 0005 / 0006',
+    rfcHref: '/rfcs/0005-mamba2-wide-heads/',
+    summary:
+      'Runs on one 8×H200 SXM (141 GB, sm_90) node with five bounds lifted from upstream: depth 60 (B1), Mamba d_inner = 16,384 (B2, Lean re-proved), 32 heads/group (B3, CUDA addStates re-tiled), shared expert 10,240 (B4, Lean re-proved), and expert table capacity (B5). Steady-state throughput reaches 541 tok/s at 112 requests/batch.',
+    specs: [
+      { k: 'Fork Patch Queue', v: '27 patches (commit 2353306)' },
+      { k: 'Steady 112-req Batch', v: '207.2 s · 541 tok/s (32.8×)' },
+      { k: 'Steady 8-req Batch', v: '22.1 s · 363 tok/s (48.9×)' },
+      { k: 'Lean Suite Check', v: 'lean/tools/check.sh passed ×2' },
+    ],
+  },
+  {
+    id: 'proof',
+    step: '05',
+    shortTitle: '18.4 MB Proof',
+    sub: 'BLAKE2b + SumCheck',
+    title: 'Non-Interactive Zero-Knowledge Inference Proof',
+    rfc: 'RFC 0010',
+    rfcHref: '/rfcs/0010-ultra-specs-and-keys/',
+    summary:
+      'Public-coin IOP compiled with BCS Fiat–Shamir and proof-of-work over prime field p = 2¹²⁸ − 9·2³² + 1, BLAKE2b Merkle commitments, masked sum-checks, Reed–Solomon list decoding, and a late 126-bit prime enforcing exact bf16 arithmetic. Batch proofs measure 18.44 MB (8 slots) or 28.70 MB (112 slots).',
+    specs: [
+      { k: 'one-reply Proof', v: '18,435,474 B (00a9437c…)' },
+      { k: 'eight-replies Proof', v: '18,433,394 B (49915a80…)' },
+      { k: 'With Commit Proofs', v: '27.30 MB / 27.36 MB total' },
+      { k: 'Score Certified', v: 'G = 0 (exact first choice)' },
+    ],
+  },
+  {
+    id: 'verifier',
+    step: '06',
+    shortTitle: 'CPU + Lean Verify',
+    sub: '25.6 s · Lean 4',
+    title: 'Independent CPU Verification & From-Scratch Lean Key Derivation',
+    rfc: 'RFC 0011',
+    rfcHref: '/rfcs/0011-lean-keep-listing-and-trust/',
+    summary:
+      'Anyone can verify both proofs without weights or GPUs: a 3-minute Docker quick-check runs on Anthropic’s unchanged FlashProve binaries, while a full x86-64 Linux reproduction derives the verifier key from the three source texts with Lean in ~2 hours and verifies in 25.6 s while refusing 1-bit tampered replies or proofs.',
+    specs: [
+      { k: 'CPU Verify Wall Time', v: '25.648 s (64 threads, Lean)' },
+      { k: 'Key Derivation (Lean)', v: '1h 57m (96 threads, 48 GB RAM)' },
+      { k: 'Verifier Key SHA-256', v: 'fbb40e66…9cbd2409' },
+      { k: 'Tamper Refusal', v: '1-bit reply & proof edits → NO' },
+    ],
+  },
+];
+---
+
+<div class="pipeline-shell" id="pipeline-diagram">
+  <div class="pipeline-svg-wrap">
+    <svg
+      class="pipeline-svg"
+      viewBox="0 0 1160 206"
+      role="img"
+      aria-label="Six-stage NemoFlash architecture and verification pipeline from NVIDIA weights to Lean CPU verification"
+    >
+      <defs>
+        <marker
+          id="pipe-arrow"
+          viewBox="0 0 10 10"
+          refX="8.5"
+          refY="5"
+          markerWidth="6.5"
+          markerHeight="6.5"
+          orient="auto-start-reverse"
+        >
+          <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--border-strong)" />
+        </marker>
+      </defs>
+
+      <!-- Trust-boundary rails -->
+      <rect
+        x="8"
+        y="10"
+        width="756"
+        height="184"
+        rx="6"
+        fill="none"
+        stroke="var(--border-subtle)"
+        stroke-dasharray="4 4"
+      />
+      <text
+        x="22"
+        y="31"
+        font-family="var(--font-mono)"
+        font-size="12"
+        fill="var(--ink-muted)"
+      >
+        PROVIDER / PROVER BOUNDARY (8×H200 SXM · UNTRUSTED FOR SOUNDNESS)
+      </text>
+
+      <rect
+        x="780"
+        y="10"
+        width="372"
+        height="184"
+        rx="6"
+        fill="none"
+        stroke="var(--accent-verify-border)"
+        stroke-dasharray="4 4"
+      />
+      <text
+        x="794"
+        y="31"
+        font-family="var(--font-mono)"
+        font-size="12"
+        fill="var(--accent-verify)"
+      >
+        PUBLIC ARTIFACT &amp; CLIENT VERIFY
+      </text>
+
+      <!-- Connectors between stages -->
+      {[0, 1, 2, 3, 4].map((i) => {
+        const x1 = 18 + i * 190 + 170;
+        const x2 = 18 + (i + 1) * 190 - 2;
+        return (
+          <line
+            x1={x1}
+            y1="112"
+            x2={x2}
+            y2="112"
+            stroke="var(--border-strong)"
+            stroke-width="1.5"
+            marker-end="url(#pipe-arrow)"
+          />
+        );
+      })}
+
+      <!-- Stage nodes -->
+      {stages.map((s, idx) => {
+        const x = 18 + idx * 190;
+        return (
+          <g
+            class:list={['pipeline-node', { active: idx === 1 }]}
+            data-stage-id={s.id}
+            tabindex="0"
+            role="button"
+            aria-pressed={idx === 1 ? 'true' : 'false'}
+            aria-label={`Inspect stage ${s.step}: ${s.shortTitle}`}
+          >
+            <rect class="node-box" x={x} y="54" width="170" height="116" rx="5" />
+            <text class="node-step" x={x + 12} y="78">
+              STAGE {s.step}
+            </text>
+            <text class="node-title" x={x + 12} y="106">
+              {s.shortTitle}
+            </text>
+            <text class="node-sub" x={x + 12} y="132">
+              {s.sub}
+            </text>
+            <text
+              x={x + 12}
+              y="154"
+              font-family="var(--font-mono)"
+              font-size="12"
+              fill="var(--ink-muted)"
+            >
+              {s.rfc}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  </div>
+
+  <div class="pipeline-inspector" aria-live="polite">
+    {stages.map((s, idx) => (
+      <div
+        class="inspector-panel"
+        data-inspector-id={s.id}
+        style={idx === 1 ? undefined : 'display: none;'}
+      >
+        <div class="inspector-grid">
+          <div>
+            <h3 class="inspector-title">
+              <span class="badge badge-accepted">Stage {s.step}</span>
+              <span>{s.title}</span>
+            </h3>
+            <p class="inspector-body">{s.summary}</p>
+            <div style="margin-top: 0.75rem; font-size: 0.88rem;">
+              <a href={withBase(s.rfcHref)}>Read {s.rfc} specification &rarr;</a>
+            </div>
+          </div>
+
+          <ul class="inspector-specs tabular">
+            {s.specs.map((row) => (
+              <li>
+                <span style="color: var(--ink-muted);">{row.k}</span>
+                <span class="mono" style="color: var(--ink-primary); font-weight: 500; text-align: right;">
+                  {row.v}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    ))}
+  </div>
+</div>
+
+<script>
+  const container = document.getElementById('pipeline-diagram');
+  if (container) {
+    const nodes = Array.from(container.querySelectorAll<SVGGElement>('.pipeline-node[data-stage-id]'));
+    const panels = Array.from(container.querySelectorAll<HTMLElement>('.inspector-panel[data-inspector-id]'));
+
+    const activate = (stageId: string) => {
+      for (const n of nodes) {
+        const isCurrent = n.dataset.stageId === stageId;
+        n.classList.toggle('active', isCurrent);
+        n.setAttribute('aria-pressed', String(isCurrent));
+      }
+      for (const p of panels) {
+        p.style.display = p.dataset.inspectorId === stageId ? 'block' : 'none';
+      }
+    };
+
+    for (const node of nodes) {
+      node.addEventListener('click', () => {
+        if (node.dataset.stageId) activate(node.dataset.stageId);
+      });
+      node.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (node.dataset.stageId) activate(node.dataset.stageId);
+        }
+      });
+    }
+  }
+</script>

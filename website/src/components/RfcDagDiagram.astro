@@ -1,0 +1,154 @@
+---
+import { withBase } from '../lib/paths';
+import type { RfcDocument } from '../lib/repo-docs';
+
+interface Props {
+  rfcs: RfcDocument[];
+}
+
+const { rfcs } = Astro.props;
+const slugByNum = new Map(rfcs.map((r) => [r.frontMatter.rfc, r.slug]));
+
+const nodes = [
+  { id: '0001', label: '0001 Scope', x: 20, y: 126, crit: true },
+  { id: '0002', label: '0002 Fork', x: 168, y: 80, crit: true },
+  { id: '0003', label: '0003 H200', x: 168, y: 204, crit: false },
+  { id: '0017', label: '0017 Beyond', x: 168, y: 274, crit: false },
+  { id: '0004', label: '0004 Ingest', x: 318, y: 80, crit: true },
+  { id: '0014', label: '0014 Tests', x: 318, y: 148, crit: false },
+  { id: '0016', label: '0016 Ops', x: 318, y: 274, crit: false },
+  { id: '0005', label: '0005 Mamba*', x: 472, y: 18, crit: true, lean: true },
+  { id: '0006', label: '0006 MoE*', x: 472, y: 74, crit: true, lean: true },
+  { id: '0007', label: '0007 Depth 60', x: 472, y: 130, crit: false },
+  { id: '0008', label: '0008 Calib.', x: 472, y: 186, crit: false },
+  { id: '0009', label: '0009 Memory', x: 632, y: 156, crit: false },
+  { id: '0012', label: '0012 vLLM', x: 632, y: 224, crit: false },
+  { id: '0010', label: '0010 Keys', x: 786, y: 94, crit: true },
+  { id: '0011', label: '0011 Lean Keep', x: 940, y: 38, crit: true },
+  { id: '0018', label: '0018 Rescale', x: 940, y: 100, crit: true },
+  { id: '0019', label: '0019 Views', x: 940, y: 162, crit: true },
+  { id: '0013', label: '0013 Eval', x: 940, y: 224, crit: false },
+  { id: '0015', label: '0015 Perf', x: 786, y: 224, crit: false },
+];
+
+const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+const nodeW = 128;
+const nodeH = 38;
+
+const edges: Array<[string, string, boolean]> = [
+  ['0001', '0002', true],
+  ['0001', '0003', false],
+  ['0001', '0017', false],
+  ['0002', '0004', true],
+  ['0002', '0014', false],
+  ['0003', '0009', false],
+  ['0003', '0012', false],
+  ['0003', '0016', false],
+  ['0004', '0005', true],
+  ['0004', '0006', true],
+  ['0004', '0007', false],
+  ['0004', '0008', false],
+  ['0007', '0009', false],
+  ['0005', '0010', true],
+  ['0006', '0010', true],
+  ['0008', '0010', false],
+  ['0009', '0010', false],
+  ['0009', '0012', false],
+  ['0010', '0011', true],
+  ['0010', '0018', true],
+  ['0018', '0019', true],
+  ['0010', '0015', false],
+  ['0010', '0013', false],
+  ['0012', '0013', false],
+];
+---
+
+<figure class="figure-panel" style="margin-top: 1rem;">
+  <div class="figure-header">
+    <h2 class="figure-title" style="font-family: var(--font-sans); border: 0; margin: 0; padding: 0;">
+      RFC dependency graph (0001–0019)
+    </h2>
+    <span class="figure-unit">* = Lean 4 re-proof · highlighted = critical path · click any node</span>
+  </div>
+
+  <div class="figure-body">
+    <svg
+      viewBox="0 0 1090 326"
+      style="width: 100%; height: auto; display: block;"
+      role="img"
+      aria-label="Dependency graph of NemoFlash RFCs 0001 through 0019 showing critical path through Lean re-proofs 0005 and 0006 to Ultra keys 0010, 0018, and 0019"
+    >
+      <defs>
+        <marker id="dag-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+          <path d="M 1 1 L 7 4 L 1 7 z" fill="var(--border-strong)" />
+        </marker>
+        <marker id="dag-arrow-crit" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+          <path d="M 1 1 L 7 4 L 1 7 z" fill="var(--accent-verify)" />
+        </marker>
+      </defs>
+
+      {edges.map(([fromId, toId, crit]) => {
+        const a = nodeMap.get(fromId);
+        const b = nodeMap.get(toId);
+        if (!a || !b) return null;
+        const x1 = a.x + (a.x === b.x ? nodeW / 2 : nodeW);
+        const y1 = a.y + (a.x === b.x ? nodeH : nodeH / 2);
+        const x2 = b.x + (a.x === b.x ? nodeW / 2 : 0);
+        const y2 = b.y + (a.x === b.x ? 0 : nodeH / 2);
+        const mx = (x1 + x2) / 2;
+        const d = a.x === b.x ? `M ${x1} ${y1} L ${x2} ${y2}` : `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
+        return (
+          <path
+            d={d}
+            fill="none"
+            stroke={crit ? 'var(--accent-verify)' : 'var(--border-default)'}
+            stroke-width={crit ? '1.65' : '1.15'}
+            marker-end={crit ? 'url(#dag-arrow-crit)' : 'url(#dag-arrow)'}
+          />
+        );
+      })}
+
+      {nodes.map((n) => {
+        const slug = slugByNum.get(n.id);
+        const href = slug ? withBase(`/rfcs/${slug}/`) : withBase('/rfcs/');
+        return (
+          <a href={href}>
+            <g class="dag-node">
+              <rect
+                x={n.x}
+                y={n.y}
+                width={nodeW}
+                height={nodeH}
+                rx="4"
+                fill={n.lean ? 'var(--accent-verify-bg)' : n.crit ? 'var(--bg-surface)' : 'var(--bg-canvas)'}
+                stroke={n.crit ? 'var(--accent-verify)' : 'var(--border-default)'}
+                stroke-width={n.crit ? '1.45' : '1'}
+              />
+              <text
+                x={n.x + nodeW / 2}
+                y={n.y + 23}
+                text-anchor="middle"
+                font-family="var(--font-mono)"
+                font-size="12"
+                font-weight={n.crit ? '600' : '500'}
+                fill={n.lean ? 'var(--accent-verify)' : 'var(--ink-primary)'}
+              >
+                {n.label}
+              </text>
+            </g>
+          </a>
+        );
+      })}
+    </svg>
+  </div>
+</figure>
+
+<style>
+  .dag-node rect {
+    transition: stroke 150ms ease, fill 150ms ease;
+  }
+  .dag-node:hover rect {
+    stroke: var(--accent-link);
+    fill: var(--accent-link-bg);
+  }
+</style>

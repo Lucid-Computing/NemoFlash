@@ -1,0 +1,40 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+import { getAllResearchNotes } from '../../lib/repo-docs';
+import { withBase } from '../../lib/paths';
+
+const notes = getAllResearchNotes();
+---
+
+<DocsLayout
+  title="Research Evidence Notes"
+  description="Primary technical evidence notes behind NemoFlash: model survey, FlashProve system map, limits & gaps, resource model, and RFC 0005/0006 spikes."
+  headings={[]}
+  prev={{ label: 'RFCs Explorer', href: '/rfcs/' }}
+  next={notes[0] ? { label: notes[0].title, href: `/research/${notes[0].slug}/` } : undefined}
+>
+  <header style="margin-bottom: 1.75rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border-subtle);">
+    <h1 style="font-size: clamp(1.75rem, 2.8vw, 2.35rem); margin: 0 0 0.6rem;">
+      Research Evidence Notes
+    </h1>
+    <p style="margin: 0; color: var(--ink-secondary); max-width: 66ch;">
+      Ingested directly from <code>docs/research/*.md</code>. Every factual statement carries an
+      explicit provenance tag (<span class="ev-tag ev-up">up</span>, <span class="ev-tag ev-hf">hf</span>,
+      <span class="ev-tag ev-ours">ours</span>, <span class="ev-tag ev-est">est</span>,
+      <span class="ev-tag ev-measured">measured</span>).
+    </p>
+  </header>
+
+  <div class="directory-list">
+    {notes.map((n) => (
+      <a href={withBase(`/research/${n.slug}/`)} class="directory-row">
+        <span class="dir-title">
+          <span class="mono" style="color: var(--ink-muted); margin-right: 0.45rem;">0{n.order}</span>
+          {n.title.replace(/^\d+\s*[—–-]\s*/, '')}
+        </span>
+        <span class="dir-desc">{n.summary}</span>
+        <span class="dir-meta">{n.relPath}</span>
+      </a>
+    ))}
+  </div>
+</DocsLayout>

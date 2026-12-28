@@ -1,0 +1,65 @@
+---
+import { SITE_CONFIG } from '../config/site';
+import { withBase } from '../lib/paths';
+---
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-heading">NemoFlash — Lucid Computing</div>
+        <p style="margin: 0 0 0.75rem; max-width: 46ch; line-height: 1.55;">
+          Specification, RFCs, reproducible proofs, and verification records for proving NVIDIA
+          Nemotron 3 Ultra 550B-A55B inference with modified FlashProve.
+        </p>
+        <div class="mono" style="font-size: 0.74rem; color: var(--ink-muted); line-height: 1.7;">
+          <div>FlashProve pin: {SITE_CONFIG.pins.upstreamVersion} ({SITE_CONFIG.pins.upstreamShort})</div>
+          <div>Fork commit: {SITE_CONFIG.pins.forkShort} (27 patches, PR #{SITE_CONFIG.pins.nemoflashPr})</div>
+          <div>Model pin: {SITE_CONFIG.pins.modelShort} (OpenMDW-1.1)</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="footer-heading">Documentation</div>
+        <ul class="footer-links">
+          <li><a href={withBase('/blog/')}>Technical Blog Post</a></li>
+          <li><a href={withBase('/verify/')}>Verify It Yourself</a></li>
+          <li><a href={withBase('/benchmarks/')}>Benchmarks &amp; Overhead</a></li>
+          <li><a href={withBase('/spec/')}>Technical Specification</a></li>
+          <li><a href={withBase('/roadmap/')}>Milestone Roadmap</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="footer-heading">Specifications &amp; Source</div>
+        <ul class="footer-links">
+          <li><a href={withBase('/rfcs/')}>RFCs Explorer (0001–0019)</a></li>
+          <li><a href={withBase('/research/')}>Research Evidence Notes</a></li>
+          <li>
+            <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
+              Proof Bundles (GitHub Discussions)
+            </a>
+          </li>
+          <li>
+            <a href={SITE_CONFIG.repoUrl} target="_blank" rel="noopener noreferrer">
+              Lucid-Computing/NemoFlash
+            </a>
+          </li>
+          <li>
+            <a href={SITE_CONFIG.upstreamRepoUrl} target="_blank" rel="noopener noreferrer">
+              anthropics/FlashProve (upstream)
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <span>
+        NemoFlash patches licensed Apache-2.0. Nemotron 3 Ultra weights and tokenizer licensed under
+        NVIDIA OpenMDW-1.1.
+      </span>
+      <span class="mono">Built directly from repo docs/ &amp; rfcs/</span>
+    </div>
+  </div>
+</footer>

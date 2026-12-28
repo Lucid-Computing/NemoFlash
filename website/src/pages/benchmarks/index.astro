@@ -1,0 +1,299 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import BenchmarksCharts from '../../components/BenchmarksCharts.astro';
+import RescalingFigure from '../../components/RescalingFigure.astro';
+import TableOfContents from '../../components/TableOfContents.astro';
+import { OVERHEAD, RESCALING, SITE_CONFIG } from '../../config/site';
+import { withBase } from '../../lib/paths';
+
+const tocHeadings = [
+  { depth: 2, slug: 'steady-state-overhead', text: 'Steady-state throughput & overhead' },
+  { depth: 2, slug: 'cold-vs-steady', text: 'Cold-load vs. steady-state wall times' },
+  { depth: 2, slug: 'artifact-footprint', text: 'Proof sizes & host RAM savings' },
+  { depth: 2, slug: 'logit-equivalence', text: 'Bit-for-bit logit equivalence audit' },
+  { depth: 2, slug: 'hardware-regimes', text: 'Hardware regimes & Blackwell roadmap' },
+];
+---
+
+<BaseLayout
+  title="Benchmarks & Overhead"
+  description="Measured steady-state proving throughput, batch jitter, cold-load vs. steady-state wall times, proof sizes, bit-for-bit logit equivalence, and future Blackwell hardware regime."
+>
+  <div class="container wide-doc-shell">
+    <article style="min-width: 0;">
+      <header style="margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border-subtle);">
+        <h1 style="font-size: clamp(1.85rem, 3.2vw, 2.55rem); margin: 0 0 0.85rem;">
+          Benchmarks, overhead breakdown, and hardware regimes
+        </h1>
+        <p style="font-size: 1.08rem; line-height: 1.62; color: var(--ink-secondary); margin: 0;">
+          Every measured figure below comes directly from the 24–27 December 2026 runs on one
+          <strong>8× NVIDIA H200 SXM (141 GB HBM3e)</strong> node with <strong>2.16 TB host RAM</strong>
+          and is recomputable from <code>overhead/code/report.py</code>. Extrapolations are
+          explicitly tagged <span class="ev-tag ev-est">est</span>.
+        </p>
+      </header>
+
+      <div class="prose prose-wide">
+        <h2 id="steady-state-overhead">Steady-state throughput &amp; proving overhead</h2>
+        <p>
+          On 27 December 2026 we benchmarked 15 consecutive proving batches at both <strong>112
+          requests/batch</strong> (112,112 tokens in 114,688 positions per batch) and <strong>8
+          requests/batch</strong> (8,008 tokens in 8,192 positions) against our fastest observed
+          <strong>vLLM {OVERHEAD.vllmVersion} BF16 prefill</strong> on the exact same 8×H200
+          machine (<span class="ev-tag ev-measured">measured</span>, averages over batches 1–9 per
+          upstream FlashProve protocol).
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Workload (8×H200 SXM)</th>
+                <th>Batch</th>
+                <th>Mean batch time</th>
+                <th>Throughput (total / GPU)</th>
+                <th>Proof size</th>
+                <th>Overhead vs. vLLM</th>
+                <th>Zero-traffic est.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>vLLM {OVERHEAD.vllmVersion} BF16 prefill</strong> (no NVLS, steps=8,192)</td>
+                <td class="mono">128 prompts</td>
+                <td class="mono">7.40 s (131k tok)</td>
+                <td class="mono"><strong>17,725</strong> / 2,216 tok/s</td>
+                <td class="mono">—</td>
+                <td class="mono">1.0×</td>
+                <td class="mono">~21,314 tok/s <span class="ev-tag ev-est">est</span></td>
+              </tr>
+              <tr style="background: var(--accent-verify-bg);">
+                <td><strong>FlashProve Ultra — 112 req/proof</strong></td>
+                <td class="mono">112 req</td>
+                <td class="mono">207.2 s (206.6–207.8)</td>
+                <td class="mono"><strong>541</strong> / 68 tok/s</td>
+                <td class="mono">~28.70 MB</td>
+                <td class="mono"><strong>32.8×</strong></td>
+                <td class="mono">~39× <span class="ev-tag ev-est">est</span></td>
+              </tr>
+              <tr>
+                <td><strong>FlashProve Ultra — 8 req/proof</strong></td>
+                <td class="mono">8 req</td>
+                <td class="mono">22.1 s (21.9–22.3)</td>
+                <td class="mono"><strong>363</strong> / 45 tok/s</td>
+                <td class="mono">~18.43 MB</td>
+                <td class="mono"><strong>48.9×</strong></td>
+                <td class="mono">~59× <span class="ev-tag ev-est">est</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <BenchmarksCharts />
+
+        <h2 id="cold-vs-steady">Cold-load illusions vs. real proving cost</h2>
+        <p>
+          In the single-reply run on 24 December, running reply generation plus proving took
+          <code>319.242 s</code> compared with <code>120.632 s</code> for the unproved control
+          (a naive ratio of <code>2.65×</code>). That ratio is dominated by cold-loading 1.1 TB of
+          weights from NVMe on every command: vLLM’s actual generation loop took only
+          <code>5.3–5.4 s</code> while weight loading took ~115 s, and the cold prover command
+          spent <code>~72–85 s</code> loading weights and running trial batches before emitting
+          the proof. Always use the steady-state throughput factors (<strong>32.8×</strong> /
+          <strong>48.9×</strong>) rather than the cold-load wall ratio when reasoning about cost.
+        </p>
+
+        <h2 id="artifact-footprint">Proof sizes, Lean timings &amp; host RAM savings</h2>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Artifact / Stage</th>
+                <th>Measured Value</th>
+                <th>Machine / Scope</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>one-reply</code> batch proof / total <code>given/</code></td>
+                <td class="mono">18,435,474 B (18.44 MB) / 27,300,323 B (27.30 MB)</td>
+                <td>8-slot key · incl. 8.23 MB weights.proof + 0.63 MB guard</td>
+              </tr>
+              <tr>
+                <td><code>eight-replies</code> batch proof / total <code>given/</code></td>
+                <td class="mono">18,433,394 B (18.43 MB) / 27,358,336 B (27.36 MB)</td>
+                <td>8-slot key · incl. 60.2 KB receipts</td>
+              </tr>
+              <tr>
+                <td>112-request timed batch proof</td>
+                <td class="mono">28,688,690 – 28,706,866 B (~28.70 MB)</td>
+                <td>Prover self-check only (not client-verified)</td>
+              </tr>
+              <tr>
+                <td>Independent CPU verification (w/ Lean)</td>
+                <td class="mono">25.648 s (2.22 GB peak RSS)</td>
+                <td>Machine-B, 64 CPU threads, proved verifier</td>
+              </tr>
+              <tr>
+                <td>From-scratch Lean verifier-key derivation</td>
+                <td class="mono">1h 57m 14s (48.2 GB peak RSS · 13 GB disk)</td>
+                <td>Machine-C, 96 CPU threads (outputs 13 MB key)</td>
+              </tr>
+              <tr>
+                <td>Lean full theorem check (<code>lean/tools/check.sh</code>)</td>
+                <td class="mono">64 min &amp; 65 min (3,428 files, 121,409 theorems, 0 sorry)</td>
+                <td>Lean {SITE_CONFIG.leanStats.version}, verified twice on 2 Linux hosts</td>
+              </tr>
+              <tr>
+                <td>One-time provider setup (fresh conversion + commit)</td>
+                <td class="mono">13,820.8 s (3h 50m); 3,726 s reusing converted weights</td>
+                <td>Machine-A, 8×H200</td>
+              </tr>
+              <tr>
+                <td>Host page-cache footprint (RFC 0019 direct views)</td>
+                <td class="mono">1,100.98 GB vs. 2,161.75 GB (−1,060.77 GB saved)</td>
+                <td>1,663 regular binaries; fits 2 TiB host memory envelope</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="logit-equivalence">Bit-for-bit logit equivalence &amp; reversible rescaling audit</h2>
+        <p>
+          To pass FlashProve’s unmodified converter without weakening any range check or Lean
+          theorem, <a href={withBase('/rfcs/0018-reversible-ultra-ingest/')}>RFC 0018</a> rescales
+          <code>{RESCALING.totalNeuronsRescaled.toLocaleString('en-US')}</code> routed expert neuron
+          pairs (<strong>{RESCALING.percentOfRoutedExperts}%</strong>) across blocks 1, 3, and 5 by
+          exact powers of two. Every modified shard inverts bit-for-bit to NVIDIA’s published
+          SHA-256 digest, and two independent forward comparisons recorded zero logit differences:
+        </p>
+
+        <RescalingFigure />
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Evaluation Arithmetic</th>
+                <th>Prompts</th>
+                <th>Next-Token Logits Checked</th>
+                <th>Bit Differences</th>
+                <th>Caveat &amp; Evidence</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>PyTorch evaluator (BF16 products, FP32 residual stream, all 108 blocks)</td>
+                <td class="mono">4,097</td>
+                <td class="mono">537,001,984</td>
+                <td class="mono" style="color: var(--accent-verify); font-weight: 600;">0 (bit-for-bit)</td>
+                <td>job 17935 · 4,096 short synthetic templates (20 distinct top tokens); not RFC 0008 corpus calibration</td>
+              </tr>
+              <tr>
+                <td>FlashProve Python reference (<code>reference/bf16_mixed.py</code>)</td>
+                <td class="mono">1 (proved prompt)</td>
+                <td class="mono">131,072</td>
+                <td class="mono" style="color: var(--accent-verify); font-weight: 600;">0</td>
+                <td>job 12344 · 1.385M pre-floor squared values differed in block 1, 0 after rounding</td>
+              </tr>
+              <tr>
+                <td>Shard round-trip inversion (all 15 modified shards)</td>
+                <td class="mono">15 / 232 shards</td>
+                <td class="mono">1,376,944,128 BF16 words</td>
+                <td class="mono" style="color: var(--accent-verify); font-weight: 600;">0 (exact SHA-256)</td>
+                <td>job 14102 · recovers NVIDIA published SHA-256 including safetensors headers</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="hardware-regimes">Hardware regimes, Blackwell port &amp; disaggregated proving</h2>
+        <p>
+          Comparing measured FlashProve models across Hopper hardware highlights where future
+          systems work yields the biggest gains (<a href={withBase('/rfcs/0017-beyond-phase-one/')}>RFC 0017</a>):
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Model &amp; Route</th>
+                <th>Hardware</th>
+                <th>Backbone / Active</th>
+                <th>Prover tok/s/GPU (1K)</th>
+                <th>Proof Size (1K)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Llama 4 Maverick (<code>hidden-bf16</code>)</td>
+                <td>8× H100 80 GB</td>
+                <td class="mono">400B / 17B</td>
+                <td class="mono">738–852</td>
+                <td class="mono">24.7 MB</td>
+                <td><span class="ev-tag ev-up">up</span> upstream measured</td>
+              </tr>
+              <tr>
+                <td>Nemotron 3 Super (<code>hidden-bf16</code>)</td>
+                <td>8× H100 80 GB</td>
+                <td class="mono">120.7B / 12.2B</td>
+                <td class="mono">627</td>
+                <td class="mono">24.7 MB</td>
+                <td><span class="ev-tag ev-up">up</span> upstream measured</td>
+              </tr>
+              <tr>
+                <td>Nemotron 3 Super (<code>int_hybrid</code> 12-bit)</td>
+                <td>8× H100 80 GB</td>
+                <td class="mono">120.7B / 12.2B</td>
+                <td class="mono">2,260 (3.6× BF16)</td>
+                <td class="mono">23–24 MB</td>
+                <td><span class="ev-tag ev-up">up</span> upstream measured</td>
+              </tr>
+              <tr style="background: var(--accent-verify-bg);">
+                <td><strong>Nemotron 3 Ultra (<code>ultra-bf16</code>)</strong></td>
+                <td><strong>8× H200 141 GB</strong></td>
+                <td class="mono"><strong>549.3B / 55.0B</strong></td>
+                <td class="mono"><strong>68</strong> (112 req) / <strong>45</strong> (8 req)</td>
+                <td class="mono"><strong>18.4–28.7 MB</strong></td>
+                <td><span class="ev-tag ev-measured">measured</span> NemoFlash</td>
+              </tr>
+              <tr>
+                <td>Future: Ultra 8K, <code>int_hybrid</code> &amp; Blackwell (B200/B300)</td>
+                <td>8× B200/B300 (<code>sm_100</code>)</td>
+                <td class="mono">549.3B / 55.0B+</td>
+                <td class="mono">TBD (kernel port)</td>
+                <td class="mono">25–35 MB <span class="ev-tag ev-est">est</span></td>
+                <td><span class="ev-tag ev-est">est</span> RFC 0017 roadmap</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul>
+          <li>
+            <strong>Blackwell (<code>sm_100</code>) kernel port:</strong> Upstream FlashProve builds
+            for Hopper <code>sm_90a</code> only; over 100 of its ~1,450 CUDA kernels currently
+            compile to traps on Blackwell (<span class="ev-tag ev-up">up</span> <code>spec/LIMITS.md</code>).
+            Porting those kernels to B200/B300 unlocks higher HBM3e bandwidth (8 TB/s vs. 4.8 TB/s)
+            and larger per-card memory for 8K+ batches.
+          </li>
+          <li>
+            <strong>Integer route (<code>int_hybrid</code>):</strong> On Nemotron 3 Super, moving
+            from BF16 to 12-bit integer arithmetic yielded a <code>3.6×</code> proving speedup
+            (<code>627 → 2,260 tok/s/GPU</code>). Generalizing <code>lean/KL/NemBase.lean</code>
+            beyond Super’s hard-coded <code>d = 4096</code> is a major Phase-2 lever.
+          </li>
+          <li>
+            <strong>Disaggregated verifiable inference:</strong> Just as serving separates prefill
+            from decode across specialized pools, asynchronous batched proving operates in its own
+            memory-streaming and field-arithmetic regime — allowing providers to size proving nodes
+            independently from low-latency generation nodes.
+          </li>
+        </ul>
+      </div>
+    </article>
+
+    <TableOfContents headings={tocHeadings} title="Benchmark sections" />
+  </div>
+</BaseLayout>

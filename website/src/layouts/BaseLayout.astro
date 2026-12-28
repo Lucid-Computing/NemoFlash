@@ -1,0 +1,130 @@
+---
+import '@fontsource-variable/source-serif-4';
+import '@fontsource-variable/source-sans-3';
+import '@fontsource-variable/jetbrains-mono';
+import 'katex/dist/katex.min.css';
+import '../styles/tokens.css';
+import '../styles/base.css';
+import '../styles/components.css';
+
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { SITE_CONFIG } from '../config/site';
+import { withBase } from '../lib/paths';
+
+interface Props {
+  title: string;
+  description?: string;
+  showProvenance?: boolean;
+}
+
+const {
+  title,
+  description = SITE_CONFIG.tagline,
+  showProvenance = true,
+} = Astro.props;
+
+const fullTitle = title === SITE_CONFIG.name ? `${SITE_CONFIG.name} — ${SITE_CONFIG.org}` : `${title} — ${SITE_CONFIG.name}`;
+---
+
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
+    <script is:inline>
+      (() => {
+        try {
+          const param = new URLSearchParams(window.location.search).get('theme');
+          const saved = localStorage.getItem('nemoflash-theme');
+          const preferred = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          const theme =
+            param === 'dark' || param === 'light'
+              ? param
+              : saved === 'dark' || saved === 'light'
+                ? saved
+                : preferred;
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <Header />
+
+    {showProvenance && (
+      <div class="provenance-strip" role="region" aria-label="Pinned artifact provenance">
+        <div class="container provenance-inner">
+          <span class="prov-item">
+            <span class="prov-dot" aria-hidden="true"></span>
+            <span class="prov-key">Model</span>
+            <span class="prov-val">Nemotron-3-Ultra-550B-A55B-BF16@{SITE_CONFIG.pins.modelShort}</span>
+          </span>
+          <span class="prov-item">
+            <span class="prov-key">FlashProve</span>
+            <span class="prov-val">{SITE_CONFIG.pins.upstreamVersion}@{SITE_CONFIG.pins.upstreamShort}</span>
+          </span>
+          <span class="prov-item">
+            <span class="prov-key">Fork</span>
+            <span class="prov-val">{SITE_CONFIG.pins.forkShort} (27 patches)</span>
+          </span>
+          <span class="prov-item">
+            <span class="prov-key">Hardware</span>
+            <span class="prov-val">8×H200 SXM 141 GB</span>
+          </span>
+        </div>
+      </div>
+    )}
+
+    <main id="main-content" style="flex: 1 0 auto;">
+      <slot />
+    </main>
+
+    <Footer />
+
+    <script>
+      // Theme toggle
+      const themeBtn = document.getElementById('theme-toggle');
+      themeBtn?.addEventListener('click', () => {
+        const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        const next = current === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try {
+          localStorage.setItem('nemoflash-theme', next);
+        } catch {}
+      });
+
+      // Mobile nav drawer
+      const menuBtn = document.getElementById('mobile-menu-toggle');
+      const drawer = document.getElementById('mobile-nav-drawer');
+      menuBtn?.addEventListener('click', () => {
+        const open = drawer?.classList.toggle('open') ?? false;
+        menuBtn.setAttribute('aria-expanded', String(open));
+      });
+
+      // Copy buttons (for CopyCodeBlock and digest chips)
+      document.addEventListener('click', async (event) => {
+        const target = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-copy-code]');
+        if (!target) return;
+        const text = target.dataset.copyCode || '';
+        try {
+          await navigator.clipboard.writeText(text);
+          const labelEl = target.querySelector('.copy-btn-text');
+          const prev = labelEl?.textContent || 'Copy';
+          target.classList.add('copied');
+          if (labelEl) labelEl.textContent = 'Copied';
+          window.setTimeout(() => {
+            target.classList.remove('copied');
+            if (labelEl) labelEl.textContent = prev;
+          }, 1600);
+        } catch {}
+      });
+    </script>
+  </body>
+</html>

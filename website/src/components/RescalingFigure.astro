@@ -1,0 +1,167 @@
+---
+import { RESCALING } from '../config/site';
+---
+
+<figure class="figure-panel">
+  <div class="figure-header">
+    <h3 class="figure-title">
+      Dynamic-range clash in blocks 1, 3, and 5 — and reversible squared-ReLU rescaling (RFC 0018)
+    </h3>
+    <span class="figure-unit">336,168 neuron pairs (0.27%) · 0 / 537M logit diffs</span>
+  </div>
+
+  <div class="figure-body">
+    <svg
+      viewBox="0 0 920 306"
+      style="width: 100%; height: auto; display: block;"
+      role="img"
+      aria-label="Chart showing faint-line overflow by up to 10.8 orders of magnitude in blocks 1, 3, and 5 and the number of neurons rescaled in each block"
+    >
+      <!-- Left panel: Faint-line overflow (log10 ratio above max allowed) -->
+      <text x="14" y="22" font-family="var(--font-sans)" font-size="14" font-weight="600" fill="var(--ink-primary)">
+        A. Stock converter refusal gap (log₁₀ faint total / limit)
+      </text>
+      <text x="14" y="42" font-family="var(--font-mono)" font-size="12.5" fill="var(--ink-muted)">
+        At lowest clamp-safe exponent — no single gain fits
+      </text>
+
+      <!-- Grid lines left chart: x from 118 to 382 (width 264 => 12 orders = 22px/order) -->
+      {[0, 3, 6, 9, 12].map((ord) => {
+        const x = 118 + ord * 22;
+        return (
+          <g>
+            <line x1={x} y1="60" x2={x} y2="244" stroke="var(--chart-grid)" stroke-width="1" />
+            <text
+              x={x}
+              y="264"
+              text-anchor="middle"
+              font-family="var(--font-mono)"
+              font-size="12"
+              fill="var(--ink-muted)"
+            >
+              10^{ord}
+            </text>
+          </g>
+        );
+      })}
+      <line x1="118" y1="60" x2="118" y2="244" stroke="var(--accent-verify)" stroke-width="1.75" />
+      <text x="118" y="286" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--accent-verify)">
+        limit
+      </text>
+
+      {RESCALING.blocks.map((b, i) => {
+        const y = 80 + i * 58;
+        const barW = Math.round(b.overflowOrders * 22);
+        return (
+          <g>
+            <text x="14" y={y + 13} font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="var(--ink-primary)">
+              Block {b.block}
+            </text>
+            <text x="14" y={y + 30} font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+              {b.originalExp} → {b.targetExp}
+            </text>
+            <rect
+              x="118"
+              y={y}
+              width={barW}
+              height="28"
+              rx="3"
+              fill="var(--accent-refuse-bg)"
+              stroke="var(--accent-refuse)"
+              stroke-width="1.4"
+            />
+            <text
+              x={118 + barW + 8}
+              y={y + 19}
+              font-family="var(--font-mono)"
+              font-size="12.5"
+              font-weight="600"
+              fill="var(--accent-refuse)"
+            >
+              +{b.overflowOrders.toFixed(1)} dec
+            </text>
+          </g>
+        );
+      })}
+
+      <!-- Divider -->
+      <line x1="468" y1="12" x2="468" y2="292" stroke="var(--border-subtle)" stroke-width="1" />
+
+      <!-- Right panel: Rescaled neuron pairs per block -->
+      <text x="488" y="22" font-family="var(--font-sans)" font-size="14" font-weight="600" fill="var(--ink-primary)">
+        B. Rescaled neuron pairs (2^q U, 2^-2q D)
+      </text>
+      <text x="488" y="42" font-family="var(--font-mono)" font-size="12.5" fill="var(--ink-muted)">
+        Total 336,168 pairs (0.27% of experts) · 15 shards
+      </text>
+
+      {[0, 100000, 200000, 300000].map((val) => {
+        const x = 576 + (val / 300000) * 246;
+        return (
+          <g>
+            <line x1={x} y1="60" x2={x} y2="244" stroke="var(--chart-grid)" stroke-width="1" />
+            <text
+              x={x}
+              y="264"
+              text-anchor="middle"
+              font-family="var(--font-mono)"
+              font-size="12"
+              fill="var(--ink-muted)"
+            >
+              {val === 0 ? '0' : `${val / 1000}k`}
+            </text>
+          </g>
+        );
+      })}
+
+      {RESCALING.blocks.map((b, i) => {
+        const y = 80 + i * 58;
+        const barW = Math.max(10, Math.round((b.neurons / 300000) * 246));
+        return (
+          <g>
+            <text x="488" y={y + 13} font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="var(--ink-primary)">
+              Block {b.block}
+            </text>
+            <text x="488" y={y + 30} font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+              layer {b.frameLayer}
+            </text>
+            <rect
+              x="576"
+              y={y}
+              width={barW}
+              height="28"
+              rx="3"
+              fill="var(--accent-verify-bg)"
+              stroke="var(--accent-verify)"
+              stroke-width="1.4"
+            />
+            <text
+              x={576 + barW + 10}
+              y={y + 19}
+              font-family="var(--font-mono)"
+              font-size="12.5"
+              font-weight="600"
+              fill="var(--accent-verify)"
+            >
+              {b.neurons.toLocaleString('en-US')}
+            </text>
+          </g>
+        );
+      })}
+
+      <text x="488" y="288" font-family="var(--font-mono)" font-size="12" fill="var(--ink-secondary)">
+        96/96 stock converter checks pass · exact SHA-256 inversion
+      </text>
+    </svg>
+  </div>
+
+  <figcaption class="figure-caption">
+    <p class="figure-caption-text">
+      <strong>Source:</strong> RFC 0018 (jobs 12249, 12344, 14102, 17935). In blocks 1, 3, and 5,
+      raising a single layer-wide gain clips large activations while lowering it violates the
+      faint-line ceiling by up to 10.8 orders of magnitude. Per-neuron power-of-two gauge rescaling
+      eliminates the clash while preserving BF16 mantissas and reversing bit-for-bit to NVIDIA’s
+      published shard SHA-256 digests.
+    </p>
+  </figcaption>
+</figure>

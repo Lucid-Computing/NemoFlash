@@ -1,0 +1,435 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import CopyCodeBlock from '../../components/CopyCodeBlock.astro';
+import TableOfContents from '../../components/TableOfContents.astro';
+import Icons from '../../components/Icons.astro';
+import { ARCHIVE_PARTS, PROOFS, SITE_CONFIG } from '../../config/site';
+
+const tocHeadings = [
+  { depth: 2, slug: 'download-and-reassemble', text: '1. Download & reassemble bundle' },
+  { depth: 2, slug: 'choose-verification-track', text: '2. Run the cryptographic verifier' },
+  { depth: 3, slug: 'track-quick', text: 'Track A: Quick Docker check (~3 min)' },
+  { depth: 3, slug: 'track-full-lean', text: 'Track B: Full Lean + key derivation' },
+  { depth: 3, slug: 'track-overhead', text: 'Track C: Recompute overhead numbers' },
+  { depth: 2, slug: 'tamper-checks', text: '3. Negative tamper-refusal checks' },
+  { depth: 2, slug: 'pinned-digests', text: '4. Pinned SHA-256 digests' },
+  { depth: 2, slug: 'trust-boundaries', text: '5. What verification proves (and leaves out)' },
+];
+
+const reassembleCmd = `set -eu
+for z in nemoflash-ultra-proofs.tar.gz.part0*.zip; do
+  unzip -o "$z"
+done
+cat nemoflash-ultra-proofs.tar.gz.part01 \\
+    nemoflash-ultra-proofs.tar.gz.part02 \\
+    nemoflash-ultra-proofs.tar.gz.part03 \\
+    nemoflash-ultra-proofs.tar.gz.part04 \\
+    > nemoflash-ultra-proofs.tar.gz
+
+# Verify bit-for-bit match against the original 71,854,631-byte tarball
+echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  nemoflash-ultra-proofs.tar.gz" | shasum -a 256 -c -
+# (On Linux use: sha256sum -c -)
+
+tar -xzf nemoflash-ultra-proofs.tar.gz
+export PKG="$(pwd)/nemoflash-ultra-proofs"
+cd "$PKG" && shasum -a 256 -c SHA256SUMS`;
+
+const quickCheckCmd = `(
+set -eu
+cd "$PKG"
+shasum -a 256 -c SHA256SUMS                       # Linux: sha256sum -c SHA256SUMS
+cd "$(mktemp -d)"
+git clone https://github.com/anthropics/FlashProve
+git -C FlashProve checkout c0b901329435f3060a9b98720529ef1d5575ae69
+docker build -f "$PKG/verify/Dockerfile" -t flashprove-check FlashProve
+for p in one-reply eight-replies; do
+  docker run --rm -v "$PKG:/pkg:ro" flashprove-check \\
+    python3 -I -B /pkg/verify/recheck.py /pkg/proofs/$p /fp /tmp/work --quick
+done
+echo ALL DONE
+)`;
+
+const quickExpectedOut = `fv 0.20.0 for aarch64-aes, with fast/. Its list is /fp/proved/programs.sums
+fv 9673b7238af9fd09, road 5f2368218216cfc2, verifier a4b99926fb200736, the listed builds
+verifier key fbb40e6601aabf4db359ba7319a045fbaac1dc74d1803af62bae97559cbd2409; its spec says what is proved (fp spec)
+...
+PASSED (an unlisted verifier key: not shown sound until Lean keeps it, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, without Lean, without the proved verifier, tokens, seed and limit as given, one by one)
+exit code 0
+
+changed reply: exit code 1, NO: of proof the verifier says NO: line 24647 (input, ), request 1: request 1 does not lead to the batch's root ...
+changed proof byte: exit code 1, NO: of proof the verifier says NO: line 15819 (turns, ): the proof of work fails ...
+
+RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE: the verifier passed this proof and refused both changed copies.
+ALL DONE`;
+
+const fullLeanCmd = `(
+set -eu
+W=$(mktemp -d); cd "$W"                           # about 70 GB free disk
+git clone https://github.com/Lucid-Computing/NemoFlash
+cd NemoFlash
+git fetch origin pull/69/head
+git checkout 05bde2ffbbd68afd907f733c6804bbf1f74e4cbc
+python3 tools/fork.py materialize "$W/fork"
+cd "$W/fork"
+test "$(git rev-parse HEAD)" = 23533063368f5e9a627ba44c50f2dce65a63660d
+./build.sh fetch
+./build.sh road verifier proved
+export KL="$W/KL" NEMOFLASH_CARD_BYTES=150108897280 PLANNERS=4
+bash run/ultra_build.sh
+K="$PKG/proofs/one-reply/key"
+./fp digest "$K/model" examples/ultra-bf16.model
+./fp digest "$K/constraints" examples/ultra-bf16.constraints
+./fp digest "$K/par" run/ultra-1k-8.par
+for p in one-reply eight-replies; do
+  python3 -I -B "$PKG/verify/recheck.py" "$PKG/proofs/$p" "$W/fork" "$W/work"
+done
+echo ALL DONE
+)`;
+
+const fullExpectedOut = `PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, its fast build in part unproved, tokens, seed and limit as given, one by one)
+exit code 0
+changed reply: exit code 1, NO: of the batch the verifier says NO: a path does not lead to its root (src/tree_paths.rs:80:9)
+changed proof byte: exit code 1, NO: of the batch the verifier says NO: a proof of work fails (src/steps.rs:60:5)
+
+RECHECKED with Lean, on a verifier key derived just now in WORK: the verifier passed this proof and refused both changed copies.
+...
+RECHECKED with Lean, on a verifier key derived in WORK by an earlier run: the verifier passed this proof and refused both changed copies.
+ALL DONE`;
+
+const overheadRecomputeCmd = `cd "$PKG/overhead" && python3 -I code/report.py \\
+  vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json \\
+  8=prove-8.log 112=prove-112.log | diff - report-output.txt && echo SAME`;
+
+const digestRows = [
+  { name: 'Proof archive tarball (nemoflash-ultra-proofs.tar.gz)', sha: ARCHIVE_PARTS.tarballSha256 },
+  { name: 'Verifier key (vk, 8-slot ultra-1k-8.par)', sha: PROOFS.verifierKey },
+  { name: 'Spec digest (fp spec)', sha: PROOFS.specDigest },
+  { name: 'Tokenizer / text digest', sha: PROOFS.textDigest },
+  { name: 'Proof 1: proofs/one-reply/given/proof (18,435,474 B)', sha: PROOFS.oneReply.proofSha256 },
+  { name: 'Proof 1: model commitment (secret PRF key)', sha: PROOFS.oneReply.modelCommitment },
+  { name: 'Proof 2: proofs/eight-replies/given/proof (18,433,394 B)', sha: PROOFS.eightReplies.proofSha256 },
+  { name: 'Proof 2: model commitment (--published key)', sha: PROOFS.eightReplies.modelCommitment },
+  { name: 'Upstream FlashProve commit (v0.20.0)', sha: SITE_CONFIG.pins.upstreamCommit },
+  { name: 'Fork commit of both runs (27 patches)', sha: SITE_CONFIG.pins.forkCommit },
+  { name: 'Source 232-shard NVIDIA manifest (rev 77df655d)', sha: SITE_CONFIG.pins.sourceManifestSha256 },
+  { name: 'Derived 232-shard rescaled manifest (RFC 0018)', sha: SITE_CONFIG.pins.derivedManifestSha256 },
+  { name: 'Lean check.sh suite replay sum (3,428 files)', sha: SITE_CONFIG.pins.leanSuiteSum },
+];
+---
+
+<BaseLayout
+  title="Verify It Yourself"
+  description="Step-by-step instructions to download the Nemotron 3 Ultra proofs from GitHub Discussion #71, check SHA256SUMS, and verify with Docker or full Lean key derivation."
+>
+  <div class="container wide-doc-shell">
+    <article style="min-width: 0;">
+      <header style="margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border-subtle);">
+        <h1 style="font-size: clamp(1.85rem, 3.2vw, 2.55rem); margin: 0 0 0.85rem;">
+          Verify both proofs yourself — no GPUs or weights required
+        </h1>
+        <p style="font-size: 1.08rem; line-height: 1.62; color: var(--ink-secondary); margin: 0;">
+          Every proof artifact, commitment, receipt, run log, and verification script is bundled in
+          <code>nemoflash-ultra-proofs.tar.gz</code> (71.85 MB, 130 checksummed files) and posted in
+          <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
+            GitHub Discussion #{SITE_CONFIG.discussionsNumber}
+          </a>. Choose the 3-minute Docker check on Anthropic’s unchanged FlashProve binaries or the
+          full x86-64 Linux + Lean reproduction that derives the verifier key from scratch.
+        </p>
+      </header>
+
+      <div class="prose prose-wide">
+        <h2 id="download-and-reassemble">1. Download &amp; reassemble the proof bundle</h2>
+        <p>
+          Because GitHub Discussion attachments are capped at 25 MB per file and restrict uploadable
+          extensions, the <code>71,854,631</code>-byte tarball is split into four raw byte chunks wrapped
+          individually in store-mode (uncompressed) <code>.zip</code> files so the original archive
+          reconstructs bit-for-bit. Download all four parts from
+          <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
+            Discussion #{SITE_CONFIG.discussionsNumber}
+          </a>
+          into an empty directory:
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Attachment filename</th>
+                <th>Exact size</th>
+                <th>SHA-256</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ARCHIVE_PARTS.parts.map((part) => (
+                <tr>
+                  <td class="mono" style="font-size: 0.8rem;">{part.name}</td>
+                  <td class="mono" style="white-space: nowrap;">{part.bytes}</td>
+                  <td class="mono" style="font-size: 0.76rem; word-break: break-all;">{part.sha256}</td>
+                </tr>
+              ))}
+              <tr style="background: var(--accent-verify-bg);">
+                <td class="mono" style="font-weight: 600;">{ARCHIVE_PARTS.tarballName} (reassembled)</td>
+                <td class="mono" style="font-weight: 600; white-space: nowrap;">71,854,631 B (68.53 MiB)</td>
+                <td class="mono" style="font-size: 0.76rem; font-weight: 600; word-break: break-all;">
+                  {ARCHIVE_PARTS.tarballSha256}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <CopyCodeBlock
+          label="Reassemble 4 parts, verify tarball SHA-256, and check all 130 bundle files"
+          code={reassembleCmd}
+        />
+
+        <p style="font-size: 0.9rem; color: var(--ink-secondary);">
+          <em>macOS note:</em> If Safari automatically unzipped the <code>.zip</code> attachments into
+          <code>part01</code>–<code>part04</code> on download, skip the <code>for z in ... unzip</code> loop
+          and start directly at <code>cat</code>.
+        </p>
+
+        <h2 id="choose-verification-track">2. Run the cryptographic verifier</h2>
+        <p>
+          Two verification tracks are provided below, plus a 1-second pure-Python recomputation of
+          the steady-state overhead benchmarks. Switch tracks or follow both in sequence:
+        </p>
+
+        <div class="track-tabs" role="tablist" aria-label="Verification tracks">
+          <button
+            type="button"
+            class="track-tab active"
+            role="tab"
+            aria-selected="true"
+            data-track-btn="quick"
+          >
+            Track A · Quick Docker (~3 min)
+          </button>
+          <button
+            type="button"
+            class="track-tab"
+            role="tab"
+            aria-selected="false"
+            data-track-btn="full"
+          >
+            Track B · Full Lean + Key Derivation (~5 h)
+          </button>
+          <button
+            type="button"
+            class="track-tab"
+            role="tab"
+            aria-selected="false"
+            data-track-btn="overhead"
+          >
+            Track C · Overhead Logs (&lt;1 s)
+          </button>
+        </div>
+
+        <!-- Track A -->
+        <section class="track-panel active" data-track-panel="quick" id="track-quick">
+          <h3>Track A: Quick check on unchanged Anthropic FlashProve (~3 minutes)</h3>
+          <p>
+            <strong>Requires:</strong> <code>git</code>, Docker with ≥ 8 GB RAM, and network access for
+            the container build. No GPU, no model weights, and no access to Lucid’s fork needed —
+            runs directly on Anthropic’s unmodified FlashProve commit <code>c0b9013</code> using
+            <code>verify/Dockerfile</code> and <code>verify/recheck.py --quick</code>.
+          </p>
+
+          <CopyCodeBlock
+            label="Quick check (macOS arm64 / Linux Docker · Anthropic FlashProve c0b9013)"
+            code={quickCheckCmd}
+          />
+
+          <CopyCodeBlock
+            label="Expected key output lines (from records/quick-check-arm64.log)"
+            code={quickExpectedOut}
+            lang="text"
+            copyable={false}
+          />
+
+          <div class="callout callout-warn">
+            <div class="callout-title">
+              <Icons name="alert" size={15} />
+              <span>What --quick leaves out</span>
+            </div>
+            <p style="margin: 0;">
+              <code>--quick</code> verifies both proofs and both tamper-refusal checks against the
+              listed upstream binaries (<code>fv 9673b7238af9fd09, road 5f2368218216cfc2, verifier a4b99926fb200736, the listed builds</code>),
+              but takes our verifier key from the bundle on trust and skips Lean and the proved
+              verifier. It was tested on arm64 Mac Docker; x86-64 Docker has not yet been run.
+            </p>
+          </div>
+        </section>
+
+        <!-- Track B -->
+        <section class="track-panel" data-track-panel="full" id="track-full-lean">
+          <h3>Track B: Full independent check with Lean &amp; from-scratch key derivation</h3>
+          <p>
+            <strong>Requires:</strong> x86-64 Linux, <code>elan</code> (Lean 4.33.1), <code>rustup</code>,
+            Python 3.12, <code>g++</code>, ~70 GB free disk, ~48 GB RAM (run outside Docker as an
+            ordinary unprivileged user). On our 96-thread CPU machine (Machine-C), deriving the
+            verifier key from the three source texts took <strong>1 hour 57 minutes 14 seconds</strong>
+            (48.2 GB peak RSS, 13 GB disk). Building Lean’s verifier programs takes ~3 hours on 46
+            cores (38 GB RAM, 45 GB disk).
+          </p>
+
+          <CopyCodeBlock
+            label="Full Lean reproduction (materialize 27-patch fork -> derive VK -> verify both proofs)"
+            code={fullLeanCmd}
+          />
+
+          <CopyCodeBlock
+            label="Expected output lines (from records/recheck-both-machine-C.log)"
+            code={fullExpectedOut}
+            lang="text"
+            copyable={false}
+          />
+
+          <div class="callout callout-info">
+            <div class="callout-title">
+              <Icons name="terminal" size={15} />
+              <span>Note on verify/published.patch (27 December run)</span>
+            </div>
+            <p style="margin: 0;">
+              Both runs used fork commit <code>23533063368f5e9a627ba44c50f2dce65a63660d</code>. The
+              27 December <code>eight-replies</code> setup added one word (<code>"--published"</code>)
+              to the flag allowlist in <code>run/ultra_files.py</code> (included for reading at
+              <code>verify/published.patch</code>). It changes no verification step, so neither check
+              above requires it.
+            </p>
+          </div>
+        </section>
+
+        <!-- Track C -->
+        <section class="track-panel" data-track-panel="overhead" id="track-overhead">
+          <h3>Track C: Recompute steady-state overhead numbers (pure Python, &lt;1 s)</h3>
+          <p>
+            Recomputes the exact <code>17,725 tok/s</code> vLLM BF16 baseline, <code>541 tok/s</code>
+            (<code>32.8×</code>) at 112 requests/batch, and <code>363 tok/s</code> (<code>48.9×</code>)
+            at 8 requests/batch directly from the raw JSONL and batch logs in <code>overhead/</code>:
+          </p>
+
+          <CopyCodeBlock
+            label="Recompute overhead report and diff against bundle report-output.txt"
+            code={overheadRecomputeCmd}
+          />
+        </section>
+
+        <h2 id="tamper-checks">3. Negative tamper-refusal checks in <code>recheck.py</code></h2>
+        <p>
+          After confirming a proof passes with <code>exit code 0</code>, <code>verify/recheck.py</code>
+          automatically constructs two adversarial copies in a temporary directory and asserts that
+          FlashProve’s verifier rejects both with <code>exit code 1</code> and a line starting with
+          <code>NO:</code>:
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Mutation</th>
+                <th>Exact perturbation</th>
+                <th>Verifier verdict</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Changed reply</strong></td>
+                <td class="mono">line["reply"][0] ^= 1</td>
+                <td class="mono" style="color: var(--accent-refuse);">
+                  exit code 1 · NO: request 1 does not lead to the batch's root
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Changed proof byte</strong></td>
+                <td class="mono">proof[len(proof) // 2] ^= 1</td>
+                <td class="mono" style="color: var(--accent-refuse);">
+                  exit code 1 · NO: the proof of work fails
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="pinned-digests">4. Pinned SHA-256 digests</h2>
+        <p>
+          Click any digest button below to copy the exact hexadecimal value for automated scripts or
+          independent comparison against Discussion #{SITE_CONFIG.discussionsNumber}.
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Artifact</th>
+                <th>SHA-256 / Commit</th>
+                <th>Copy</th>
+              </tr>
+            </thead>
+            <tbody>
+              {digestRows.map((row) => (
+                <tr>
+                  <td>{row.name}</td>
+                  <td class="mono" style="font-size: 0.76rem; word-break: break-all;">{row.sha}</td>
+                  <td>
+                    <button
+                      type="button"
+                      class="copy-btn"
+                      data-copy-code={row.sha}
+                      aria-label={`Copy hash for ${row.name}`}
+                    >
+                      <span class="copy-btn-text">Copy</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="trust-boundaries">5. What verification proves — and what it leaves out</h2>
+        <ul>
+          <li>
+            <strong>Proved by the verifier:</strong> One fixed set of weights lies behind the
+            <code>model</code> commitment; run through the exact BF16 function specified by verifier
+            key <code>fbb40e66…</code>, it produces the committed reply token(s) as its exact first
+            choice (score <code>G = 0</code>).
+          </li>
+          <li>
+            <strong>Not proved by the proof file alone:</strong> That the committed weights are
+            derived from NVIDIA’s Nemotron 3 Ultra checkpoint (which rests on Lucid’s conversion and
+            setup records), that FlashProve’s rounding matches vLLM or PyTorch on arbitrary inputs,
+            that the stand-in safeguard detects anything, or that the widened Lean bounds in PR #69
+            have received external review.
+          </li>
+          <li>
+            <strong>Licence notice:</strong> <code>proofs/*/text</code> contains files derived from
+            NVIDIA’s Nemotron 3 Ultra tokenizer and chat template (<code>OpenMDW-1.1</code>). Keep
+            <code>licenses/OpenMDW-1.1.txt</code> intact when redistributing the bundle.
+          </li>
+        </ul>
+      </div>
+    </article>
+
+    <TableOfContents headings={tocHeadings} title="Verification steps" />
+  </div>
+
+  <script>
+    const tabBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-track-btn]'));
+    const panels = Array.from(document.querySelectorAll<HTMLElement>('[data-track-panel]'));
+
+    for (const btn of tabBtns) {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.trackBtn;
+        for (const b of tabBtns) {
+          const active = b.dataset.trackBtn === target;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        }
+        for (const p of panels) {
+          p.classList.toggle('active', p.dataset.trackPanel === target);
+        }
+      });
+    }
+  </script>
+</BaseLayout>

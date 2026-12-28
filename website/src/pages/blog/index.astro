@@ -1,0 +1,98 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import TableOfContents from '../../components/TableOfContents.astro';
+import RescalingFigure from '../../components/RescalingFigure.astro';
+import BenchmarksCharts from '../../components/BenchmarksCharts.astro';
+import Icons from '../../components/Icons.astro';
+import { getBlogDocument } from '../../lib/repo-docs';
+import { renderMarkdown } from '../../lib/markdown';
+import { SITE_CONFIG } from '../../config/site';
+import { withBase } from '../../lib/paths';
+
+const blog = getBlogDocument();
+const rendered = await renderMarkdown(blog.body, {
+  sourceRelPath: blog.relPath,
+  stripLeadingH1: true,
+});
+---
+
+<BaseLayout title={blog.title} description={blog.subtitle}>
+  <div class="container blog-shell">
+    <article style="min-width: 0;">
+      <header style="margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border-subtle);">
+        <h1 style="font-size: clamp(1.9rem, 3.2vw, 2.65rem); margin: 0 0 0.85rem;">
+          {blog.title}
+        </h1>
+        <p style="font-size: 1.125rem; line-height: 1.6; color: var(--ink-secondary); margin: 0 0 1.15rem;">
+          {blog.subtitle}
+        </p>
+
+        <div
+          class="mono"
+          style="display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; font-size: 0.8rem; color: var(--ink-muted);"
+        >
+          <span>{blog.authors.join(', ')}</span>
+          <span>Published {blog.date}</span>
+          <span>{rendered.readingMinutes} min read ({rendered.wordCount.toLocaleString('en-US')} words)</span>
+          <span>Source: <code>{blog.sourceLabel}</code></span>
+        </div>
+      </header>
+
+      {blog.isDraftPlaceholder && (
+        <div class="callout callout-info" style="margin-top: 0;">
+          <div class="callout-title">
+            <Icons name="terminal" size={15} />
+            <span>Drop-in blog loader active</span>
+          </div>
+          <p style="margin: 0;">
+            This page automatically renders <code>docs/blog/proving-nemotron-3-ultra.md</code> from
+            the repository at build time once merged. Until then, it displays our verified technical
+            summary sourced strictly from <code>claims.json</code>, <code>RFC 0018</code>, and
+            <code>RFC 0019</code>.
+          </p>
+        </div>
+      )}
+
+      <div class="prose" set:html={rendered.html} />
+
+      <!-- Companion Scientific Figures -->
+      <section style="margin-top: 2.75rem; padding-top: 1.75rem; border-top: 1px solid var(--border-subtle);">
+        <h2 style="font-size: 1.45rem; margin: 0 0 0.5rem;">Key quantitative figures</h2>
+        <p style="margin: 0 0 1rem; color: var(--ink-secondary); font-size: 0.95rem;">
+          Direct plots of the RFC 0018 squared-ReLU dynamic-range clash and the 27 December 8×H200
+          steady-state throughput benchmark. See <a href={withBase('/benchmarks/')}>Benchmarks &amp; Overhead</a> for
+          batch jitter plots, wall-time breakdowns, and hardware regime tables.
+        </p>
+        <RescalingFigure />
+        <BenchmarksCharts compact={true} />
+      </section>
+
+      <!-- Call to Independent Verification -->
+      <div class="callout callout-verify" style="margin-top: 2.25rem;">
+        <div class="callout-title">
+          <Icons name="shield" size={15} />
+          <span>Verify both proofs on your own hardware</span>
+        </div>
+        <p style="margin: 0 0 0.85rem;">
+          Download the split proof bundle from Discussion #{SITE_CONFIG.discussionsNumber} and run
+          either the 3-minute Docker quick-check on Anthropic’s unchanged FlashProve binaries or the
+          full x86-64 Linux + Lean reproduction.
+        </p>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+          <a href={withBase('/verify/')} class="btn btn-primary">Open Verification Guide</a>
+          <a
+            href={SITE_CONFIG.discussionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-secondary"
+          >
+            <span>Download Proofs (Discussion #{SITE_CONFIG.discussionsNumber})</span>
+            <Icons name="external" size={14} />
+          </a>
+        </div>
+      </div>
+    </article>
+
+    <TableOfContents headings={rendered.headings} title="Article contents" />
+  </div>
+</BaseLayout>

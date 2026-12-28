@@ -1,0 +1,148 @@
+/* ==========================================================================
+   NemoFlash — Observatory Ledger Design Tokens
+   Calibrated light ("Paper Ledger") and dark ("Observatory Night") palettes.
+   All foreground/background pairs meet or exceed WCAG AA (4.5:1 body, 3:1 large).
+   ========================================================================== */
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-canvas: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eff2f6;
+  --bg-code: #f4f6f9;
+  --bg-code-header: #e9edf3;
+
+  /* Ink */
+  --ink-primary: #11161d;
+  --ink-secondary: #424d5c;
+  --ink-muted: #596678;
+
+  /* Rules */
+  --border-subtle: #e2e6ec;
+  --border-default: #cfd6e0;
+  --border-strong: #9aa5b5;
+
+  /* Semantic Accents (Restrained Observatory Palette) */
+  --accent-verify: #0a5e4d;
+  --accent-verify-hover: #07473a;
+  --accent-verify-bg: #e7f4f0;
+  --accent-verify-border: #a8d8cb;
+
+  --accent-link: #144eb8;
+  --accent-link-hover: #0e3a8c;
+  --accent-link-bg: #ebf2fe;
+  --accent-link-border: #b8cff8;
+
+  --accent-warn: #8c4908;
+  --accent-warn-bg: #fdf4e7;
+  --accent-warn-border: #e8c996;
+
+  --accent-refuse: #a81e17;
+  --accent-refuse-bg: #fef0ef;
+  --accent-refuse-border: #f0bab7;
+
+  /* Chart Data Palette */
+  --chart-prover: #0a5e4d;
+  --chart-prover-alt: #257a68;
+  --chart-vllm: #144eb8;
+  --chart-est: #596678;
+  --chart-warn: #b05c0a;
+  --chart-grid: #e2e6ec;
+
+  /* Selection & Focus */
+  --selection-bg: #cfe7e0;
+  --selection-ink: #0a2e26;
+  --focus-ring: #144eb8;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-canvas: #0d1117;
+  --bg-surface: #131922;
+  --bg-subtle: #1a222e;
+  --bg-code: #10161e;
+  --bg-code-header: #18202c;
+
+  /* Ink */
+  --ink-primary: #eaf0f6;
+  --ink-secondary: #a8b5c6;
+  --ink-muted: #8292a6;
+
+  /* Rules */
+  --border-subtle: #202a38;
+  --border-default: #2d394b;
+  --border-strong: #4a5a71;
+
+  /* Semantic Accents */
+  --accent-verify: #38cfaf;
+  --accent-verify-hover: #5ae0c3;
+  --accent-verify-bg: #112824;
+  --accent-verify-border: #1f5a4f;
+
+  --accent-link: #79b2ff;
+  --accent-link-hover: #a1c9ff;
+  --accent-link-bg: #132238;
+  --accent-link-border: #254673;
+
+  --accent-warn: #f0b254;
+  --accent-warn-bg: #291f11;
+  --accent-warn-border: #5f451d;
+
+  --accent-refuse: #f57b73;
+  --accent-refuse-bg: #2d1616;
+  --accent-refuse-border: #6c2d2a;
+
+  /* Chart Data Palette */
+  --chart-prover: #38cfaf;
+  --chart-prover-alt: #279c84;
+  --chart-vllm: #79b2ff;
+  --chart-est: #8292a6;
+  --chart-warn: #f0b254;
+  --chart-grid: #222c3a;
+
+  /* Selection & Focus */
+  --selection-bg: #1c473e;
+  --selection-ink: #eaf0f6;
+  --focus-ring: #79b2ff;
+}
+
+:root {
+  /* Typography */
+  --font-serif: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Source Sans 3 Variable', 'Source Sans 3', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Layout & Measure */
+  --header-h: 3.75rem;
+  --max-width: 78rem;
+  --measure-prose: 68ch;
+  --sidebar-w: 16.5rem;
+  --toc-w: 15.5rem;
+
+  /* Radii (restraint: crisp 4px / 6px / 8px) */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+
+  /* Spacing rhythm */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 150ms;
+  --dur-med: 220ms;
+}

@@ -15,7 +15,7 @@
 | [`references.bib`](references.bib) | All 47 live-verified BibTeX entries (Crossref, DataCite, arXiv, USENIX, and primary web records). |
 | [`figures/`](figures/) | Vector PDF figures embedded in the paper: [`fig1_landscape_scaling.pdf`](figures/fig1_landscape_scaling.pdf), [`fig2_architecture_tcb.pdf`](figures/fig2_architecture_tcb.pdf), [`fig3_rescaling_dynamics.pdf`](figures/fig3_rescaling_dynamics.pdf), [`fig4_overhead_and_memory.pdf`](figures/fig4_overhead_and_memory.pdf). |
 | [`scripts/generate_figures.py`](scripts/generate_figures.py) | Reproducible figure-generation script parsing archived proof bundle logs and pinned checkpoint records. |
-| `PROCESS_RECORD.md` | End-to-end editorial, peer-review, and integrity verification audit log (lands in Stage 6). |
+| [`PROCESS_RECORD.md`](PROCESS_RECORD.md) | End-to-end editorial, peer-review, integrity-verification, collaboration-depth, and AI self-reflection audit log. |
 
 ## Reproducing the PDF
 

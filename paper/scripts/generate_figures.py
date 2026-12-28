@@ -8,7 +8,7 @@ checkpoint / RFC 0018 / RFC 0019 records — zero synthetic points or curves.
 Usage:
   uv run --with matplotlib --with numpy python3 paper/scripts/generate_figures.py
   uv run --with matplotlib --with numpy python3 paper/scripts/generate_figures.py \
-      --bundle-dir /Users/abdel/Downloads/nemoflash-ultra-proofs \
+      --bundle-dir <path-to-nemoflash-ultra-proofs> \
       --out-dir paper/figures \
       --preview-dir /tmp/previews
 """
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -517,7 +518,7 @@ def make_fig1(out_pdf: Path, preview_dir: Path | None) -> None:
         [
             ("Widened B1–B5 · 60 layers", True, INK),
             ("2-pass addStates (44 KiB)", False, SLATE),
-            ("1K ctx · 8 / 112 slots", False, SLATE),
+            ("1K ctx · 8-slot (112 timing)", False, SLATE),
             ("Emits proof + commit proofs", False, TERRA),
         ],
         hdr_color=TERRA,
@@ -545,10 +546,10 @@ def make_fig1(out_pdf: Path, preview_dir: Path | None) -> None:
     ax.text(
         art_x + art_w / 2.0,
         art_y + 3.45,
-        "Published Proof Artifacts: 18.43–18.44 MB batch proof (27.3–27.4 MB w/ keep/*.proof) · Exact Score G = 0",
+        "Published Proof Artifacts: 18.43–18.44 MB batch proof (27.30–27.36 MB given/ bundle) · Exact Score G = 0",
         ha="center",
         va="center",
-        fontsize=6.7,
+        fontsize=6.6,
         fontweight="bold",
         color=NAVY,
         zorder=4,
@@ -953,7 +954,7 @@ def make_fig2(out_pdf: Path, preview_dir: Path | None) -> None:
     note_txt = (
         "Total: 336,168 / 125.8M (0.27%)\n"
         "45 other MoE blocks: 0 rescaled\n"
-        r"$\Phi_e$ residual: $2^{2(e_{\mathrm{new}}-q)}\delta \leq 2^{2e_{\mathrm{def}}}\delta$"
+        r"$\Phi_e$ residual: $2^{2(e_{\mathrm{new}}-q)}|\delta| \leq 2^{2e_{\mathrm{def}}}|\delta|$"
     )
     ax_b.text(
         -0.48,
@@ -1235,22 +1236,33 @@ def make_fig3(data: dict[str, Any], out_pdf: Path, preview_dir: Path | None) -> 
     # =======================================================================
     # Panel (c): Host RAM & H200 HBM Budgets
     # =======================================================================
-    gs_c = gridspec.GridSpecFromSubplotSpec(2, 1, subplot_spec=outer[2], hspace=0.62)
+    gs_c = gridspec.GridSpecFromSubplotSpec(
+        2, 1, subplot_spec=outer[2], height_ratios=[1.22, 0.92], hspace=0.60
+    )
     ax_c1 = fig.add_subplot(gs_c[0])
     ax_c2 = fig.add_subplot(gs_c[1])
 
     host = data["host"]
     hbm = data["hbm"]
 
-    # Top sub-axis: Host RAM (GB, decimal SI)
+    # Top sub-axis: Host RAM (GB, decimal SI) — separates OS cache walk from 112-slot runtime RAM
     ax_c1.barh(
-        [1],
+        [2],
         [host["pre_rfc0019_gb"]],
-        height=0.52,
+        height=0.58,
         color=TINT_TERRA,
         edgecolor=TERRA,
         linewidth=0.85,
         hatch="////",
+        zorder=3,
+    )
+    ax_c1.barh(
+        [1],
+        [host["post_cache_gb"]],
+        height=0.58,
+        color=TINT_TEAL,
+        edgecolor=TEAL,
+        linewidth=0.85,
         zorder=3,
     )
     left = 0.0
@@ -1261,55 +1273,78 @@ def make_fig3(data: dict[str, Any], out_pdf: Path, preview_dir: Path | None) -> 
         (host["reserve_gb"], GOLD),
     ]
     for val, col in segs:
-        ax_c1.barh([0], [val], left=left, height=0.52, color=col, edgecolor=WHITE, linewidth=0.35, zorder=3)
+        ax_c1.barh([0], [val], left=left, height=0.58, color=col, edgecolor=WHITE, linewidth=0.35, zorder=3)
         left += val
 
     # Cgroup RAM ceiling line (2,130 GB = 1,984 GiB)
     ax_c1.axvline(host["cgroup_gb"], color=TERRA, lw=1.0, ls="--", zorder=5)
 
-    # Put OOM label cleanly right of bar, and cap label in open lower-right pocket!
+    # Direct labels cleanly separated from cap line
     ax_c1.text(
         host["pre_rfc0019_gb"] + 45,
-        1.0,
-        f"{host['pre_rfc0019_gb']:,.0f}\nOOM",
+        2.0,
+        f"{host['pre_rfc0019_gb']:,.0f} OOM",
         ha="left",
         va="center",
-        fontsize=5.75,
+        fontsize=5.65,
         fontweight="bold",
         color=TERRA,
-        linespacing=1.05,
     )
     ax_c1.text(
-        host["total_gb"] + 45,
+        host["post_cache_gb"] - 35,
+        1.0,
+        f"{host['post_cache_gb']:,.0f} GB",
+        ha="right",
+        va="center",
+        fontsize=5.5,
+        fontweight="bold",
+        color=TEAL,
+        zorder=6,
+    )
+    ax_c1.text(
+        host["post_cache_gb"] + 45,
+        1.0,
+        "(-1,061)",
+        ha="left",
+        va="center",
+        fontsize=5.4,
+        fontweight="bold",
+        color=TEAL,
+        zorder=6,
+    )
+    ax_c1.text(
+        host["total_gb"] + 38,
         0.0,
         f"{host['total_gb']:,.0f} GB",
         ha="left",
         va="center",
-        fontsize=5.85,
+        fontsize=5.45,
         fontweight="bold",
         color=NAVY,
+        bbox=dict(boxstyle="round,pad=0.05", facecolor=WHITE, edgecolor="none", alpha=0.90),
+        zorder=6,
     )
     ax_c1.annotate(
         "Cap: 2,130 GB\n(1,984 GiB)",
-        xy=(host["cgroup_gb"], -0.18),
-        xytext=(host["cgroup_gb"] + 135, -0.34),
+        xy=(host["cgroup_gb"], 0.15),
+        xytext=(host["cgroup_gb"] + 135, 0.25),
         ha="left",
         va="center",
-        fontsize=5.35,
+        fontsize=5.25,
         color=TERRA,
         fontweight="bold",
         linespacing=1.05,
-        arrowprops=dict(arrowstyle="-|>", mutation_scale=6.5, color=TERRA, lw=0.65, shrinkA=1, shrinkB=1),
-        zorder=6,
+        arrowprops=dict(arrowstyle="-|>", mutation_scale=6.2, color=TERRA, lw=0.65, shrinkA=1, shrinkB=1),
+        zorder=7,
     )
 
-    ax_c1.set_xlim(0, 3120)
-    ax_c1.set_ylim(-0.62, 1.50)
-    ax_c1.set_yticks([1, 0])
-    ax_c1.set_yticklabels(["Pre-0019", "Post-0019\n(112-slot)"], fontsize=6.2, fontweight="bold", color=INK)
+    ax_c1.set_xlim(0, 3380)
+    ax_c1.set_ylim(-0.58, 2.58)
+    ax_c1.set_yticks([2, 1, 0])
+    ax_c1.set_yticklabels(["Pre-0019\nwalk", "Post-0019\nwalk", "112-slot\nRAM"], fontsize=5.85, fontweight="bold", color=INK)
     ax_c1.set_xticks([0, 1000, 2000])
     ax_c1.set_xticklabels(["0", "1,000", "2,000"])
-    ax_c1.set_xlabel("Host RAM (GB, decimal SI)", fontsize=6.5, labelpad=1.5)
+    ax_c1.set_xlabel("Host RAM / cache walk (GB, SI)", fontsize=6.4, labelpad=1.5)
     ax_c1.set_title("(c) Host RAM & HBM Budgets", loc="left", pad=8)
     ax_c1.grid(axis="x", color=GRID_COL, lw=0.55, zorder=0)
     ax_c1.spines["top"].set_visible(False)
@@ -1319,7 +1354,7 @@ def make_fig3(data: dict[str, Any], out_pdf: Path, preview_dir: Path | None) -> 
     ax_c2.barh(
         [1],
         [hbm["peak_p1_gb"]],
-        height=0.52,
+        height=0.56,
         color=BLUE_MID,
         edgecolor=INK,
         linewidth=0.55,
@@ -1328,7 +1363,7 @@ def make_fig3(data: dict[str, Any], out_pdf: Path, preview_dir: Path | None) -> 
     ax_c2.barh(
         [0],
         [hbm["fit_active_gb"]],
-        height=0.52,
+        height=0.56,
         color=NAVY,
         edgecolor=WHITE,
         linewidth=0.35,
@@ -1338,7 +1373,7 @@ def make_fig3(data: dict[str, Any], out_pdf: Path, preview_dir: Path | None) -> 
         [0],
         [hbm["fit_spare_gb"]],
         left=hbm["fit_active_gb"],
-        height=0.52,
+        height=0.56,
         color=TEAL,
         edgecolor=WHITE,
         linewidth=0.35,
@@ -1346,35 +1381,35 @@ def make_fig3(data: dict[str, Any], out_pdf: Path, preview_dir: Path | None) -> 
     )
     ax_c2.axvline(hbm["phys_gb"], color=SLATE, lw=1.0, ls="--", zorder=5)
     ax_c2.text(
-        hbm["phys_gb"] - 2.0,
-        1.38,
-        f"ECC total: {hbm['phys_gb']:.2f} GB",
-        ha="right",
+        2.0,
+        1.42,
+        f"ECC: {hbm['phys_gb']:.2f} GB (150.11 usable)",
+        ha="left",
         va="bottom",
-        fontsize=5.45,
+        fontsize=5.2,
         color=SLATE,
         fontweight="bold",
     )
 
     # Crisp white labels inside wide bars + clean spare callout to the right of the dashed cap
     ax_c2.text(
-        hbm["peak_p1_gb"] - 4.0,
+        hbm["peak_p1_gb"] - 3.0,
         1.0,
-        f"{hbm['peak_p1_gb']:.2f} GB (99.9%)",
+        f"{hbm['peak_p1_gb']:.2f} GB (99.9% usable)",
         ha="right",
         va="center",
-        fontsize=5.75,
+        fontsize=5.25,
         fontweight="bold",
         color=WHITE,
         zorder=6,
     )
     ax_c2.text(
-        hbm["fit_active_gb"] - 4.0,
+        hbm["fit_active_gb"] - 3.5,
         0.0,
         f"{hbm['fit_active_gb']:.1f} GB floor",
         ha="right",
         va="center",
-        fontsize=5.75,
+        fontsize=5.55,
         fontweight="bold",
         color=WHITE,
         zorder=6,
@@ -1385,20 +1420,20 @@ def make_fig3(data: dict[str, Any], out_pdf: Path, preview_dir: Path | None) -> 
         xytext=(155.5, 0.0),
         ha="left",
         va="center",
-        fontsize=5.45,
+        fontsize=5.35,
         fontweight="bold",
         color=TEAL,
         linespacing=1.05,
-        arrowprops=dict(arrowstyle="-|>", mutation_scale=6.5, color=TEAL, lw=0.65, shrinkA=1, shrinkB=1),
+        arrowprops=dict(arrowstyle="-|>", mutation_scale=6.2, color=TEAL, lw=0.65, shrinkA=1, shrinkB=1),
         zorder=6,
     )
 
-    ax_c2.set_xlim(0, 212)
-    ax_c2.set_ylim(-0.56, 1.56)
+    ax_c2.set_xlim(0, 214)
+    ax_c2.set_ylim(-0.56, 1.62)
     ax_c2.set_yticks([1, 0])
-    ax_c2.set_yticklabels(["Proof 1\npeak", "112-slot\nfit req."], fontsize=6.2, fontweight="bold", color=INK)
+    ax_c2.set_yticklabels(["Proof 1\npeak", "112-slot\nfit req."], fontsize=6.0, fontweight="bold", color=INK)
     ax_c2.set_xticks([0, 50, 100, 150])
-    ax_c2.set_xlabel("Per-card H200 HBM (GB, decimal SI)", fontsize=6.5, labelpad=1.5)
+    ax_c2.set_xlabel("Per-card H200 HBM (GB, SI)", fontsize=6.4, labelpad=1.5)
     ax_c2.grid(axis="x", color=GRID_COL, lw=0.55, zorder=0)
     ax_c2.spines["top"].set_visible(False)
     ax_c2.spines["right"].set_visible(False)
@@ -1412,7 +1447,7 @@ def make_fig3(data: dict[str, Any], out_pdf: Path, preview_dir: Path | None) -> 
     ax_c2.legend(
         handles=leg_c,
         loc="upper center",
-        bbox_to_anchor=(0.43, -0.57),
+        bbox_to_anchor=(0.43, -0.66),
         ncol=2,
         frameon=True,
         handlelength=0.95,
@@ -1666,8 +1701,8 @@ def main() -> None:
     parser.add_argument(
         "--bundle-dir",
         type=Path,
-        default=Path("/Users/abdel/Downloads/nemoflash-ultra-proofs"),
-        help="Path to extracted nemoflash-ultra-proofs bundle directory.",
+        default=Path(os.environ.get("NEMOFLASH_BUNDLE_DIR", "nemoflash-ultra-proofs")),
+        help="Path to extracted nemoflash-ultra-proofs bundle directory (or set NEMOFLASH_BUNDLE_DIR).",
     )
     parser.add_argument(
         "--out-dir",

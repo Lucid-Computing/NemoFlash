@@ -191,7 +191,8 @@ Beyond Phase 1 ([RFC 0017](rfcs/0017-beyond-phase-one.md)), our systems roadmap 
 | [configs/README.md](configs/README.md) | Unmodified NVIDIA `config.json` files, `ultra-checkpoint.sha256` and `flashprove-limits.json` |
 | `tools/` | Dependency-free Python 3.10+ tools: parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration |
 | `texts/`, `schemas/`, `eval/`, `ops/` | Source texts (`nemotron-ultra.model`, mini-Ultra toys, `ultra-bf16`), JSON schemas, RFC 0013 evaluation harness, generated runbooks |
-| `tests/` | Unit test suite (`347` tests on Linux CI) |
+| [deepseek/](deepseek/README.md) | A separate experiment on DeepSeek-V4.1-Flash. FlashProve proves the routed experts' multiplications and a checker recomputes the rest, so it is no end-to-end proof |
+| `tests/` | Unit test suite (`350` tests on Linux CI) |
 | [AGENTS.md](AGENTS.md) | Contributor and agent rules, evidence tags and verification discipline |
 
 Web documentation is published at [https://lucid-computing.github.io/NemoFlash/](https://lucid-computing.github.io/NemoFlash/).

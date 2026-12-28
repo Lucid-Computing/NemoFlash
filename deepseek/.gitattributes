@@ -1,0 +1,2 @@
+# Keep the original MIT license, including its CRLF line endings.
+say/next/capture/deepseek/LICENSE -text whitespace=cr-at-eol

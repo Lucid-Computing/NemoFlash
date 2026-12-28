@@ -1,0 +1,51 @@
+diff --git a/cpu/chain/g127.h b/cpu/chain/g127.h
+index 5690bfd9..78bd54dc 100644
+--- a/cpu/chain/g127.h
++++ b/cpu/chain/g127.h
+@@ -23,7 +23,7 @@ struct G {
+ };
+
+ template <>
+-constexpr bool in_g<G> = true;
++inline constexpr bool in_g<G> = true;
+
+ inline u128 carryless(u64 a, u64 b) { return std::bit_cast<u128>(_mm_clmulepi64_si128(_mm_cvtsi64_si128(a), _mm_cvtsi64_si128(b), 0)); }
+
+diff --git a/functions/exact/sites.py b/functions/exact/sites.py
+index 6d16289a..9be7ea90 100644
+--- a/functions/exact/sites.py
++++ b/functions/exact/sites.py
+@@ -471,13 +471,14 @@ class Sites:
+         """Sends each of a table's entries to the number of its block."""
+         p, source = self.F.program, tuple(a for a in t.place + t.slots if a not in (t.block or t.slots))
+         assert t.block or not BLOCK % (32 * size(t.slots)), f"{t} would cross a block"
++        per = 1 if t.block else BLOCK // (32 * size(t.slots))
++        if not self.F.plan:  # plan.check runs model calls, but not the index instructions below.
++            return Map(source, target, [first + i // per for i in range(size(source))])
+         numbers = p.index(p.new("list", "blocks", **sizes(source)), steps=row_major(sizes(source)))
+         link = Map(
+             source,
+             target,
+-            array=p.index(
+-                source, first, terms=[(numbers, per := 1 if t.block else BLOCK // (32 * size(t.slots)), 0, 1)]
+-            ),
++            array=p.index(source, first, terms=[(numbers, per, 0, 1)]),
+         )
+         link.first, link.per_block = first, per
+         return link
+diff --git a/plan/function.py b/plan/function.py
+index fd49d6ff..a64ccf6b 100644
+--- a/plan/function.py
++++ b/plan/function.py
+@@ -643,9 +643,9 @@ class Function:
+                 )
+                 if key == "safeguard":
+                     own = [
+-                        (c.keep, c.rows, c.code.n, c.code.tails, c.code.length, c.code.skip, c.code.points)
++                        (c.keep.removeprefix("master/"), c.rows, c.code.n, c.code.tails, c.code.length, c.code.skip, c.code.points)
+                         for c in self.engine.given.values()
+-                        if c.stack == key
++                        if c.stack.removeprefix("master/") == key
+                     ]
+                     layouts += getattr(self, "guarded", False), sorted(own)
+                 else:

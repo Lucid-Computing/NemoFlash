@@ -149,7 +149,7 @@ RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE: the verifier passed this pro
 
 ### 3. Full check with Lean and from-scratch key derivation
 
-To derive the verifier key independently and run Lean with the proved verifier, use an x86-64 Linux machine with elan, rustup, Python 3.12 and g++ (~2 hours on 96 CPU threads, 48 GB RAM and 13 GB disk for key derivation; ~3 hours on 46 cores, 38 GB RAM and 45 GB disk for Lean's programs). Materialise the 27-patch fork via `python3 tools/fork.py materialize "$W/fork"` (checking `git rev-parse HEAD` equals `23533063368f5e9a627ba44c50f2dce65a63660d`, produced identically from `main` at `7c14aa0` and PR #69 commit `05bde2f`), build `road verifier proved` and `run/ultra_build.sh`, then run `verify/recheck.py` without `--quick`. Full commands are in `START-HERE.md` inside the archive and in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
+To derive the verifier key independently and run Lean with the proved verifier, use an x86-64 Linux machine with elan, rustup, Python 3.12 and g++ (~2 hours on 96 CPU threads, 48 GB RAM and 13 GB disk for key derivation; ~3 hours on 46 cores, 38 GB RAM and 45 GB disk for Lean's programs). Check out this repository at `7c14aa0`, because patch 0028 came later, and materialise the 27-patch fork via `python3 tools/fork.py materialize "$W/fork"` (checking `git rev-parse HEAD` equals `23533063368f5e9a627ba44c50f2dce65a63660d`, produced identically from `main` at `7c14aa0` and PR #69 commit `05bde2f`), build `road verifier proved` and `run/ultra_build.sh`, then run `verify/recheck.py` without `--quick`. Full commands are in `START-HERE.md` inside the archive and in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
 
 To recompute the steady-state overhead table from the logs using only Python:
 
@@ -184,10 +184,10 @@ Beyond Phase 1 ([RFC 0017](rfcs/0017-beyond-phase-one.md)), our systems roadmap 
 | --- | --- |
 | [docs/blog/proving-nemotron-3-ultra.md](docs/blog/proving-nemotron-3-ultra.md) | Full technical write-up of the Ultra port, Lean re-proofs, RFC 0018 rescaling, proofs and overhead analysis |
 | [docs/SPEC.md](docs/SPEC.md) | Technical specification: architecture, bounds, hardware plan and success criteria |
-| [rfcs/README.md](rfcs/README.md) | 19 RFCs covering every design change, including [RFC 0018](rfcs/0018-reversible-ultra-ingest.md) and [RFC 0019](rfcs/0019-ultra-weight-files.md) |
+| [rfcs/README.md](rfcs/README.md) | 20 RFCs covering every design change, including [RFC 0018](rfcs/0018-reversible-ultra-ingest.md), [RFC 0019](rfcs/0019-ultra-weight-files.md) and [RFC 0020](rfcs/0020-published-ultra-lock-key.md) |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestone tracker (M0 to M6) mirroring GitHub issues |
 | [docs/research/](docs/research/) | Evidence notes: [model survey](docs/research/01-model-selection.md), [system map](docs/research/02-flashprove-system-map.md), [limits](docs/research/03-limits-and-gaps.md), [resource model](docs/research/04-resource-model.md), [Mamba spike](docs/research/05-mamba-spike.md), [B5 spike](docs/research/06-b5-spike.md) |
-| [fork/README.md](fork/README.md) | The 27-patch queue (`fork/patches/`) on upstream `c0b9013` and `fork/ultrawide-limits.json` |
+| [fork/README.md](fork/README.md) | The 28-patch queue (`fork/patches/`) on upstream `c0b9013` (the proofs above were made with the first 27) and `fork/ultrawide-limits.json` |
 | [configs/README.md](configs/README.md) | Unmodified NVIDIA `config.json` files, `ultra-checkpoint.sha256` and `flashprove-limits.json` |
 | `tools/` | Dependency-free Python 3.10+ tools: parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration |
 | `texts/`, `schemas/`, `eval/`, `ops/` | Source texts (`nemotron-ultra.model`, mini-Ultra toys, `ultra-bf16`), JSON schemas, RFC 0013 evaluation harness, generated runbooks |
@@ -226,6 +226,6 @@ Led by [Lucid Computing](https://lucidcomputing.ai). NemoFlash builds directly o
 
 | Component | Licence | Notes |
 | --- | --- | --- |
-| Repository code, patch queue and docs | Apache-2.0 ([LICENSE](LICENSE)) | Includes all 27 patches in `fork/patches/` |
+| Repository code, patch queue and docs | Apache-2.0 ([LICENSE](LICENSE)) | Includes all patches in `fork/patches/` |
 | Upstream FlashProve | Apache-2.0 | With the exceptions listed in upstream's `THIRD_PARTY.md` |
 | Nemotron 3 Ultra weights, configs and tokenizer | OpenMDW-1.1 | `configs/` holds unmodified NVIDIA config files ([configs/README.md](configs/README.md)) |

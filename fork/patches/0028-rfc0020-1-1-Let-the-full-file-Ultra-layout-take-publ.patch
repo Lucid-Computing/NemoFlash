@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: NemoFlash maintainers <maintainers@nemoflash.invalid>
+Date: Mon, 28 Dec 2026 13:45:00 +0000
+Subject: [PATCH 28/28] [rfc0020 1/1] Let the full-file Ultra layout take
+ --published
+
+Why: --ultra-files admits a short list of options, and --published
+wasn't on it. Without the secret PRF key nobody can make the commitment
+again from the files. That it belongs to the rescaled release then rests
+on the provider's records. Upstream's --published uses a key that all
+know. It gives up hiding the weights, which are public here.
+
+With a linked plan only the root's key would be the published one, so
+that plan is refused. So is a site that was begun with the other key,
+before its marks and logs change.
+
+Touches: run/ultra_files.py, tests/ultra_files.py and NEMOFLASH.md.
+Without the flag nothing changes.
+
+Tests: python3 -I -B tests/ultra_files.py, 20 CPU tests on Linux. Three
+of them fail without the change.
+
+NemoFlash-RFC: 0020
+---
+ NEMOFLASH.md         |  1 +
+ run/ultra_files.py   |  5 ++++-
+ tests/ultra_files.py | 23 ++++++++++++++++++++---
+ 3 files changed, 25 insertions(+), 4 deletions(-)
+
+diff --git a/NEMOFLASH.md b/NEMOFLASH.md
+index 4c176ce..310c307 100644
+--- a/NEMOFLASH.md
++++ b/NEMOFLASH.md
+@@ -25,6 +25,7 @@ Rules (NemoFlash RFC 0002 §3):
+ | 11 | 0011 | `[rfc0011 1/1]` | `proved/FV/Exe/Lower.lean`, `proved/FV/Sources.lean`, `proved/README.md`, `readable/README.md`, `run/ultra_build.sh`, `tests/ultra_lower.sh` | `bash tests/ultra_lower.sh` checks the source identities. `KL=/absolute/new/folder bash run/ultra_build.sh` requires a fresh build of KL, lower and emit. | Local build inputs. No listed Ultra key. |
+ | 12 | 0018 | `[rfc0018 1/1]` | `run/ultra_ingest.py`, `run/ultra_header.py`, `run/ultra-1k-8.par`, `tests/ultra_ingest.py` | Matched BF16 rows and columns, reversibility, refusal controls and native layout | Separate derived checkpoint. No change to the original converter, verifier or existing keys. |
+ | 13 | 0019 | `[rfc0019 1/1]` | `run/setup.py`, `run/ultra_files.py`, `tests/ultra_files.py` | Opt-in parsing, site and writer identity, resume markers, rejection of incomplete weights | Full BF16 files for the pinned 1K Ultra program. No change to proof programs or verifier keys. |
++| 14 | 0020 | `[rfc0020 1/1]` | `run/ultra_files.py`, `tests/ultra_files.py` | `tests/ultra_files.py` (`--published` passes the flags' rule and every other option is still refused; no linked plan; no change of key on a begun site) | One full-size setup and its proofs ran on eight H200s with the flag admitted, before the two refusals were added. Weights under this key aren't hidden. No change to proof programs or verifier keys. |
+ 
+ ## Opt-in Ultra ingest
+ 
+diff --git a/run/ultra_files.py b/run/ultra_files.py
+index 50309a0..c98ac17 100644
+--- a/run/ultra_files.py
++++ b/run/ultra_files.py
+@@ -199,9 +199,11 @@ def admit(o, argv, *, length_keys):
+ 
+     flags = [x for x in argv if x.startswith("-")]
+     need(len(flags) == len(set(flags)) and "--ultra-files" in flags and "--pinned" in flags
+-         and set(flags) <= {"--ultra-files", "--pinned", "--log", "--mark", "--ahead", "--served"},
++         and set(flags) <= {"--ultra-files", "--pinned", "--log", "--mark", "--ahead", "--served", "--published"},
+          "unsupported --ultra-files combination")
+     need(not length_keys and not any(o.plan.glob("judge-*")), "length keys or judge")
++    # Beside a twin the model's own commitment keeps a secret key, and only the root's is published.
++    need(not (o.published and os.path.lexists(o.plan / "0/twin.jsonl")), "linked plan under the published key")
+     need(o.pinned and o.checkpoint == o.pinned.parent / "checkpoint"
+          and o.pinned.name == "derived.sha256" and o.pinned.is_file()
+          and sha256(o.pinned.read_bytes()).hexdigest() == DERIVED, "wrong derived checkpoint")
+@@ -263,6 +265,7 @@ def mode(o):
+         need(saved.get("ultra_files", False) is o.ultra_files, "layout mismatch")
+         if o.ultra_files:
+             need(saved["checkpoint"] == str(o.checkpoint), "checkpoint changed")
++            need(saved.get("published", False) is o.published, "begun otherwise as to --published")
+             need(saved.get("ultra_served") == fields.get("ultra_served"), "writer changed")
+     else:
+         need(not os.path.lexists(private / "done/weights"), "unrecorded completed weights")
+diff --git a/tests/ultra_files.py b/tests/ultra_files.py
+index 89db432..e016f89 100644
+--- a/tests/ultra_files.py
++++ b/tests/ultra_files.py
+@@ -52,7 +52,7 @@ class Scratch(unittest.TestCase):
+ 
+     def call(self, name, ultra=True, **more):
+         """A call's options, as run/setup.py hands them over."""
+-        usual = dict(site=self.root / name, checkpoint=self.root / "checkpoint", served=None, ultra_files=ultra)
++        usual = dict(site=self.root / name, checkpoint=self.root / "checkpoint", served=None, ultra_files=ultra, published=False)
+         return SimpleNamespace(**usual | more)
+ 
+     def step(self, o, name, said=None):
+@@ -98,7 +98,7 @@ class Flag(Scratch):
+ 
+     def test_every_other_option(self):
+         """Also one that setup gains later."""
+-        taken = {"--ultra-files", "--pinned", "--log", "--mark", "--ahead", "--served"}
++        taken = {"--ultra-files", "--pinned", "--log", "--mark", "--ahead", "--served", "--published"}
+         options = {x.option_strings[-1]: x.nargs != 0 for x in self.parser._actions if x.option_strings and x.dest != "help"}
+         self.assertLess(taken, {*options})
+         for option in sorted({*options} - taken):
+@@ -106,7 +106,7 @@ class Flag(Scratch):
+                 self.admit(*self.asked, option, *["1"] * options[option])
+         more = [x for name in ("log", "mark", "served") for x in (f"--{name}", str(self.root / name))]
+         with self.refused("wrong derived checkpoint"):  # They pass the flags' rule, and stop at the pin.
+-            self.admit(*self.asked, "--ahead", *more)
++            self.admit(*self.asked, "--ahead", "--published", *more)
+ 
+     def test_length_keys_and_judges(self):
+         with self.refused("length keys or judge"):
+@@ -115,6 +115,14 @@ class Flag(Scratch):
+         with self.refused("length keys or judge"):
+             self.admit(*self.asked)
+ 
++    def test_linked_plan(self):
++        """Only the root's key would be the published one."""
++        self.fill(self.root / "plan", "0/twin.jsonl")
++        with self.refused("linked plan under the published key"):
++            self.admit(*self.asked, "--published")
++        with self.refused("wrong derived checkpoint"):  # as before without the flag
++            self.admit(*self.asked)
++
+     def test_miniature_release(self):
+         with self.refused("wrong derived checkpoint"):
+             self.admit(*self.asked)
+@@ -150,6 +158,15 @@ class Record(Scratch):
+                 with self.subTest(value=value, ultra=ultra), self.refused("layout mismatch"):
+                     ultra_files.mode(self.call("site", ultra))
+ 
++    def test_other_key(self):
++        """Refused by mode, which setup calls ahead of marks and logs."""
++        for was in True, False:
++            path = self.begin(self.call(str(was), published=was))
++            path.write_text(json.dumps(json.loads(path.read_text()) | {"published": was}))
++            self.assertEqual(ultra_files.mode(self.call(str(was), published=was)), {"ultra_files": True})
++            with self.subTest(was=was), self.refused("begun otherwise as to --published"):
++                ultra_files.mode(self.call(str(was), published=not was))
++
+     def test_another_sites_record(self):
+         path = self.begin(self.call("first"))
+         (private := self.root / "second/private").mkdir(parents=True)

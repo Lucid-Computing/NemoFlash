@@ -264,9 +264,9 @@ Third, empirical output checks have clear, narrow coverage today. In a separate 
 
 ### Commitment attribution under `--published` and `ultra_ingest.py` in the audit TCB
 
-Because rescaling alters 15 shards, the weight commitment binds to the derived copy (`d3fd8314...`) rather than NVIDIA's raw bytes. Under Proof 1's secret PRF key (`model` commitment `2c410b66...`), weights stay hidden and no third party without the secret key can verify that Ultra sits behind the hash. For Proof 2 (`eight-replies`), adding `"--published"` to `run/ultra_files.py:202` (`verify/published.patch`) enabled FlashProve's public deterministic commit key (`model` commitment `49179085...`), trading weight hiding for public reproducibility.
+The conversion starts from a derived checkpoint (`d3fd8314...`) that differs from NVIDIA’s release in 15 shards. The commitment binds the converted weights. Recreating Proof 1’s `2c410b66...` commitment would require its secret PRF key. For Proof 2 (`eight-replies`), the archived `verify/published.patch` adds `--published` to the setup allowlist. That selects a known weight key, so another operator with the same converted files and prover key should obtain `49179085...`.
 
-Two trust nuances apply to `--published` attribution. First, `run/ultra_ingest.py` sits directly inside the commitment auditor's TCB: trusting that `49179085...` represents NVIDIA's Ultra requires auditing `ultra_ingest.py` (and the 336,168 shift schedule) alongside the fork. Second, the verifier's `PASSED (...)` verdict string does not distinguish a `--published` commitment from a secret-PRF commitment; confirming `--published` provenance requires recomputing `49179085...` on an 8x H200 node with at least 3.3 TiB local NVMe and 2+ TiB host RAM (reproducible snippet in Section 7; the `safeguards` commitment `4e38a7ae...` still uses a fresh secret PRF key per `run/setup.py:26` and will differ on re-runs).
+The client verdict alone does not distinguish the two modes. To check the second commitment, review `run/ultra_ingest.py` and the shift schedule for 336,168 neurons. Then follow the [Tier 3 operator procedure](#independently-check-the-eight-reply-weight-commitment-tier-3). Budget about 2 TiB of host RAM and over 3,216 GiB for the site alone, plus input and derived files, keys and working space. Independent reproduction remains outstanding. The safeguard commitment (`4e38a7ae...`) uses a fresh secret key and is expected to differ.
 
 ## Two verified proofs and internal cross-host replay
 
@@ -339,7 +339,7 @@ Machine-C ran two negative controls on both proofs: mutating a reply token faile
 
 ## Dissecting overhead: cold-load illusions vs steady-state throughput
 
-On 24 December, three single-shot commands ran on Machine-A: generating the unproved control reply took `120.632 s`, generating the reply to prove took `118.569 s`, and proving took `200.673 s`. Dividing `(118.569 + 200.673) / 120.632` produces `2.65x`. Do not cite `2.65x` as proving overhead. All three commands cold-loaded 1.1 TB of BF16 weights from disk: inside `120.6 s` and `118.6 s`, the generation loop ran for `5.3` to `5.4 s`, while ~113 to 115 s went to weight loading. Comparing cold-start wall times hides a 30x to 50x compute gap under disk I/O.
+On 24 December, Machine-A took `120.632 s` to generate the unproved control reply, `118.569 s` to generate the reply to prove and `200.673 s` to prove it. The ratio `(118.569 + 200.673) / 120.632` is `2.646x` for these cold commands. Each loaded the weights from disk. The control and writer spent about 113 to 115 seconds loading weights and 5.3 to 5.4 seconds generating the reply. This ratio cannot isolate the cost of proving. The separate throughput comparison below uses supplied tokens and excludes loading.
 
 On 27 December, we measured steady-state throughput on Machine-A using FlashProve's benchmarking protocol (`overhead/code/report.py`, fully recomputable from archived logs). For the unproved baseline, we swept 11 vLLM 0.35.0 [24] BF16 prefill runs (`vllm-first-five.jsonl` and `vllm-six-more.jsonl`; 8 succeeded, 3 ran out of memory at `steps = 12288` and `16384`). A separate startup attempt with NVLS enabled failed in all five configurations (`vllm-failed-start.jsonl`). Those failures are outside the 11-run sweep. Each valid run executed 1 warmup round plus 3 timed rounds of `128 prompts x 1,024 tokens = 131,072 tokens`. Across the 8 valid runs, median throughput spanned `10,371.05 tok/s` (`steps = 10240`) to `17,724.73 tok/s` (Run 6: `steps = 8192`, `safe = True`, plain communication, TP=8, EP on, `enforce_eager=True`, `NCCL_NVLS_ENABLE=0`, `disable_custom_all_reduce=True`; 3 timed rounds `7.3812 s`, `7.3949 s`, `7.4131 s`, median `17,724.73`, IQR `38.23`, mean `17,721.09`, SD `38.36`).
 
@@ -390,7 +390,7 @@ We inherit FlashProve's malicious-provider threat model: a provider may substitu
         +--> Tier 2 (Full Lean): lean/tools/check.sh + from-scratch vk + klv + fv
         |      (eliminates prover/planner/vk trust; still trusts voucher for weights)
         +--> Tier 3 (--published attribution): 1.1 TB download + ultra_ingest.py
-               + 8x H200 setup to recompute 49179085... (eliminates voucher trust)
+               + 8x H200 setup to recompute 49179085... (could replace voucher trust after a match)
 ```
 
 For multi-tenant deployments using 112-request batches, FlashProve's Merkle receipt structure lets an individual user verify their own prompt-reply receipt against the batch root without seeing other tenants' prompts. However, asynchronous proving requires retaining prompt and reply transcripts until a batch closes (~207 s at 112 slots), creating friction with strict zero-data-retention, HIPAA, or GDPR policies, and post-hoc proof verification detects cheating after tokens are already served rather than preventing bad replies inline.

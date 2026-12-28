@@ -272,10 +272,9 @@ const coldVsSteady = [
 
       <figcaption class="figure-caption">
         <p class="figure-caption-text">
-          <strong>Source:</strong> <code>overhead/prove-112.log</code> and
-          <code>overhead/prove-8.log</code> (batches 1–13 plotted; batch 0 warms pinning). Both
-          regimes exhibit tight determinism (&lt;1.2 s peak-to-peak on 112-request batches),
-          confirming sustained streaming of the 1.1 TB weight tree without page-cache thrashing.
+          The chart uses batches 1–13 from <code>overhead/prove-112.log</code> and
+          <code>overhead/prove-8.log</code>. The fastest and slowest batches differed by
+          1.109 s at 112 slots and 0.455 s at 8 slots. The reported throughput uses batches 1–9.
         </p>
       </figcaption>
     </figure>

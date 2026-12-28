@@ -74,9 +74,9 @@ PASSED (an unlisted verifier key, the safeguard on trust, state space drops old 
 
 In internal cross-host replay on a third Lucid-operated machine (Machine-C, x86-64 Linux, 96 CPU threads), we derived the verifier key from scratch from the three public texts and index seals in 1h 57m 14s (45.98 GiB / 49.37 GB peak RSS, 13 GB disk), yielding byte-for-byte the same key. Machine-C then verified both proofs with Lean (`klv`) and `fv` (`with fast/`, substituting three unproved SIMD/threading files so its verdict adds `its fast build in part unproved`) and rejected a mutated reply and a flipped proof byte on each proof (exit code `1`, 23 s combined across all six runs). No external third party has audited the fork or re-verified either proof yet. The 27 December `eight-replies` run added one word (`--published`) to the flag allowlist in `run/ultra_files.py` (`verify/published.patch` in the archive), which drops weight hiding for that commitment and changes no proof verification.
 
-### One-request overhead and separate throughput measurements
+### One-request wall time and separate throughput measurements
 
-On 24 December, the matched single-request control took 120.632 s. Writing the reply took 118.569 s and proving it took 200.673 s, for a combined 319.242 s or **2.646×** the control. Each command loaded weights. The ratio excludes setup and CPU verification.
+On 24 December, the matched single-request control took 120.632 s. Writing the reply took 118.569 s and proving it took 200.673 s, for a combined 319.242 s or **2.646×** the control. Each command loaded weights. The control and writer spent about 113–115 s loading weights and 5.3–5.4 s generating the reply. This wall-time ratio excludes setup and CPU verification and cannot isolate proving cost.
 
 On 27 December, Machine-A ran 15 synthetic batches **at each batch size**. Each slot contained 501 prompt tokens and 500 supplied reply tokens. Throughput counts these 1,001 tokens and excludes 23 safeguard positions. We compared the prover with BF16 vLLM prefill on the same eight H200s (8,192-token steps, TP=8, EP on, eager execution, NVLS off). These ratios describe sustained throughput. They do not measure the latency of generating and proving a reply.
 
@@ -237,9 +237,9 @@ Beyond Phase 1 ([RFC 0017](rfcs/0017-beyond-phase-one.md)), our systems roadmap 
 | [docs/research/](docs/research/) | Evidence notes: [model survey](docs/research/01-model-selection.md), [system map](docs/research/02-flashprove-system-map.md), [limits](docs/research/03-limits-and-gaps.md), [resource model](docs/research/04-resource-model.md), [Mamba spike](docs/research/05-mamba-spike.md), [B5 spike](docs/research/06-b5-spike.md) |
 | [fork/README.md](fork/README.md) | The 27-patch queue (`fork/patches/`) on upstream `c0b9013` and `fork/ultrawide-limits.json` |
 | [configs/README.md](configs/README.md) | Unmodified NVIDIA `config.json` files, `ultra-checkpoint.sha256` and `flashprove-limits.json` |
-| `tools/` | Dependency-free Python 3.10+ tools: parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration |
+| `tools/` | Parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration and performance records |
 | `texts/`, `schemas/`, `eval/`, `ops/` | Source texts (`nemotron-ultra.model`, mini-Ultra toys, `ultra-bf16`), JSON schemas, RFC 0013 evaluation harness, generated runbooks |
-| `tests/` | Unit test suite (`347` tests on Linux CI) |
+| `tests/` | Linux unit tests and opt-in checks against the pinned fork |
 | [AGENTS.md](AGENTS.md) | Contributor and agent rules, evidence tags and verification discipline |
 
 Web documentation is published at [https://lucid-computing.github.io/NemoFlash/](https://lucid-computing.github.io/NemoFlash/).

@@ -26,11 +26,13 @@ const tocHeadings = [
           Benchmarks, overhead breakdown, and hardware regimes
         </h1>
         <p style="font-size: 1.08rem; line-height: 1.62; color: var(--ink-secondary); margin: 0;">
-          Every measured figure below comes directly from the 24–27 December 2026 runs on one
+          The 27 December 2026 throughput measurements came from one
           <strong>8× NVIDIA H200 SXM (140.40 GiB / 150.75 GB physical HBM3e; "141 GB" spec)</strong>
-          node with <strong>2,011.09 GiB (2,159.39 GB) host RAM</strong> (1,984 GiB allocated) and
-          is recomputable from <code>overhead/code/report.py</code>. Extrapolations are explicitly
-          tagged <span class="ev-tag ev-est">est</span>.
+          node with <strong>2,011.09 GiB (2,159.39 GB) host RAM</strong> (1,984 GiB allocated).
+          The archived <code>overhead/code/report.py</code> reproduces throughput and slowdown.
+          CPU verification and setup times come from separate records. The Lean replay,
+          shard inversion and logit comparison logs are private. Table 11 in the technical
+          post lists the evidence for each run.
         </p>
       </header>
 

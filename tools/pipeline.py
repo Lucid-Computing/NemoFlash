@@ -196,7 +196,7 @@ def manifests() -> list[dict]:
                 m = json.loads(p.read_text())
             except ValueError:
                 continue
-            if m.get("schema_version") == 1 and "run_id" in m:
+            if isinstance(m, dict) and m.get("schema_version") == 1 and "run_id" in m:
                 found.append(m)
     return found
 
@@ -288,10 +288,15 @@ def cmd_run(a) -> int:
     if missing:
         print(f"pipeline: the site file lacks {', '.join(missing)}", file=sys.stderr)
         return 3
+    cwd = Path(a.cwd or ".")
+    if not cwd.is_dir() or not os.access(cwd, os.X_OK):
+        print(f"pipeline: cannot enter working directory {cwd}", file=sys.stderr)
+        return 3
+    cwd = cwd.resolve()
     run_id = f"{manifest.datetime.now(manifest.timezone.utc):%Y%m%dT%H%M%SZ}-{s.machine}-{s.name}"
     (OUT / "logs").mkdir(parents=True, exist_ok=True)
     (OUT / "runs" / run_id).mkdir(parents=True, exist_ok=False)
-    begin = ["begin", run_id, "--step", s.step, "--fork-commit", a.fork_commit, "--milestone", s.milestone,
+    begin = ["begin", run_id, "--cwd", str(cwd), "--step", s.step, "--fork-commit", a.fork_commit, "--milestone", s.milestone,
              "--weights", s.weights] + (["--heavy"] if s.heavy else []) + (["--secret-log"] if s.secret_log else []) \
         + (["--key", s.key] if s.key else []) + (["--resumes", a.resumes] if a.resumes else []) + ["--", "sh", "-c", command]
     if rc := manifest.main(begin):
@@ -300,7 +305,7 @@ def cmd_run(a) -> int:
     with open(log, "x") as f:  # "x": never overwrite a log
         wrapper = 'sh -c "$1"; printf "\\nexit code %s\\n" "$?"'
         p = subprocess.Popen(["nohup", "sh", "-c", wrapper, "pipeline", command], stdout=f, stderr=subprocess.STDOUT,
-                             cwd=a.cwd or None, start_new_session=True)
+                             cwd=cwd, start_new_session=True)
     w = subprocess.Popen([sys.executable, str(ROOT / "tools" / "manifest.py"), "watch", run_id, "--pid", str(p.pid)],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                          env=dict(os.environ, NEMOFLASH_OUT=str(OUT.resolve())))
@@ -308,8 +313,10 @@ def cmd_run(a) -> int:
     print(f"poll: tail -n 2 {log}    end: python3 tools/manifest.py end {run_id}")
     if a.wait:
         p.wait()
-        w.wait()
-        return manifest.main(["end", run_id])
+        sampler = w.wait()
+        # end reports whether the manifest closed. The wrapper's printf
+        # can succeed even when the command recorded in the log failed.
+        return manifest.main(["end", run_id]) or manifest.read(run_id)["exit_code"] or sampler
     return 0
 
 
@@ -331,7 +338,7 @@ def runbooks() -> str:
            "For a missing exit marker, first confirm that the job and its children have stopped. "
            "Then `python3 tools/manifest.py halt ID --confirmed-stopped` records an interruption with unknown cost. "
            "Pass `--log FILE` for a non-default log or `--no-log` if no log exists. This releases the machine in the tracker only. "
-           "Follow RFC 0016 §5–6 before any in-place resume.", ""]
+           "The pipeline refuses a halted step even with `--resumes`. Follow RFC 0016 §5–6 for manual recovery.", ""]
     for target, ss in STEPS.items():
         out += [f"## Target {target}", "", "| # | Step | Runbook | Machine | Heavy | Needs | Issue |", "|---|---|---|---|---|---|---|"]
         out += [f"| {i} | `{s.name}` | {s.runbook} | {s.machine} | {'yes' if s.heavy else 'no'} | {', '.join(f'`{n}`' for n in s.needs) or '-'} | #{s.issue} |"
@@ -384,7 +391,7 @@ def main(argv: list[str]) -> int:
     r.add_argument("--confirm", help="the heavy step's MACHINE:NAME, naming it as the task did")
     r.add_argument("--resumes", help="the run ID this run continues, in the same folder")
     r.add_argument("--cwd", help="where the command runs (the fork's tree)")
-    r.add_argument("--wait", action="store_true", help="wait for the end and finish the manifest")
+    r.add_argument("--wait", action="store_true", help="finish the manifest and propagate command or sampler failure")
     sub.add_parser("runbooks")
     f = sub.add_parser("flip")
     f.add_argument("src")

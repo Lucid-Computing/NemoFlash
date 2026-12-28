@@ -299,6 +299,9 @@ def begin(a) -> int:
     if a.heavy and (busy := running_heavy(machine)):
         print(f"manifest: {machine} already runs {busy[0]}; one heavy run at a time", file=sys.stderr)
         return 1
+    cwd = a.cwd.resolve(strict=True)
+    if not cwd.is_dir() or not os.access(cwd, os.X_OK):
+        raise ValueError(f"cannot enter working directory {cwd}")
     model = pinned_model()
     if a.model:
         repo, _, rev = a.model.partition("@")
@@ -310,7 +313,7 @@ def begin(a) -> int:
         "heavy": a.heavy, "resumes": a.resumes, "fork_commit": a.fork_commit, "fork_dirty": a.fork_dirty,
         "upstream_pin": json.loads(LIMITS.read_text())["upstream_commit"], "model": model, "key": a.key,
         **({"milestone": a.milestone} if a.milestone else {}),
-        "hardware": hardware(machine), "command": a.command, "cwd": str(Path.cwd()),
+        "hardware": hardware(machine), "command": a.command, "cwd": str(cwd),
         "env": environment(),
         "started_at": now(), "ended_at": None, "wall_seconds": None, "exit_code": None, "last_line": None,
         "peak_rss_bytes": None, "peak_hbm_bytes": None, "secret_log": a.secret_log, "log_sha256": None,
@@ -533,21 +536,33 @@ def halt(a) -> int:
 
 def cost(a) -> int:
     rows: dict[tuple[str, str, str], list[float]] = {}
+    seen = {}
     files = [p for d in a.dirs for p in sorted(Path(d).glob("**/*.json"))]
     for p in files:
         m = json.loads(p.read_text())
         if not isinstance(m, dict) or m.get("schema_version") != 1 or "run_id" not in m:
             continue
+        # A redacted archive can overlap the live tracker. Compare the fields
+        # that affect the totals and refuse contradictory copies of a run.
+        key = (m.get("milestone", "-"), m["hardware"]["machine"], m["step"])
+        source = m["hardware"].get("cpu_count_source")
+        entry = (key, m["status"], m.get("gpu_hours"), m.get("cpu_core_hours"), source)
+        if m["run_id"] in seen:
+            if seen[m["run_id"]] != entry:
+                print(f"manifest: conflicting cost records for {m['run_id']}", file=sys.stderr)
+                return 1
+            continue
+        seen[m["run_id"]] = entry
         unknown = m["status"] != "abandoned" and (m.get("gpu_hours") is None or m.get("cpu_core_hours") is None)
         if unknown:
             print(f"manifest: totals exclude unknown cost of {m['status']} run {m['run_id']}", file=sys.stderr)
-        r = rows.setdefault((m.get("milestone", "-"), m["hardware"]["machine"], m["step"]), [0, 0.0, 0.0, 0, 0])
+        r = rows.setdefault(key, [0, 0.0, 0.0, 0, 0])
         r[0] += 1
         r[1] += m.get("gpu_hours") or 0
         r[2] += m.get("cpu_core_hours") or 0
         r[3] += unknown
         if m.get("cpu_core_hours") is not None:
-            r[4] += m["hardware"].get("cpu_count_source") not in ("SLURM_CPUS_ON_NODE", "SLURM_JOB_CPUS_PER_NODE")
+            r[4] += source not in ("SLURM_CPUS_ON_NODE", "SLURM_JOB_CPUS_PER_NODE")
 
     def line(key, records):
         runs, gpu, cpu, missing, estimates = (sum(r[i] for r in records) for i in range(5))
@@ -608,6 +623,7 @@ def main(argv: list[str]) -> int:
     b.add_argument("--key")
     b.add_argument("--milestone", choices=[f"M{i}" for i in range(7)], help="SPEC §9; cost sums by it")
     b.add_argument("--resumes", help="the run ID this run continues in the same folder")
+    b.add_argument("--cwd", type=Path, default=Path.cwd(), help="working directory of the recorded command")
     b.add_argument("--secret-log", action="store_true", help="the log may hold secret-weight or SITE/private data")
     b.add_argument("--notes")
     b.add_argument("command", nargs="+")

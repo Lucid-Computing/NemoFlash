@@ -6,7 +6,7 @@ Use one absolute `NEMOFLASH_OUT` directory per machine for all operators and che
 
 Every step runs under the long-command contract (RFC 0016 §2): `manifest.py begin`, `nohup …` with a final exit marker, `manifest.py watch --pid`, `manifest.py end`. One heavy run per machine. Never delete a run folder, never remove HALTED, never copy `SITE/private`. Report the call, its exit code and the full last line.
 
-For a missing exit marker, first confirm that the job and its children have stopped. Then `python3 tools/manifest.py halt ID --confirmed-stopped` records an interruption with unknown cost. Pass `--log FILE` for a non-default log or `--no-log` if no log exists. This releases the machine in the tracker only. Follow RFC 0016 §5–6 before any in-place resume.
+For a missing exit marker, first confirm that the job and its children have stopped. Then `python3 tools/manifest.py halt ID --confirmed-stopped` records an interruption with unknown cost. Pass `--log FILE` for a non-default log or `--no-log` if no log exists. This releases the machine in the tracker only. The pipeline refuses a halted step even with `--resumes`. Follow RFC 0016 §5–6 for manual recovery.
 
 ## Target m0
 

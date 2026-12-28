@@ -127,13 +127,26 @@ class Run(unittest.TestCase):
         st = {pipeline.ident(s): x for s, x in pipeline.statuses("selftest", pipeline.manifests())}
         self.assertEqual(st, {"P3:echo": "done", "P3:big": "ready"})
 
+    def test_working_directory_checked_before_begin_and_recorded(self):
+        a = type("A", (), dict(target="selftest", step="P3:echo", site=self.site(), fork_commit="a" * 40,
+                               confirm=None, resumes=None, cwd=str(self.out / "missing"), wait=True))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            for path in (self.out / "missing", self.out / "site.json"):
+                a.cwd = str(path)
+                self.assertEqual(pipeline.cmd_run(a), 3)
+                self.assertFalse((self.out / "runs").exists())
+            a.cwd = str(self.out)
+            self.assertEqual(pipeline.cmd_run(a), 0)
+        m, = pipeline.manifests()
+        self.assertEqual(m["cwd"], str(self.out.resolve()))
+
     def test_exit_without_trailing_newline(self):
         pipeline.STEPS["selftest"][0] = pipeline.Step("echo", "test", "P3", "test", False, (),
                                                      "printf partial; exit 17", "-", "-", "-", "-", "M0", 19)
         a = type("A", (), dict(target="selftest", step="P3:echo", site=None, fork_commit="b" * 40,
                                confirm=None, resumes=None, cwd=None, wait=True))
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(pipeline.cmd_run(a), 0)
+            self.assertEqual(pipeline.cmd_run(a), 17)
         m, = [json.loads(p.read_text()) for p in (self.out / "runs").glob("*/MANIFEST.json")]
         self.assertEqual((m["status"], m["exit_code"], m["last_line"]), ("failed", 17, "partial"))
 

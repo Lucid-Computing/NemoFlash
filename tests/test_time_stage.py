@@ -28,12 +28,19 @@ class Stage(unittest.TestCase):
         self.ident = "20261221T090000Z-P1-control-synthetic"
         self.live = self.base / "runs" / self.ident / "MANIFEST.json"
         self.live.parent.mkdir(parents=True)
+        # Expose python3 for the setup fixture, but no host nvidia-smi.
+        (self.base / "python3").symlink_to(sys.executable)
+        path = mock.patch.dict(os.environ, PATH=str(self.base))
+        path.start()
+        self.addCleanup(path.stop)
 
     def begin(self, step="other"):
         m = audit.read(next((ROOT / "tests/fixtures/manifests").glob("*-P1-commit-ultra-bf16.json")))
+        m["hardware"]["gpus"] = []
         m.update(run_id=self.ident, step=step, cwd=str(self.base), started_at=audit.manifest.now(),
                  command=self.cmd, status="running", last_line=None, exit_code=None, inputs=[],
-                 env=audit.manifest.environment(), wall_seconds=None, ended_at=None, log_sha256=None)
+                 env=audit.manifest.environment(), wall_seconds=None, ended_at=None, log_sha256=None,
+                 peak_rss_bytes=None, peak_hbm_bytes=None)
         self.live.write_text(json.dumps(m))
 
     def capture(self, code, *options):
@@ -55,6 +62,23 @@ class Stage(unittest.TestCase):
         self.assertGreater(end, start)
         self.assertEqual(m["exit_code"], 0)
         self.assertLessEqual((end - start) / 1e9, m["wall_seconds"] + 0.05)
+
+    def test_cpu_command_survives_a_sampler_tick(self):
+        # Hold the child open until the sampler has actually observed it.
+        self.cmd = [sys.executable, "-c", """import json, sys, time
+for _ in range(500):
+    with open(sys.argv[1]) as f:
+        if json.load(f)["peak_rss_bytes"] is not None:
+            break
+    time.sleep(0.01)
+else:
+    sys.exit(1)
+""", str(self.live)]
+        self.begin()
+        self.capture(0)
+        m = audit.read(self.live)
+        self.assertGreater(m["peak_rss_bytes"], 0)
+        self.assertIsNone(m["peak_hbm_bytes"])
 
     def test_a_failed_sampler_leaves_no_done_run(self):
         self.begin()

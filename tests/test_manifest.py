@@ -415,6 +415,27 @@ class Life(unittest.TestCase):
         self.assertIn("| all | all | 2 | 8.8 |", out.getvalue())
         self.assertTrue(out.getvalue().strip().endswith("| 0 | 2 |"))
 
+    def test_cost_counts_the_same_archived_run_once(self):
+        run = good()
+        live = manifest.path_of(run["run_id"])
+        live.parent.mkdir(parents=True)
+        live.write_text(json.dumps(run))
+        archive = manifest.OUT / "archived"
+        archive.mkdir()
+        saved = archive / (run["run_id"] + ".json")
+        # A redacted path does not change the accounting.
+        saved.write_text(json.dumps(run | {"cwd": "/redacted"}))
+        cmd = ["cost", str(manifest.OUT / "runs"), str(archive)]
+        with contextlib.redirect_stdout(io.StringIO()) as table:
+            self.assertEqual(manifest.main(cmd), 0)
+        self.assertIn("| all | all | all | 1 | 0.8 |", table.getvalue())
+
+        saved.write_text(json.dumps(run | {"gpu_hours": 42}))
+        with contextlib.redirect_stdout(io.StringIO()) as table, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(manifest.main(cmd), 1)
+        self.assertEqual(table.getvalue(), "")
+        self.assertIn(run["run_id"], err.getvalue())
+
     def test_new_id(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

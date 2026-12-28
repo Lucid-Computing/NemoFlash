@@ -2,6 +2,7 @@
 Use the local capture sources and release in both processes. Check every OUTPUT/layerNN
 with split.bind and that layer's trusted pin before accepting the checker's argmax.
 """
+import hashlib
 import json
 import os
 import struct
@@ -304,10 +305,24 @@ if __name__ == "__main__":
     args.max_batch_size, args.max_seq_len = 1, 128
     tokens = tok.encode(f"<｜begin▁of▁sentence｜><｜User｜>{prompt}<｜Assistant｜></think>", add_special_tokens=False)
     reply, length = json.loads(os.environ.get("SAID", "[]")), int(os.environ.get("LENGTH", 0))
-    START, REPLY = len(tokens), len(reply)
+    START, REPLY, asked = len(tokens), len(reply), list(tokens)
+    stop = tok.convert_tokens_to_ids("<｜end▁of▁sentence｜>")
+    if stop is None or stop in reply:
+        raise SystemExit("no end token, or one inside the reply")
     tokens += reply
+    if length and len(tokens) > length:
+        raise SystemExit("the text is longer than the run")
     # The best choice can depend on how many tokens are read at once, so the whole text always has the same length.
-    tokens += [tok.convert_tokens_to_ids("<｜end▁of▁sentence｜>") or 0] * (length - len(tokens))
+    tokens += [stop] * (length - len(tokens))
     print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name() if C.DEV == "cuda" else C.DEV)
     token = walk(mode == "prove", model, Path(claims), Path(output), args, tok, tokens, (CONFIG, tokenizer))
     print(mode, "reply", repr(tok.decode(reply)), "then token", token, repr(tok.decode([token])), "(proof checks pending)")
+    # The answer belongs to this request and these claims, and it is whole only if the model's own next choice is to stop.
+    sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    answer = dict(prompt=prompt, asked=asked, reply=reply, text=tok.decode(reply), next=token, ended=token == stop, length=len(tokens),
+                  release=sha(model / "model.safetensors.index.json"), claims=[sha(Path(claims) / f"layer{i:02}.npz") for i in range(args.n_layers)])
+    (Path(output) / "answer.json").write_text(json.dumps(answer, ensure_ascii=False, indent=1) + "\n")
+    if mode == "check":
+        if not answer["ended"]:
+            raise SystemExit(f"REFUSED: the answer is cut off. After {answer['text']!r} the model goes on with {tok.decode([token])!r}")
+        print("WHOLE ANSWER: every token is the model's own choice, and then it stops")

@@ -63,7 +63,7 @@ class DeepSeek(unittest.TestCase):
         # Only the files added to the upstream export, including both copies of split.cu.
         for say, digest in (
             (False, "6df77e8c2c55bc4954abde9099cd6fcedc5e78d88f9ad7a396dcd5ebe33027c8"),
-            (True, "5386eb7ab1ab78816b550d7b2e3456418ec4db900578073dbc03a7526ac9b527"),
+            (True, "5f4aa63ff468e056513ead88dcd9a028c3b1210a3bbe4cba384688c1df0ac63b"),
         ):
             with self.subTest(say=say), tempfile.TemporaryDirectory() as tmp:
                 package.add_sources(Path(tmp), say=say)

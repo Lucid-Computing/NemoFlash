@@ -7,7 +7,10 @@ run on GPUs. The Mac alone cannot verify the answer.
 
 The checker uses the same kind of card and software as the prover. Its walk
 through the text recomputes attention, routing, shared experts, activations,
-FP8 rounding and scores. It checks each reply token against the top choice.
+FP8 rounding and scores. It refuses unless every reply token is the model's
+own top choice and the choice after the last one is the end token. It writes
+`answer.json` with the request, the answer and the digests of the claims that
+the proof was made for.
 
 The prover lists sums near rounding boundaries. The checker recomputes
 them from weight rows. The closing step checks that each unlisted sum is
@@ -15,8 +18,12 @@ farther from a boundary than the assumed float32 error bound.
 
 ## Results
 
-`say.py` recorded that the model chose the end token after each answer.
-The Mac accepted all four proofs on 28 December 2026.
+The Mac accepted all four proofs on 28 December 2026. The same day the
+checker's run was repeated on another machine of ours than the one that made
+the proofs, with the same kind of card and driver. It gave the same bits for
+all four, and each time the model's choice after the last token was the end
+token. The repeat refused a haiku cut after its first line, that cut with the
+whole one's claims, and the haiku shown for another request.
 
 | Request | Answer | Reply tokens | Proving on 8 H200s | Mac replay |
 |---|---|---:|---:|---:|
@@ -55,19 +62,34 @@ The writer compares both walks and numbers the first four answers that
 ended on their own. Read `said.json` before setting
 `walk="$PWD/out/said/prompt3"` for Stockholm. Use the matching directory.
 
-The proving machine also produced the stored receipts. If you do not trust
-that run, repeat the walk on matching cards with authenticated weights and
-tokenizer. Set `prompt` to the exact prompt and `SAID` to the reply token IDs
-as a JSON array. Stop if either command fails.
+`say.sh` rejects an answer that is cut off and goes on with the others. Now
+run the walk again on a matching card that you control, with authenticated
+weights and tokenizer. The last check on the Mac needs this run's files. Set
+`prompt` to the exact prompt and `SAID` to the `reply` list in `said.json`.
+Do not let the claims change meanwhile. Stop if either command fails.
 
 ```sh
 KERNELS=theirs LENGTH=42 SAID="${SAID:?}" python3 out/say/walk.py check \
   "$MODEL" "$walk/claims" "$WORK/check" "${prompt:?}"
 (cd "$WORK/check" && find . -type f ! -name reads.json | LC_ALL=C sort | xargs sha256sum) \
-  | cmp - "$walk/check.sha256"
+  > "$WORK/check.sha256"
 ```
 
-Run `one.sh` yourself with that walk and a fresh bundle. Ignore the writer's
+From that card, bring `answer.json`, `scores.npy` and `tokens.npy` from `$WORK/check` and
+`$WORK/check.sha256` to the Mac, in one folder `out/repeated`.
+For our four stored answers, use `end.sh` instead. It also tries the refusals
+above. `SAID_CLAIMS` is the folder with their `promptN/claims` and
+`promptN/check.sha256`.
+
+```sh
+SAID_CLAIMS="${SAID_CLAIMS:?}" OUT="$PWD/out/ended" bash out/say/end.sh
+```
+
+Copy `out/ended/promptN` to the Mac as `out/repeated` and skip `one.sh`. The
+walk is `$SAID_CLAIMS/promptN`, and the bundle is the stored proof's folder with
+its own receipt. A repeated walk makes no new weight pin or receipt.
+
+For a new answer, run `one.sh` yourself with that walk and a fresh bundle. Ignore the writer's
 old `READY FOR closed.sh` message. Keep the claims and printed `ONE_RECEIPT`
 with that exact request. For Slurm, submit each script from its own package
 directory.
@@ -90,17 +112,26 @@ VERIFIER="$CARGO_TARGET_DIR/release/verifier" ONE_RECEIPT="${ONE_RECEIPT:?}" \
   bash out/one/check-one.sh "$bundle" "$walk"
 ```
 
-Look for `YES TOY (test keys)`.
+Look for `YES TOY (test keys)`. Then tie the repeated run to that proof.
+Set `prompt` again to the exact prompt:
+
+```sh
+python3 deepseek/say/check_answer.py out/repeated "$walk" "$bundle/checker" "${prompt:?}"
+```
+
+It must print `WHOLE ANSWER to` with your request and the answer. It compares
+the bits of both runs, checks that the proof was made for the same claims, and
+takes every token and the end from the scores.
 
 ## Limits
 
-- The Mac checks only that the `request` labels in `proofs/` and `checker/`
-  match. The proof ignores the request. The receipt excludes it and hashes
-  only `pin.txt` and `checked.json`.
-- The Mac checks six of eight walk digests per layer. It skips `mix` and
-  `streams`, and the digests of `tokens.npy` and `scores.npy`.
-- `walk.py check` only prints the choice after the reply. It does not
-  require the end token.
+- The Mac takes the scores, the request's tokens and the answer's text from the
+  repeated run. `ONE_RECEIPT` does not cover these files. If somebody else made
+  them, they could show another request or text. So make that run yourself, or
+  get the digest of its `check.sha256` from somebody you trust and compare it
+  first. `check_answer.py` does not do that.
+- `check-one.sh` alone says nothing about the request or the answer. It only
+  compares two labels. `check_answer.py` ties them to the proof's claims.
 - The checker computes the weight pin from local expanded files. Protect
   that cache. The release check uses the index digest, paths, sizes and
   modification times. It does not hash the shards. Authenticate them separately.

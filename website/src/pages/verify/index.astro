@@ -76,7 +76,8 @@ test "$(git rev-parse HEAD)" = 23533063368f5e9a627ba44c50f2dce65a63660d
 git diff --stat c0b901329435f3060a9b98720529ef1d5575ae69..HEAD
 bash lean/tools/check.sh                          # expects sum 61ae5ca6... (0 sorry, 3 standard axioms)
 ./build.sh fetch
-./build.sh road verifier proved                   # or: sh proved/build.sh plain (without fast/ SIMD)
+sh proved/build.sh plain                          # pure-Rust fv without fast/ SIMD; build.sh preserves a plain build
+./build.sh road verifier proved
 export KL="$W/KL" NEMOFLASH_CARD_BYTES=150108897280 PLANNERS=4
 bash run/ultra_build.sh
 for p in one-reply eight-replies; do
@@ -290,7 +291,7 @@ const digestRows = [
           />
 
           <CopyCodeBlock
-            label="Expected output lines (from records/recheck-both-machine-C.log)"
+            label="Expected output lines (from records/recheck-both-machine-C.log; plain build omits 'its fast build in part unproved')"
             code={fullExpectedOut}
             lang="text"
             copyable={false}
@@ -304,9 +305,11 @@ const digestRows = [
             <p style="margin: 0 0 0.5rem;">
               At verification time under <code>--kept --lean needed</code>, <code>road</code> runs
               <strong>both</strong> compiled Lean (<code>klv</code>) and the Rust verifier (<code>fv</code>)
-              on every proof. Machine-A and Machine-B built <code>fv</code> via
-              <code>sh proved/build.sh plain</code> (<code>without fast/</code>, pure Aeneas-translated
-              <code>src/*.rs</code>). Machine-C built <code>fv</code> natively on AVX-512
+              on every proof. Machine-A and Machine-B ran <code>sh proved/build.sh plain</code>
+              before <code>./build.sh road verifier proved</code> (<code>without fast/</code>, pure
+              Aeneas-translated <code>src/*.rs</code>; upstream <code>build.sh</code> preserves a
+              plain build). Machine-C skipped <code>plain</code> and built <code>fv</code> natively
+              on AVX-512
               (<code>with fast/</code>), substituting three unproved SIMD/threading files
               (<code>fast/&#123;simd,simd_clmul,par&#125;.rs</code>), which causes <code>road</code>
               to append <code>"its fast build in part unproved"</code>. <code>readable/</code> is

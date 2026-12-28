@@ -117,43 +117,54 @@ Rescaling 336,168 routed expert neuron pairs (0.27%) across 15 of 232 shards (ta
 
 ## Verify the proofs yourself
 
-Both proofs, their commitment proofs, receipts, run records and overhead logs are published in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71). Because GitHub caps Discussion attachments at 25 MB per file and each proof's `given/` directory alone is ~27.1 MB compressed, `nemoflash-ultra-proofs.tar.gz` (71,854,631 bytes / 68.53 MiB, 130 checksummed files) is split into four store-mode `.zip` parts (`part01.zip` to `part04.zip`, each under 20 MB) that reassemble bit-for-bit.
+The [attachment thread in Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) requires repository access. It contains both proofs, commitment proofs, receipts, selected run records, overhead logs and verification tools. Expand the replies for parts 2–4. The four ZIPs reassemble to `nemoflash-ultra-proofs.tar.gz` (71,854,631 bytes).
 
 ### 1. Reassemble and verify the archive checksums
 
-Download `nemoflash-ultra-proofs.tar.gz.part01.zip` through `part04.zip` from [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71) into an empty directory, then reassemble and verify all 130 files (on macOS, replace `sha256sum` with `shasum -a 256`):
+Place all four downloads in an empty directory. Run this there with `unzip` and `tar` installed. Already extracted parts work too. Confirm the expected archive hash from a trusted source and continue in the same shell only after all 130 checksums pass.
 
 ```sh
+export PKG="$PWD/nemoflash-ultra-proofs"
+(
 set -eu
-for z in nemoflash-ultra-proofs.tar.gz.part0*.zip; do
-  unzip -o "$z"
-done
-cat nemoflash-ultra-proofs.tar.gz.part01 \
-    nemoflash-ultra-proofs.tar.gz.part02 \
-    nemoflash-ultra-proofs.tar.gz.part03 \
-    nemoflash-ultra-proofs.tar.gz.part04 \
-    > nemoflash-ultra-proofs.tar.gz
-echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  nemoflash-ultra-proofs.tar.gz" | sha256sum -c -
-tar -xzf nemoflash-ultra-proofs.tar.gz
-cd nemoflash-ultra-proofs
-sha256sum -c SHA256SUMS
-export PKG="$PWD"
+archive=nemoflash-ultra-proofs.tar.gz
+test ! -e "$PKG" && test ! -e "$archive" || { echo "Use a fresh directory" >&2; exit 1; }
+for n in 01 02 03 04; do
+  part="$archive.part$n"
+  if test -f "$part.zip"; then
+    unzip -p "$part.zip" "$part"
+  else
+    cat "$part"
+  fi
+done > "$archive"
+verify_sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum -c "$1"; else shasum -a 256 -c "$1"; fi
+}
+echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  $archive" | verify_sha256 -
+tar -xzf "$archive"
+cd "$PKG"
+verify_sha256 SHA256SUMS
+)
 ```
 
 ### 2. Quick check on unmodified upstream FlashProve (laptop, ~3 min)
 
-This validates generic IOP transcript consistency against the prover-supplied verifier key shipped in the bundle using Anthropic's unchanged FlashProve `c0b9013` listed builds, with no GPUs and no weights (needs git, Docker with 8 GB RAM and network for the build; tested on arm64 Mac Docker). It skips Lean and the proved verifier, so it does not check Ultra's model semantics or our B1 to B5 Lean invariants:
+Use Git and Docker with 8 GB of RAM and network access. We tested this path on an arm64 Mac. It trusts the bundled verifier key, checks generic IOP consistency and runs two negative controls per proof. It skips Lean and the proved verifier.
 
 ```sh
 (
 set -eu
+unset CDPATH
+PKG=$(cd "$PKG" && pwd -P)
+cd "$PKG"
+if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
 cd "$(mktemp -d)"
 git clone https://github.com/anthropics/FlashProve
 git -C FlashProve checkout c0b901329435f3060a9b98720529ef1d5575ae69
 docker build -f "$PKG/verify/Dockerfile" -t flashprove-check FlashProve
 for p in one-reply eight-replies; do
   docker run --rm -v "$PKG:/pkg:ro" flashprove-check \
-    python3 -I -B /pkg/verify/recheck.py /pkg/proofs/$p /fp /tmp/work --quick
+    python3 -I -B /pkg/verify/recheck.py "/pkg/proofs/$p" /fp /tmp/work --quick
 done
 echo ALL DONE
 )
@@ -167,12 +178,27 @@ RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE: the verifier passed this pro
 
 ### 3. Full check with Lean and from-scratch key derivation
 
-To derive the verifier key from scratch yourself and run Lean (`klv`, compiled via Lean 4.33.1's bundled `clang`) with the proved Rust verifier (`fv`, compiled via `rustc`), use an x86-64 Linux machine with elan, rustup, Python 3.12 and `g++` 13 (~2 hours on 96 CPU threads, 45.98 GiB / 49.37 GB peak RAM and 13 GB disk for key derivation; ~3 hours on 46 cores, 38 GB RAM and 45 GB disk for Lean's programs; plus ~65 min if re-running `lean/tools/check.sh`). Materialise the 27-patch fork via `python3 tools/fork.py materialize "$W/fork"` (checking `git rev-parse HEAD` equals `23533063368f5e9a627ba44c50f2dce65a63660d`, produced identically from `main` at `7c14aa0` and PR #69 commit `05bde2f`), audit the diff against `c0b9013` and optionally run `lean/tools/check.sh`, run `sh proved/build.sh plain` before `./build.sh road verifier proved` (so `fv` builds without `fast/`), run `run/ultra_build.sh`, check text digests for both `one-reply/key` and `eight-replies/key`, then run `verify/recheck.py` without `--quick`. Copy-pasteable commands are in `START-HERE.md` inside the archive, in [docs/blog/proving-nemotron-3-ultra.md](docs/blog/proving-nemotron-3-ultra.md) and in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
+Follow the [full Linux verification commands](docs/blog/proving-nemotron-3-ultra.md#full-check-with-lean-and-from-scratch-key-derivation). They supersede the full-check snippets in `START-HERE.md` and Discussion #71. Both proofs use `run/ultra-1k-8.par`. The guide checks all three source digests for each bundle **before** the build, runs Lean’s replay inside the clean build, derives the shared key once and checks both original proofs and four altered copies.
 
-To recompute the steady-state overhead table from the logs using only Python:
+On x86-64 Linux, allow about 70 GB free disk and memory above the measured 45.98 GiB peak. Building the Lean tools took about three hours on 46 cores. Key derivation took about two hours on 96 threads. Check for two `RECHECKED with Lean` lines and a final `ALL DONE`.
+
+### 4. Recompute the separate timing report
+
+Use the checksummed archive with Python. The reporter expects the original logs.
 
 ```sh
-cd "$PKG/overhead" && python3 -I code/report.py vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json 8=prove-8.log 112=prove-112.log | diff - report-output.txt && echo SAME
+(
+set -eu
+cd "$PKG"
+if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+cd overhead
+result=$(mktemp)
+trap 'rm -f "$result"' 0
+python3 -I code/report.py vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json \
+  8=prove-8.log 112=prove-112.log > "$result"
+diff -u report-output.txt "$result"
+echo SAME
+)
 ```
 
 ## Scope and limitations

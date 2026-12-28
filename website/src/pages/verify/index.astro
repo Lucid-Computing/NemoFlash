@@ -1,4 +1,7 @@
 ---
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import ultraGuide from '../../../../docs/blog/proving-nemotron-3-ultra.md?raw';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import CopyCodeBlock from '../../components/CopyCodeBlock.astro';
 import TableOfContents from '../../components/TableOfContents.astro';
@@ -16,38 +19,17 @@ const tocHeadings = [
   { depth: 2, slug: 'trust-boundaries', text: '5. What verification proves (and leaves out)' },
 ];
 
-const reassembleCmd = `set -eu
-for z in nemoflash-ultra-proofs.tar.gz.part0*.zip; do
-  unzip -o "$z"
-done
-cat nemoflash-ultra-proofs.tar.gz.part01 \\
-    nemoflash-ultra-proofs.tar.gz.part02 \\
-    nemoflash-ultra-proofs.tar.gz.part03 \\
-    nemoflash-ultra-proofs.tar.gz.part04 \\
-    > nemoflash-ultra-proofs.tar.gz
-
-# Verify bit-for-bit match against the original 71,854,631-byte tarball
-echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  nemoflash-ultra-proofs.tar.gz" | shasum -a 256 -c -
-# (On Linux use: sha256sum -c -)
-
-tar -xzf nemoflash-ultra-proofs.tar.gz
-export PKG="$(pwd)/nemoflash-ultra-proofs"
-cd "$PKG" && shasum -a 256 -c SHA256SUMS`;
-
-const quickCheckCmd = `(
-set -eu
-cd "$PKG"
-shasum -a 256 -c SHA256SUMS                       # Linux: sha256sum -c SHA256SUMS
-cd "$(mktemp -d)"
-git clone https://github.com/anthropics/FlashProve
-git -C FlashProve checkout c0b901329435f3060a9b98720529ef1d5575ae69
-docker build -f "$PKG/verify/Dockerfile" -t flashprove-check FlashProve
-for p in one-reply eight-replies; do
-  docker run --rm -v "$PKG:/pkg:ro" flashprove-check \\
-    python3 -I -B /pkg/verify/recheck.py /pkg/proofs/$p /fp /tmp/work --quick
-done
-echo ALL DONE
-)`;
+// Use the same commands in the article and the copy buttons.
+const guide = unified().use(remarkParse).parse(ultraGuide);
+function command(tag: string) {
+  const blocks = guide.children.filter(
+    (node) => node.type === 'code' && node.lang === 'sh' && node.meta === tag,
+  );
+  if (blocks.length !== 1 || blocks[0]?.type !== 'code') {
+    throw new Error(`Expected exactly one shell block for ${tag}`);
+  }
+  return blocks[0].value;
+}
 
 const quickExpectedOut = `fv 0.20.0 for aarch64-aes, with fast/. Its list is /fp/proved/programs.sums
 fv 9673b7238af9fd09, road 5f2368218216cfc2, verifier a4b99926fb200736, the listed builds
@@ -62,35 +44,7 @@ changed proof byte: exit code 1, NO: of proof the verifier says NO: line 15819 (
 RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE: the verifier passed this proof and refused both changed copies.
 ALL DONE`;
 
-const fullLeanCmd = `(
-set -eu
-W=$(mktemp -d); cd "$W"                           # about 70 GB free disk
-git clone https://github.com/Lucid-Computing/NemoFlash
-cd NemoFlash
-git fetch origin pull/69/head
-git checkout 05bde2ffbbd68afd907f733c6804bbf1f74e4cbc
-python3 tools/fork.py materialize "$W/fork"
-cd "$W/fork"
-test "$(git rev-parse HEAD)" = 23533063368f5e9a627ba44c50f2dce65a63660d
-# Optional: inspect exact diff against upstream c0b9013 and replay all 3,428 Lean files (~64 min)
-git diff --stat c0b901329435f3060a9b98720529ef1d5575ae69..HEAD
-bash lean/tools/check.sh                          # expects sum 61ae5ca6... (0 sorry, 3 standard axioms)
-./build.sh fetch
-sh proved/build.sh plain                          # pure-Rust fv without fast/ SIMD; build.sh preserves a plain build
-./build.sh road verifier proved
-export KL="$W/KL" NEMOFLASH_CARD_BYTES=150108897280 PLANNERS=4
-bash run/ultra_build.sh
-for p in one-reply eight-replies; do
-  K="$PKG/proofs/$p/key"
-  ./fp digest "$K/model" examples/ultra-bf16.model
-  ./fp digest "$K/constraints" examples/ultra-bf16.constraints
-  ./fp digest "$K/par" run/ultra-1k-8.par
-  python3 -I -B "$PKG/verify/recheck.py" "$PKG/proofs/$p" "$W/fork" "$W/work"
-done
-echo ALL DONE
-)`;
-
-const fullExpectedOut = `PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, its fast build in part unproved, tokens, seed and limit as given, one by one)
+const fullExpectedOut = `PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, tokens, seed and limit as given, one by one)
 exit code 0
 changed reply: exit code 1, NO: of the batch the verifier says NO: a path does not lead to its root (src/tree_paths.rs:80:9)
 changed proof byte: exit code 1, NO: of the batch the verifier says NO: a proof of work fails (src/steps.rs:60:5)
@@ -99,10 +53,6 @@ RECHECKED with Lean, on a verifier key derived just now in WORK: the verifier pa
 ...
 RECHECKED with Lean, on a verifier key derived in WORK by an earlier run: the verifier passed this proof and refused both changed copies.
 ALL DONE`;
-
-const overheadRecomputeCmd = `cd "$PKG/overhead" && python3 -I code/report.py \\
-  vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json \\
-  8=prove-8.log 112=prove-112.log | diff - report-output.txt && echo SAME`;
 
 const digestRows = [
   { name: 'Proof archive tarball (nemoflash-ultra-proofs.tar.gz)', sha: ARCHIVE_PARTS.tarballSha256 },
@@ -132,11 +82,11 @@ const digestRows = [
           Verify both proofs yourself — no GPUs or weights required
         </h1>
         <p style="font-size: 1.08rem; line-height: 1.62; color: var(--ink-secondary); margin: 0;">
-          Every proof artifact, commitment, receipt, run log, and verification script is bundled in
+          Both proofs, commitments, receipts, selected run records, timing logs and verification scripts are in
           <code>nemoflash-ultra-proofs.tar.gz</code> (71.85 MB, 130 checksummed files) and posted in
           <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
             GitHub Discussion #{SITE_CONFIG.discussionsNumber}
-          </a>. Choose the 3-minute Docker <code>--quick</code> check (generic IOP consistency on
+          </a>. Access to the private repository is required. Choose the 3-minute Docker <code>--quick</code> check (generic IOP consistency on
           Anthropic’s unchanged binaries, trusting the bundle’s verifier key) or the full x86-64
           Linux + Lean reproduction that audits the Lean suite and derives the verifier key from
           scratch.
@@ -146,14 +96,12 @@ const digestRows = [
       <div class="prose prose-wide">
         <h2 id="download-and-reassemble">1. Download &amp; reassemble the proof bundle</h2>
         <p>
-          Because GitHub Discussion attachments are capped at 25 MB per file and restrict uploadable
-          extensions, the <code>71,854,631</code>-byte tarball is split into four raw byte chunks wrapped
-          individually in store-mode (uncompressed) <code>.zip</code> files so the original archive
-          reconstructs bit-for-bit. Download all four parts from
-          <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
-            Discussion #{SITE_CONFIG.discussionsNumber}
+          Open the
+          <a href={SITE_CONFIG.discussionsUrl + '#discussioncomment-20834057'} target="_blank" rel="noopener noreferrer">
+            attachment thread in Discussion #{SITE_CONFIG.discussionsNumber}
           </a>
-          into an empty directory:
+          and expand the replies for parts 2–4. Save all four ZIPs in an empty folder.
+          Confirm the archive hash against a trusted copy of the value below before running the tools.
         </p>
 
         <div class="table-scroll">
@@ -186,13 +134,12 @@ const digestRows = [
 
         <CopyCodeBlock
           label="Reassemble 4 parts, verify tarball SHA-256, and check all 130 bundle files"
-          code={reassembleCmd}
+          code={command('reassemble-archive')}
         />
 
         <p style="font-size: 0.9rem; color: var(--ink-secondary);">
-          <em>macOS note:</em> If Safari automatically unzipped the <code>.zip</code> attachments into
-          <code>part01</code>–<code>part04</code> on download, skip the <code>for z in ... unzip</code> loop
-          and start directly at <code>cat</code>.
+          Run the commands in that folder with <code>unzip</code> and <code>tar</code> installed.
+          Already extracted parts work too. Continue in the same shell after all 130 checksums pass.
         </p>
 
         <h2 id="choose-verification-track">2. Run the cryptographic verifier</h2>
@@ -243,7 +190,7 @@ const digestRows = [
 
           <CopyCodeBlock
             label="Quick check (macOS arm64 / Linux Docker · Anthropic FlashProve c0b9013)"
-            code={quickCheckCmd}
+            code={command('quick-check')}
           />
 
           <CopyCodeBlock
@@ -271,27 +218,30 @@ const digestRows = [
 
         <!-- Track B -->
         <section class="track-panel" data-track-panel="full" id="track-full-lean">
-          <h3>Track B: Full self-contained check with Lean &amp; from-scratch key derivation</h3>
+          <h3>Track B: Full check with Lean &amp; from-scratch key derivation</h3>
           <p>
-            <strong>Requires:</strong> x86-64 Linux, <code>elan</code> (Lean 4.33.1), <code>rustup</code>,
-            Python 3.12, <code>g++</code>, ~70 GB free disk, ~48 GiB RAM (run outside Docker as an
-            ordinary unprivileged user). In our internal cross-host replay on a 96-thread CPU server
-            (Machine-C), deriving the verifier key from the three source texts took
-            <strong>1 hour 57 minutes 14 seconds</strong> (<code>48,213,616 KiB</code> =
-            <strong>45.98 GiB / 49.37 GB</strong> peak RSS, 13 GB disk), and checking both proofs
-            plus 4 negative controls took <strong>23 s combined</strong> (per-proof time and verify
-            RSS unrecorded). Replaying all 3,428 Lean files via <code>lean/tools/check.sh</code>
-            took 64–65 min; building Lean’s verifier programs takes ~3 hours on 46 cores (38 GB RAM,
-            45 GB disk).
+            Use an ordinary x86-64 Linux account with Git, <code>elan</code> (Lean 4.33.1),
+            <code>rustup</code>, Python 3.12 with <code>venv</code> and pip, <code>g++</code> 13,
+            <code>make</code> and <code>xz</code>. Set <code>TMPDIR</code> to an absolute path
+            with about 70 GB free where you can run executables. Leave memory above the
+            <strong>45.98 GiB</strong> peak RSS for key derivation on Machine-C.
+          </p>
+          <p>
+            These commands replace the full check in <code>START-HERE.md</code> and Discussion #71.
+            The three source digests must match for each proof before the build.
+            <code>run/ultra_build.sh</code> requires a clean checkout and runs the Lean replay itself.
+            Building Lean’s programs took about three hours on 46 cores. Deriving the verifier key
+            took 1 h 57 m 14 s on 96 threads. Machine-C then spent 23 seconds checking the two proofs
+            and four changed copies together. Its verifier used <code>fast/</code>.
           </p>
 
           <CopyCodeBlock
-            label="Full Lean reproduction (materialize 27-patch fork -> check Lean -> derive VK -> verify both proofs)"
-            code={fullLeanCmd}
+            label="Compare both bundles, build with Lean, derive the key and verify both proofs"
+            code={command('full-lean-check')}
           />
 
           <CopyCodeBlock
-            label="Expected output lines (from records/recheck-both-machine-C.log; plain build omits 'its fast build in part unproved')"
+            label="Expected lines with a fresh work directory and fv built without fast/ (error details may vary)"
             code={fullExpectedOut}
             lang="text"
             copyable={false}
@@ -338,7 +288,7 @@ const digestRows = [
 
           <CopyCodeBlock
             label="Recompute overhead report and diff against bundle report-output.txt"
-            code={overheadRecomputeCmd}
+            code={command('overhead-check')}
           />
         </section>
 
@@ -417,15 +367,14 @@ const digestRows = [
         <h2 id="trust-boundaries">5. What verification proves — and what it leaves out</h2>
         <ul>
           <li>
-            <strong>Proved by the verifier:</strong> One fixed set of weights lies behind the
+            <strong>Full check with Lean.</strong> One fixed set of weights lies behind the
             <code>model</code> commitment; run through the exact BF16 function specified by verifier
             key <code>fbb40e66…</code>, it produces the committed reply token(s) as its exact first
             choice (score <code>G = 0</code>).
           </li>
           <li>
             <strong>Not proved by the proof file alone:</strong> That the committed weights are
-            derived from NVIDIA’s Nemotron 3 Ultra checkpoint (which rests on Lucid’s conversion and
-            setup records), that FlashProve’s rounding matches vLLM or PyTorch on arbitrary inputs,
+            derived from NVIDIA’s Nemotron 3 Ultra checkpoint (the bundle includes setup records, while Lucid’s conversion logs remain private), that FlashProve’s rounding matches vLLM or PyTorch on arbitrary inputs,
             that the stand-in safeguard detects anything, or that the widened Lean bounds in PR #69
             have received external review.
           </li>

@@ -428,7 +428,7 @@ Table 11 maps every job ID and log file referenced in this report to its locatio
 
 ### Reassembling and verifying from Discussion #71
 
-Because GitHub Discussion attachments cap at 25 MB per file, `nemoflash-ultra-proofs.tar.gz` (`71,854,631 B`) is split into four raw 20 MB chunks wrapped in store-mode `.zip` files in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
+The [archive thread in Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) requires repository access. Open its replies to find parts 2–4. The first three chunks each contain 20,000,000 bytes. The last contains 11,854,631 bytes. Each ZIP adds 170 bytes.
 
 **Table 12. Split proof archive files and SHA-256 digests in Discussion #71.**
 
@@ -440,34 +440,43 @@ Because GitHub Discussion attachments cap at 25 MB per file, `nemoflash-ultra-pr
 | `nemoflash-ultra-proofs.tar.gz.part04.zip` | 11,854,801 | `b7555df47122e7182d28bd4466f4e6194459c3959dd6e401f344b00675d8dc13` |
 | Reassembled `nemoflash-ultra-proofs.tar.gz` | 71,854,631 | `769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3` |
 
-Place all four `.zip` files in an empty directory, reassemble, and verify all 130 internal checksums (replace `shasum -a 256` with `sha256sum` on Linux):
+Save the four downloads in an empty directory. Run this there with `unzip` and `tar` installed. The loop also accepts raw parts if your browser has already extracted them. Continue in the same shell only if the archive and all 130 files pass. Confirm the archive hash against a trusted copy of Table 12 before running any code from it.
 
-```sh
+```sh reassemble-archive
+export PKG="$PWD/nemoflash-ultra-proofs"
+(
 set -eu
-for z in nemoflash-ultra-proofs.tar.gz.part0*.zip; do
-  unzip -o "$z"
-done
-cat nemoflash-ultra-proofs.tar.gz.part01 \
-    nemoflash-ultra-proofs.tar.gz.part02 \
-    nemoflash-ultra-proofs.tar.gz.part03 \
-    nemoflash-ultra-proofs.tar.gz.part04 \
-    > nemoflash-ultra-proofs.tar.gz
-
-echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  nemoflash-ultra-proofs.tar.gz" \
-  | shasum -a 256 -c -
-tar -xzf nemoflash-ultra-proofs.tar.gz
-cd nemoflash-ultra-proofs
-shasum -a 256 -c SHA256SUMS
-export PKG="$PWD"
+archive=nemoflash-ultra-proofs.tar.gz
+test ! -e "$PKG" && test ! -e "$archive" || { echo "Use a fresh directory" >&2; exit 1; }
+for n in 01 02 03 04; do
+  part="$archive.part$n"
+  if test -f "$part.zip"; then
+    unzip -p "$part.zip" "$part"
+  else
+    cat "$part"
+  fi
+done > "$archive"
+verify_sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum -c "$1"; else shasum -a 256 -c "$1"; fi
+}
+echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  $archive" | verify_sha256 -
+tar -xzf "$archive"
+cd "$PKG"
+verify_sha256 SHA256SUMS
+)
 ```
 
 ### Quick check on unmodified Anthropic FlashProve (`--quick`, Tier 1)
 
-Requires git and Docker with 8 GB RAM (`$PKG/verify/Dockerfile` builds from `python:3.12-slim` + `rustup`; production auditors should pin exact base-image and toolchain digests). This path runs Anthropic's listed verification binaries without our fork and checks generic IOP consistency and negative controls in minutes, trusting the verifier key inside `$PKG`:
+The quick check uses Git and Docker with 8 GB of RAM. It trusts the bundle’s verifier key and checks generic IOP consistency with Anthropic’s unchanged binaries. It skips Lean and the proved verifier. We ran this path on an arm64 Mac. The Dockerfile fetches `python:3.12-slim` and Rust tooling over the network. For a reproducible build, pin those dependencies too.
 
-```sh
+```sh quick-check
 (
 set -eu
+unset CDPATH
+PKG=$(cd "$PKG" && pwd -P)
+cd "$PKG"
+if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
 cd "$(mktemp -d)"
 git clone https://github.com/anthropics/FlashProve
 git -C FlashProve checkout c0b901329435f3060a9b98720529ef1d5575ae69
@@ -480,43 +489,62 @@ echo ALL DONE
 )
 ```
 
-### Hardened full check with Lean replay and from-scratch key derivation (Tier 2)
+Look for two `RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE` lines and a final `ALL DONE`. The quick check alone does not establish that the key describes Ultra.
 
-Requires x86-64 Linux with `elan` (Lean 4.33.1, commit `819816b2e0a3bf405af45ae5c7af2491d8f5bee6`), `rustup`, Python 3.12, `g++` 13, ~70 GB disk, ~48 GiB RAM (`45.98 GiB` / `49.37 GB` peak), ~64 min for `lean/tools/check.sh`, ~3 hours for Lean's programs (46 cores), and ~2 hours on 96 threads for verifier-key derivation. Both `main` (`7edea68fb7ae092c4d25ed5c42e3917a63711c1e`) and PR #69's commit cited in `START-HERE.md` (`05bde2ffbbd68afd907f733c6804bbf1f74e4cbc`) materialize the exact same fork commit `23533063368f5e9a627ba44c50f2dce65a63660d` and tree `2c5cfee58cfa3f1f63b626e98c81454be6913895`:
+### Full check with Lean and from-scratch key derivation
 
-```sh
+Use an ordinary account on x86-64 Linux with read access to NemoFlash. Install Git, Python 3.12 with `venv` and pip, `g++` 13, `make`, `xz`, `rustup` and `elan`. Set `TMPDIR` to an absolute, executable path with about 70 GB free. Allow memory above the 45.98 GiB peak measured on Machine-C. Building Lean’s tools took about three hours on 46 cores. Deriving the verifier key took about two hours on 96 threads. These are one-time costs.
+
+The commands below supersede the full-check snippets in the frozen `START-HERE.md` and Discussion #71. NemoFlash `7edea68` and PR #69’s `05bde2f` both produce the same 27-patch fork. Review the printed changes to the Lean and model sources. The check compares a complete model, constraints and parameter set for each proof against the fork’s eight-slot, 1,024-token configuration. `examples/ultra-bf16.par` is for 112 slots and must fail this comparison.
+
+`run/ultra_build.sh` requires a clean checkout. It calls `run/lean.py`, which fetches the Mathlib cache and runs the full `lean/tools/check.sh` replay internally. Running that replay separately here would leave `lean/.lake/build` behind and stop the build. The early `sum` call reads source files only. The toolchain pin in `lean/lean-toolchain` selects Lean 4.33.1 (commit `819816b2e0a3bf405af45ae5c7af2491d8f5bee6`).
+
+```sh full-lean-check
 (
 set -eu
-W=$(mktemp -d); cd "$W"
+unset CDPATH
+test "$(id -u)" -ne 0 || { echo "Run as an ordinary user" >&2; exit 1; }
+PKG=$(cd "$PKG" && pwd -P)
+(cd "$PKG" && sha256sum -c SHA256SUMS)
+W=$(mktemp -d)
+cd "$W"
+W=$(pwd -P)
+echo "Work directory: $W"
 git clone https://github.com/Lucid-Computing/NemoFlash
 cd NemoFlash
 git checkout 7edea68fb7ae092c4d25ed5c42e3917a63711c1e
 python3 tools/fork.py materialize "$W/fork"
 cd "$W/fork"
 test "$(git rev-parse HEAD)" = 23533063368f5e9a627ba44c50f2dce65a63660d
+test "$(git rev-parse 'HEAD^{tree}')" = 2c5cfee58cfa3f1f63b626e98c81454be6913895
+git --no-pager diff c0b901329435f3060a9b98720529ef1d5575ae69..HEAD -- lean/ proved/FV/ examples/ultra-bf16.model examples/ultra-bf16.constraints run/ultra-1k-8.par
+test "$(bash lean/tools/check.sh sum)" = 61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55
 
-# 1. Inspect every Lean and model-spec change relative to upstream c0b9013
-git diff c0b901329435f3060a9b98720529ef1d5575ae69..HEAD -- lean/ proved/FV/ examples/ultra-bf16.model
+python3 -m venv "$W/venv"
+export PATH="$W/venv/bin:$PATH"
+grep '^numpy==' requirements.txt > "$W/numpy.txt"
+python3 -m pip install --only-binary=:all: --require-hashes -r "$W/numpy.txt"
 
-# 2. Replay all 3,428 Lean files and 121,409 theorems from scratch (~64 min)
-bash lean/tools/check.sh
+./fp digest examples/ultra-bf16.model examples/ultra-bf16.constraints run/ultra-1k-8.par > "$W/expected.digest"
+test -s "$W/expected.digest"
+for p in one-reply eight-replies; do
+  K="$PKG/proofs/$p/key"
+  ./fp digest "$K/model" "$K/constraints" "$K/par" > "$W/$p.digest"
+  cmp "$W/expected.digest" "$W/$p.digest"
+  echo "$p source digests match"
+done
 
-# 3. Build pure-Rust proved verifier (plain = without fast/) + Lean programs (~3 h)
+ELAN_TOOLCHAIN=$(cat lean/lean-toolchain)
+export ELAN_TOOLCHAIN
+lean --version
 ./build.sh fetch
 sh proved/build.sh plain
 ./build.sh road verifier proved
+FV_VERSION=$(proved/out/fv --version)
+echo "$FV_VERSION" | grep -F 'without fast/'
 export KL="$W/KL" NEMOFLASH_CARD_BYTES=150108897280 PLANNERS=4
+# run/lean.py runs the full Lean replay inside this build.
 bash run/ultra_build.sh
-
-# 4. Confirm source-text digests match BOTH published proof bundles
-for p in one-reply eight-replies; do
-  K="$PKG/proofs/$p/key"
-  ./fp digest "$K/model" examples/ultra-bf16.model
-  ./fp digest "$K/constraints" examples/ultra-bf16.constraints
-  ./fp digest "$K/par" run/ultra-1k-8.par
-done
-
-# 5. Derive vk from scratch (~2 h on 96 threads) and check both proofs + negative controls
 for p in one-reply eight-replies; do
   python3 -I -B "$PKG/verify/recheck.py" "$PKG/proofs/$p" "$W/fork" "$W/work"
 done
@@ -524,27 +552,77 @@ echo ALL DONE
 )
 ```
 
-### Recomputing the `--published` commitment (Tier 3) and overhead report
+The two `source digests match` lines establish source agreement only. The first `recheck.py` call derives the verifier key in a new directory. The second uses that key. For **each** bundle require `PASSED` with Lean and the proved verifier, two refusals (changed reply and changed proof byte), and `RECHECKED with Lean`. The last line must be `ALL DONE`. This build uses `fv` without `fast/`. The archived Machine-C transcript used a different build and an already derived key. Neither check identifies NVIDIA’s weights from a commitment alone.
 
-To reproduce `eight-replies`'s `--published` model commitment (`49179085...`) from NVIDIA's pinned BF16 checkpoint (revision `77df655d...`, verified against `configs/ultra-checkpoint.sha256` with SHA-256 `ce700824...`, Python 3.12, PyTorch 2.9.1, NumPy 2.3.5, CUDA 13.4, 8x H200, >=3.3 TiB NVMe, 2+ TiB RAM):
+### Independently check the eight-reply weight commitment (Tier 3)
 
-```sh
-# Inside materialized fork ($W/fork) with verify/published.patch applied and GPU prover built:
-python3 -I -B -u run/ultra_ingest.py derive "$ORIGINAL" "$REPO/configs/ultra-checkpoint.sha256" "$DERIVED"
-# Assert sha256sum "$DERIVED/derived.sha256" == d3fd831462e3a7793849c95f6899529c524ad2626f4b85b2ef8ce871aacb2847
-NEMOFLASH_CARD_BYTES=150108897280 python3 run/index.py \
-  examples/ultra-bf16.model examples/ultra-bf16.constraints run/ultra-1k-8.par "$KEYS" --kept --hiding
+**Operator procedure, still untested end to end by an independent team.** This is separate from verifying both proofs. Only the eight-reply run used the published weight key. Its model commitment should be reproducible with the same converted files and prover key. The safeguard still uses a secret key. The one-reply weight commitment also uses a secret key.
+
+Use your own fresh provider checkout of the same 27-patch fork and your own build of Tier 2’s tools. Keep the verifier checkout unchanged. Review the archived `verify/published.patch`, which adds one setup flag to the allowlist. The first block below applies it once. These steps assume an operator has already met the requirements in the fork’s `run/README.md` and `guide/provider.md` and [RFC 0019](../../rfcs/0019-ultra-weight-files.md), including CUDA 13.4, CUTLASS 4.5, the GPU prover build (`make -j CUTLASS=/path/to/cutlass build/prove`), the writer, Python 3.12 with PyTorch 2.9.1 and NumPy 2.3.5, eight H200s, about 2 TiB of host RAM and swap disabled. The verifier’s NumPy-only environment is insufficient.
+
+Start at the provider fork root. Set all paths explicitly. Tier 2 runs in a subshell.
+
+- `PKG` is the checked archive, `REPO` is the pinned NemoFlash checkout, and `KL` holds the provider’s own Lean tools.
+- `ORIGINAL` contains the NVIDIA checkpoint at `77df655d5e9f8362164ed14dd8b48f8bce657498`. Use fresh destinations for `DERIVED`, `KEYS` and `SITE`. Budget over 3,216 GiB of free space for the site alone, plus input files, the derived checkpoint, keys and working space. The 1 h 02 m setup reused converted weights. The 3 h 50 m setup included conversion for a different, secret-key run. Neither times a fresh independent reproduction.
+- Keep `SITE` on private, encrypted, sync-capable storage without backups or snapshots. Put `MARKS` on a separate disk and `OFFHOST_LOG` on an independently protected off-host filesystem. Follow the provider’s state and restart rules. Never copy or restore private state.
+
+```sh provider-setup
+(
+set -eu
+umask 077
+export KL NEMOFLASH_CARD_BYTES=150108897280 PLANNERS=4
+test -x "$KL/klv"
+test -x build/prove
+test "$(git rev-parse HEAD)" = 23533063368f5e9a627ba44c50f2dce65a63660d
+test "$(sha256sum < "$PKG/verify/published.patch" | cut -d' ' -f1)" = 8736eb79cb0fb9cb3faa2e99086acf6c9732a5e6da9449fd750746d889d1defd
+git diff --exit-code HEAD
+git apply "$PKG/verify/published.patch"
+
+pins="$REPO/configs/ultra-checkpoint.sha256"
+test "$(sha256sum < "$pins" | cut -d' ' -f1)" = ce700824401beb1733ee31ede75fa9f5e2000b2ce69e85d2d660150e8f313ba8
+python3 -I -B -u run/ultra_ingest.py derive "$ORIGINAL" "$pins" "$DERIVED"
+test "$(sha256sum < "$DERIVED/derived.sha256" | cut -d' ' -f1)" = d3fd831462e3a7793849c95f6899529c524ad2626f4b85b2ef8ce871aacb2847
+
+python3 run/index.py examples/ultra-bf16.model examples/ultra-bf16.constraints \
+  run/ultra-1k-8.par "$KEYS" --kept --hiding --cards
 python3 run/setup.py "$DERIVED/checkpoint" "$KEYS/prover" "$SITE" \
   --pinned "$DERIVED/derived.sha256" --ultra-files --published --mark "$MARKS" --log "$OFFHOST_LOG"
-# Verify $SITE/public/commitments.json["model"] == 49179085a94e097b3df0190eb04613770d2c122b2c2561690ede80a385595b5a
+)
 ```
 
-To recompute the steady-state overhead report from archived logs with plain Python and no GPU (the benchmark driver scripts live under `$PKG/overhead/code/`, while the PyTorch 4,097-prompt logit sweep and RFC 0008 calibration driver live in `tools/calibrate/`):
+The provider’s `--cards` belongs to `run/index.py`. The `--hiding` check on the key does not hide weights committed under `--published`. After a successful setup of this unlinked plan, compare only its public weight ID. `run/setup.py` writes `public/ids.json`. The `fp` wrapper maps `weights` to `model` in the client record.
 
-```sh
-cd "$PKG/overhead" && python3 -I code/report.py \
-  vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json \
-  8=prove-8.log 112=prove-112.log | diff - report-output.txt && echo SAME
+```sh compare-weight-id
+python3 -I - "$SITE/public/ids.json" "$PKG/proofs/eight-replies/commitments.json" <<'PY'
+import json, sys
+from pathlib import Path
+ids, bundle = (json.loads(Path(p).read_bytes()) for p in sys.argv[1:])
+expected = "49179085a94e097b3df0190eb04613770d2c122b2c2561690ede80a385595b5a"
+if ids["weights"] != expected or bundle["model"] != expected:
+    sys.exit("Model commitment mismatch")
+print("Eight-reply model commitment matches")
+PY
+```
+
+A match checks the model ID for the files you converted. It does not check the proof or the conversion procedure. Review the conversion separately and retain the Tier 2 checks.
+
+### Reproduce the archived overhead table
+
+Use the original, checksummed logs and the bundled Python reporter. This reproduces the separate timing experiment without a GPU. The archived reporter trusts its inputs, so verify their checksums before running it. Require `SAME`.
+
+```sh overhead-check
+(
+set -eu
+cd "$PKG"
+if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+cd overhead
+result=$(mktemp)
+trap 'rm -f "$result"' 0
+python3 -I code/report.py vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json \
+  8=prove-8.log 112=prove-112.log > "$result"
+diff -u report-output.txt "$result"
+echo SAME
+)
 ```
 
 ## Roadmap: immediate completion gates and longer-horizon systems challenges

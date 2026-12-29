@@ -349,7 +349,7 @@ def make_fig1_landscape(out_pdf: Path, preview_dir: Path | None) -> None:
     open_pts = [
         (13.0, 13.0, "zkLLM (LLaMA-2)\n13B dense · Int", (15.5, 5.5), "center"),
         (120.7, 12.2, "FlashProve (Nemotron 3 Super)\n120.7B / 12.2B · BF16 & 12b Int", (82.0, 5.6), "center"),
-        (400.0, 17.0, "FlashProve (BF16/Int) & VerInf (Int)\nLlama 4 Maverick · 400B / 17B", (142.0, 27.0), "center"),
+        (400.0, 17.0, "FlashProve (BF16/Int) & VerInf (Int→FP)\nLlama 4 Maverick · 400B / 17B", (142.0, 27.0), "center"),
     ]
     for x, y, lbl, (tx, ty), ha in open_pts:
         ax.scatter([x], [y], s=50, marker="o", facecolor=NAVY, edgecolor=WHITE, linewidth=0.8, zorder=6)

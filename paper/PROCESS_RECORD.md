@@ -16,12 +16,12 @@ This document records the end-to-end human-AI research, writing, peer-review, re
 
 | Artifact | Format and scope | Exact bytes | SHA-256 |
 | --- | --- | ---: | --- |
-| [`nemoflash.pdf`](nemoflash.pdf) | Two-column publication PDF (`tectonic`, 26 pages, 0 warnings, 0 overfulls) | `587,026` | `cc9ff48b867c09f96d302248a0983d9bf501a7cdbce6afa5b34b25ae80bb5e22` |
-| [`nemoflash.tex`](nemoflash.tex) | Complete LaTeX source (`article`, 10pt two-column, `IEEEtran` BibTeX) | `182,145` | `03c7efea2af4bdd099519ad7227a1fe903313459b9ac844463680987a7196603` |
-| [`references.bib`](references.bib) | 47 live-verified BibTeX entries (`[1]` to `[47]`) | `21,985` | `0f85b62397103cc52d551303e0f7804a39d44f0b3acd2ec0d724fcbba0eb6d1e` |
-| [`nemoflash.md`](nemoflash.md) | Frozen Stage 4.5-verified Markdown manuscript (854 lines, 243-word Abstract, 18,909 prose words) | `157,989` | `8efc866412938cc84d342e908505f6e1eaf6b247bb30df3cdd5bd44a0511052f` |
-| [`scripts/generate_figures.py`](scripts/generate_figures.py) | Reproducible Matplotlib figure generator (zero local paths) | `62,444` | `0d15bc398979bcad961fd1e33c6d9c664941857799aaef0f877caee381cfd0e0` |
-| [`figures/fig1_landscape_scaling.pdf`](figures/fig1_landscape_scaling.pdf) | Figure 1: Verifiable frontier LLM scaling (Section 2) | `64,419` | `84866f78fa77158338a08ee3ea8f05880f80ee5084b407c09979018fb6ef9286` |
+| [`nemoflash.pdf`](nemoflash.pdf) | Two-column publication PDF (`tectonic`, 26 pages, 0 warnings, 0 overfulls) | `587,440` | `ac0d8bc8045f5c67c31dfcd029a5f740df73391de495eacc46a9ef6428fb55bf` |
+| [`nemoflash.tex`](nemoflash.tex) | Complete LaTeX source (`article`, 10pt two-column, `IEEEtran` BibTeX) | `182,274` | `15c62f2ae2cc9c57415ec34b49583d4f1e88af07931857ddeff011ab1da5a6ba` |
+| [`references.bib`](references.bib) | 47 live-verified BibTeX entries (`[1]` to `[47]`) | `22,118` | `b51fcc7f9c6c23744371ee067266ae600e359a4b45669c223aa43514b081c283` |
+| [`nemoflash.md`](nemoflash.md) | Verified Markdown manuscript (854 lines, 243-word Abstract, 18,930 prose words) | `158,126` | `a15cdc11418cd6174e4d68e57775a9c6fef1e1a88ed4b488b6d0f79da2bd132f` |
+| [`scripts/generate_figures.py`](scripts/generate_figures.py) | Reproducible Matplotlib figure generator (zero local paths) | `62,449` | `62ab6799ee38c283da456418d671a7ff3246ecb3f41b7273c01e6013d5d69a85` |
+| [`figures/fig1_landscape_scaling.pdf`](figures/fig1_landscape_scaling.pdf) | Figure 1: Verifiable frontier LLM scaling (Section 2) | `64,709` | `07eef9fac855b7e547d70ecbe8009e65fa11f736b7fabe4c2b88d54380006f2e` |
 | [`figures/fig2_architecture_tcb.pdf`](figures/fig2_architecture_tcb.pdf) | Figure 2: End-to-end architecture and three-tier TCB (Section 3) | `57,463` | `f131f659132222d66e3f17ce5c204e129447a2e9ff92098d01e222620890f069` |
 | [`figures/fig3_rescaling_dynamics.pdf`](figures/fig3_rescaling_dynamics.pdf) | Figure 3: Converter exponent clash and RFC 0018 dynamics (Section 5) | `48,516` | `9e4e95f4f10ee2898838cebee8510f148831a4de7c609b4891542b093dcf164a` |
 | [`figures/fig4_overhead_and_memory.pdf`](figures/fig4_overhead_and_memory.pdf) | Figure 4: Steady-state stability, lower bounds, and memory budgets (Section 6.4) | `80,946` | `39d7eb2f15b3c50227b1e7c065957d2bea764bc8ff7aa6789ac3e39dfaf36a0b` |
@@ -36,6 +36,7 @@ This document records the end-to-end human-AI research, writing, peer-review, re
 | Stage 4 full revision | `7e537e2` | `b52de3ab83284aef40c38c6e57be82becf458852866ab3d339fc3e30601a6dec` | Entered Stage 3' (`Minor Revision`) |
 | Stage 3' polish pass | `2ea2ddc` | `a7a5e87bda2d8180d3fbb418118f394c7f71d7fd6df3596f7ead6c5e3825872b` | Entered Stage 4.5 (Round 1 FAIL) |
 | Stage 4.5 final verified | `4ae56ef` | `8efc866412938cc84d342e908505f6e1eaf6b247bb30df3cdd5bd44a0511052f` | Stage 4.5 Round 2 **PASS** (frozen for Stage 5) |
+| Post-publication erratum (29 Dec 2026) | `post-57689e8` | `a15cdc11418cd6174e4d68e57775a9c6fef1e1a88ed4b488b6d0f79da2bd132f` | VerInf author clarification (J. Petrie); recompiled PDF & Fig. 1 |
 
 Pre-release URL note (`IL-NOTE-1`, non-blocking): Reference `[34]` (`https://github.com/Lucid-Computing/NemoFlash` and `/discussions/71`) returns HTTP 404 prior to the planned public GitHub organization transfer from the private development repository. Confirm the public repository and Discussion #71 URLs resolve before external submission.
 
@@ -120,6 +121,10 @@ Round 2 independently re-verified all 5 fixes on `main` (`4ae56ef`), returning *
 ### Stage 5 LaTeX typesetting and PDF build
 
 `@paper-latex` converted frozen `paper/nemoflash.md` (`4ae56ef`) into two-column `paper/nemoflash.tex` and `paper/references.bib` (47 entries, `IEEEtran`) and compiled `paper/nemoflash.pdf` via `tectonic` across 3 visual QA passes inspecting all 26 pages via `read_file`. The iterations resolved formal-box counter labels (`Definition 1/2`, `Theorem 1`, `Proposition 1/2/3`), `xurl` space-preserving code wrapping, equation wrapping inside indented theorem boxes, Table 14 column spacing, `headheight=19pt`, and final-page balancing, finishing at **26 pages, 587,026 bytes, 0 warnings, 0 overfull hboxes, 0 undefined citations, and 0 missing glyphs** (including Japanese `ください` via `FandolSong-Regular.otf`).
+
+### Post-publication erratum (29 December 2026)
+
+Following a direct note from VerInf co-author James Petrie and primary-source verification against `JamesPetrie/VerInf/paper.pdf` (commit `6d69e65`, posted 23 July 2026), we applied two minor factual corrections across `paper/nemoflash.md`, `paper/nemoflash.tex`, `paper/references.bib`, `paper/scripts/generate_figures.py`, `paper/figures/fig1_landscape_scaling.pdf`, `docs/blog/proving-nemotron-3-ultra.md`, and `website/`: (1) clarified that VerInf uses a committed integer model to prove floating-point inference by bounding unexplained output information without simulating floating point (updating Figure 1 from `VerInf (Int)` to `VerInf (Int→FP)`), rather than describing it as integer inference alone; and (2) updated VerInf's date in Table 1 and references to `Jul 23, 2026` (`23 July 2026`). Recompiling with `tectonic` kept the identical 26-page layout (`587,440` bytes, 0 warnings, 0 overfull hboxes, 0 undefined citations, and 0 missing glyphs).
 
 ---
 

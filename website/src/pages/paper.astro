@@ -108,7 +108,7 @@ const artifactRows = [
   },
   {
     name: 'PROCESS_RECORD.md (Stage 6 editorial & audit log)',
-    detail: '316 lines (40.2 KB) · Stages 1–6 execution ledger, peer-review trajectory & 7-mode integrity log',
+    detail: '321 lines (40.4 KB) · Stages 1–6 execution ledger, peer-review trajectory, 7-mode integrity log & 29 Dec erratum',
     sha: PAPER.digests.processRecord,
     href: PAPER.urls.githubProcess,
     hrefLabel: 'GitHub',
@@ -181,7 +181,7 @@ uv run --with matplotlib --with numpy python3 paper/scripts/generate_figures.py 
         <div class="btn-row" style="margin-top: 1.25rem;">
           <a href={withBase(PAPER.urls.sitePdf)} class="btn btn-primary">
             <Icons name="file-text" size={15} />
-            <span>Read PDF in Browser ({PAPER.pages} pp., 573 KB)</span>
+            <span>Read PDF in Browser ({PAPER.pages} pp., 574 KB)</span>
           </a>
           <a href={withBase(PAPER.urls.sitePdf)} download="nemoflash.pdf" class="btn btn-secondary">
             <Icons name="download" size={15} />
@@ -204,7 +204,7 @@ uv run --with matplotlib --with numpy python3 paper/scripts/generate_figures.py 
           <div class="paper-stat-cell">
             <div class="paper-stat-val">{PAPER.pages} pp.</div>
             <div class="paper-stat-label">Two-column PDF</div>
-            <div class="paper-stat-sub">573 KB · 0 warnings</div>
+            <div class="paper-stat-sub">574 KB · 0 warnings</div>
           </div>
           <div class="paper-stat-cell">
             <div class="paper-stat-val">{PAPER.references}</div>

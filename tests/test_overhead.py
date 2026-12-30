@@ -12,13 +12,13 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from overhead import prefill, report, same, traffic
+from overhead import cards, prefill, report, same, traffic
 
 
 def start():
     lines = ["REQUESTS 120 in 15 batches of 8, 120120 tokens", "PROGRAM " + report.PROGRAMS[8]]
     lines += [f"batch {i}: 8 requests, 8008 tokens in 8192 positions" for i in range(15)]
-    lines += ["began 1.0", "loaded in 12.1 s"]
+    lines += ["The clients' verifier ISN'T ASKED here, only the unproved tool.", "began 1.0", "loaded in 12.1 s"]
     for i, ms in enumerate([90000] + [20000] * 9 + [50000] * 6):
         if i == 1:
             lines.append("all is pinned after 60.0 s")
@@ -30,6 +30,7 @@ def start():
 
 
 def row(steps, *rates, safe=False):
+    rates = [rates[0] * (1 + (steps + safe) / 1e6), *rates[1:]]  # no two warm-ups take equally long
     rounds = [dict(prompts=128, tokens=131072, seconds=131072 / rate, rate=rate, warmup=i == 0)
               for i, rate in enumerate(rates)]
     return dict(steps=steps, safe=safe, rounds=rounds)
@@ -56,7 +57,7 @@ class Overhead(unittest.TestCase):
             report.main([])
         lines = out.getvalue().splitlines()
         self.assertIn("17,725 tokens a second", lines[0])
-        self.assertIn("3 of 11 attempts ran out of card memory", lines[0])
+        self.assertIn("3 of 11 attempts ran out of memory", lines[0])
         self.assertIn("8,192 tokens and plain", lines[0])
         for line, slots, seconds, rate, per_card, factor, longer, mb in (
             (lines[1], 8, "22.1 s (21.9 to 22.3)", 363, 45, 48.9, 22.1, 18.4),
@@ -73,6 +74,59 @@ class Overhead(unittest.TestCase):
         self.assertIn("Neither build was on FlashProve's lists.", out.getvalue())
         verdict = next(line for line in (ROOT / "README.md").read_text().splitlines() if line.startswith("PASSED ("))
         self.assertIn(verdict, lines)
+
+    def test_changed_stored_files_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "overhead"
+            shutil.copytree(report.DATA, directory)
+            self.assertEqual({p.name for p in directory.iterdir()}, set(report.STORED))
+            with mock.patch.object(report, "DATA", directory):
+                for name in report.STORED:
+                    path = directory / name
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"\n")
+                    with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "isn't the stored file"):
+                        report.main([])
+                    path.write_bytes(original)
+
+    def test_a_round_counts_once(self):
+        a, b = [list(map(json.loads, (report.DATA / name).read_text().splitlines()))
+                for name in ("prefill-2-1227T0124.jsonl", "prefill-1227T1615.jsonl")]
+        good = next(r for r in b if "rounds" in r)
+        for source in (a[-1]["rounds"][1], good["rounds"][2]):
+            old, good["rounds"][1] = good["rounds"][1], source
+            with self.assertRaisesRegex(SystemExit, "appears twice"):
+                report.reading(map(json.dumps, a), map(json.dumps, b))
+            good["rounds"][1] = old
+
+    def test_only_card_memory_is_an_outcome(self):
+        for text, fits in (("torch.OutOfMemoryError: CUDA out of memory.", False), ("ValueError: No available memory for the cache blocks", False),
+                           ("MemoryError", True), ("MemoryError\nCUDA out of memory.", True), ("Killed: out of memory", True)):
+            with self.subTest(text=text), mock.patch.object(prefill.subprocess, "run") as worker:
+                worker.return_value = mock.Mock(returncode=1, stdout=text)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    if fits:
+                        with self.assertRaisesRegex(SystemExit, "vLLM exited 1"):
+                            prefill.attempt("checkpoint", "requests", 8192, False)
+                    else:
+                        self.assertEqual(prefill.attempt("checkpoint", "requests", 8192, False)["failed"], "memory")
+
+    def test_eight_different_free_cards(self):
+        def smi(used=0):
+            return "\n".join(f"{i}, GPU-{i}{i}, NVIDIA H200, {used if i == 3 else 0}" for i in range(8))
+
+        names = [str(i) for i in range(8)]
+        for visible, used, fine in ((names, 0, True), ([f"GPU-{i}{i}" for i in range(8)], 0, True), (names, 5000, False),
+                                    (names[:7] + ["-1"], 0, False), (names[:7] + [""], 0, False), (names[:7] + ["6"], 0, False),
+                                    (names[:7] + ["GPU-66"], 0, False), (names[:7], 0, False), (names + ["7"], 0, False)):
+            with self.subTest(visible=visible, used=used), mock.patch.dict(os.environ, CUDA_VISIBLE_DEVICES=",".join(visible)), \
+                    mock.patch.object(cards.subprocess, "check_output", return_value=smi(used)), \
+                    mock.patch.object(cards.Path, "read_text", return_value="MemAvailable: 999999999 kB\n"):
+                if fine:
+                    cards.check(200)
+                else:
+                    with self.assertRaisesRegex(SystemExit, "eight free H200s"):
+                        cards.check(200)
 
     def test_other_inputs_do_not_inherit_the_run_notes(self):
         args = [str(report.DATA / "prefill-2-1227T0124.jsonl"), f"8={report.DATA}/m8-1227T1508.log"]
@@ -192,7 +246,9 @@ class Overhead(unittest.TestCase):
             ("in 8192 pos", "in 9000 pos"), ("batch 5: 20000.000 ms", ""), ("a trial gave the expected proof", ""),
             ("batch 3: 8 requests", "batch 3: 7 requests"), ("4 checks, 8 requests", "4 checks, 7 requests"),
             ("YES: 18435474 bytes", "YES: 1 bytes"), ("batch 15: 50000.000 ms", ""),
-            ("7.6 ms after the last line", "7.6 ms after"),
+            ("7.6 ms after the last line", "7.6 ms after"), ("ISN'T ASKED", "is asked"), ("4 checks", "0 checks"),
+            ("batch 15: 50000.000 ms, 18435474", "batch 15: 50000.000 ms, 1"), ("batch 5: 20000", "batch 5: 920000"),
+            ("whole command 700 s", "whole command 0 s"), ("whole command 700 s", "whole command 700 s\nexit code 1"),
         ):
             self.assertIn(before, log)
             with self.subTest(before=before), self.assertRaises(SystemExit):
@@ -210,7 +266,7 @@ class Overhead(unittest.TestCase):
                  full, row(8192, 1, 400, 410, 420, safe=True)]
         base = read(first)
         self.assertEqual(base, dict(rate=410, steps=8192, plain=410, how="plain", attempts=5, memory=1))
-        more = [row(x, 1, x / 10, x / 10, x / 10, safe=True) for x in (8192, 6144, 10240, 12288, 4096)]
+        more = [row(x, 2, x / 10 - 1, x / 10, x / 10 + 1, safe=True) for x in (8192, 6144, 10240, 12288, 4096)]
         more.append(full | dict(safe=True))
         best = read(first + more)
         self.assertEqual((best["rate"], best["steps"]), (1228.8, 12288))
@@ -231,14 +287,34 @@ class Overhead(unittest.TestCase):
 
     def test_traffic_estimate(self):
         base = dict(steps=8192, plain=410)
-        trace = dict(steps=8192, tokens=820, calls=[["AllReduce", 1, 2, 0.5]])
+        tokens = 3 * 128 * 1024
+        trace = dict(steps=8192, tokens=tokens, seconds=tokens / 820, each=1 / 820, calls=[["AllReduce", 1, 2, tokens / 1640]])
         plain, free = report.without(base, trace)
         self.assertEqual(plain, 410)
         self.assertAlmostEqual(free, 820)
-        for change in (dict(steps=2048), dict(tokens=1), dict(calls=[]), dict(seconds=3), dict(each=0),
+        for change in (dict(steps=2048), dict(tokens=tokens // 3), dict(calls=[]), dict(seconds=3), dict(each=0),
                        dict(calls=trace["calls"] * 2), dict(calls=[["AllReduce", 1, True, 0.1]])):
             with self.subTest(change=change), self.assertRaises(SystemExit):
                 report.without(base, trace | change)
+
+    def test_replays_are_not_traced(self):
+        seen = []
+
+        def repeat(kinds):
+            seen.append({k: os.environ.get(k) for k in prefill.TRACE})
+            return {kind: 1e-6 for kind in kinds}
+
+        def run(cmd, env, **_):
+            seen.append({k: env.get(k) for k in prefill.TRACE})
+            return mock.Mock(returncode=0, stdout='ROW {"tokens": 393216, "calls": [["AllReduce", 1048576, 1]]}')
+
+        first = report.DATA / "prefill-2-1227T0124.jsonl"
+        fake = {"cards": mock.Mock(), "prefill": prefill}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, fake), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.dict(os.environ, dict.fromkeys(prefill.TRACE, "old")), mock.patch.object(traffic, "repeat", repeat), \
+                mock.patch.object(traffic.subprocess, "run", run):
+            traffic.main(first, "model", "requests", Path(tmp, "out"))
+        self.assertEqual([list(s.values())[:2] for s in seen], [[None, None], ["INFO", "COLL"], [None, None]])
 
     def test_calls_are_counted_by_size(self):
         line = ("NCCL INFO {}: opCount {} sendbuff 0x1 recvbuff 0x2 acc (nil) count {} datatype 9 "

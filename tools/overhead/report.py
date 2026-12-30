@@ -6,7 +6,9 @@
 PREFILL alone may contain the first pass or both concatenated in order.
 With two files, the first must contain the five original settings and the
 second all six --more settings. Neither pass can be empty or all failures.
+Without arguments the five stored files must have the digests in STORED.
 """
+import hashlib
 import json
 import math
 import re
@@ -17,10 +19,17 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 import perf
-from overhead.prefill import reading
+from overhead.prefill import LENGTH, PROMPTS, reading
 from overhead.traffic import KNOWN
 
 DATA = TOOLS.parent / "perf/overhead"
+STORED = {
+    "prefill-2-1227T0124.jsonl": "b375960217cb22fee45dfe9f921520b292a27ae686d0c16cc883854ab805d80b",
+    "prefill-1227T1615.jsonl": "4f98d67c7e021e10f989f54518b4acade64cceaae5f9bb73f9ff57b34d2a9cde",
+    "traffic-1227T0352.json": "85e95a20f18ab71f94d612bdc47899622910c029e9e4eda3affdfa026000cfce",
+    "m8-1227T1508.log": "55772600de6d8ff8197eae8141f9398524e933ff70073b22aad223b5053bc546",
+    "m112-1227T1517.log": "fdc3426ac7b5faf1ae75deb9469d69d908b5ab52e84229dd210c6d66141eac43",
+}
 TOKENS = 1001
 PROGRAMS = {
     8: "1da90436224d9f660c17bcbbb1d3fde2d95e4fddbcf0c339c0a8374947b72393",
@@ -48,6 +57,8 @@ def proving(text, slots):
     if bad := re.search(r"ANOTHER proof|WITHHELD|HELD BACK|REFUSED|FAULT|HALTED|pinning crawls", text):
         need(False, bad[0])
 
+    one("The clients' verifier ISN'T ASKED here, only the unproved tool.")
+
     batch = [i for i, line in enumerate(lines) if line.startswith("batch ")]
     full = [f"batch {i}: {slots} requests, {tokens} tokens in {slots * 1024} positions" for i in range(count)]
     need([lines[i] for i in batch[:count]] == full, "expected full batches in order")
@@ -57,13 +68,18 @@ def proving(text, slots):
         raise SystemExit(f"NO RESULT for {slots} requests: {e}") from e
     need(len(batch) == 2 * count + 1 and [b["batch"] for b in times] == list(range(count + 1))
          and all(0 < b["ms"] < math.inf and b["bytes"] > 0 for b in times), "missing or invalid batch or trial")
-    end, whole = one("ended "), one("whole command ")
-    need(one("began ") < one("loaded in") < batch[count] < batch[-1] < end < whole
+    need(times[count]["bytes"] == times[count - 1]["bytes"], "the closing trial didn't repeat the last proof")
+    begin, load, end, whole = map(one, ("began ", "loaded in ", "ended ", "whole command "))
+    need(begin < load < batch[count] < batch[-1] < end < whole == len(lines) - 1
          and re.fullmatch(r"ended \S+ 0", lines[end]) and re.fullmatch(r"whole command \d+ s", lines[whole]),
          "expected one completed start with exit code 0")
+    # Batches finish one after another, so loading and all of them fit between the two clock readings.
+    clock = float(lines[end].split()[1]) - float(lines[begin].split()[1])
+    busy = float(lines[load].split()[2]) + sum(b["ms"] for b in times) / 1000
+    need(busy <= clock + 1 and clock <= int(lines[whole].split()[2]) + 1, "the times don't fit into the run")
     need(one("all is pinned after") < batch[count + 1], "weights were not pinned before batch 1")
 
-    releases = re.findall(r"^(\S+)/(\d+) is released: YES: (\d+) bytes, \d+ checks, (\d+) requests, ", text, re.M)
+    releases = re.findall(r"^(\S+)/(\d+) is released: YES: (\d+) bytes, 4 checks, (\d+) requests, ", text, re.M)
     need(text.count("is released") == len(releases) == count and len({path for path, *_ in releases}) == 1,
          "expected one release per proof from one run")
     expected = {(str(i), str(times[i]["bytes"]), str(slots)) for i in range(count)}
@@ -82,8 +98,9 @@ def proving(text, slots):
 def without(base, traffic):
     """Estimate plain prefill speed if all the traced communication took zero time."""
     calls = traffic["calls"]
-    if not calls or type(traffic["tokens"]) is not int or traffic["tokens"] <= 0 or type(traffic["steps"]) is not int:
-        raise SystemExit("NO ESTIMATE: invalid traffic trace")
+    # traffic.py reads three rounds and writes both totals.
+    if not calls or traffic["tokens"] != 3 * PROMPTS * LENGTH or type(traffic["steps"]) is not int:
+        raise SystemExit("NO ESTIMATE: invalid or incomplete traffic trace")
     seen = set()
     for k, s, n, t in calls:
         if (k not in KNOWN or type(s) is not int or s <= 0 or type(n) is not int or n <= 0
@@ -92,7 +109,7 @@ def without(base, traffic):
         seen.add((k, s))
     seconds = sum(n * t for _, _, n, t in calls)
     each = seconds / traffic["tokens"]
-    if not math.isclose(traffic.get("seconds", seconds), seconds) or not math.isclose(traffic.get("each", each), each):
+    if not math.isclose(traffic["seconds"], seconds) or not math.isclose(traffic["each"], each):
         raise SystemExit("NO ESTIMATE: traffic totals disagree with the calls")
     left = 1 / base["plain"] - each if base["plain"] else 0
     if traffic["steps"] != base["steps"] or not 0 < left < math.inf:
@@ -102,7 +119,7 @@ def without(base, traffic):
 
 def table(base, rows):
     yield (f"vLLM read {base['rate']:,.0f} tokens a second. "
-           f"{base['memory']} of {base['attempts']} attempts ran out of card memory. "
+           f"{base['memory']} of {base['attempts']} attempts ran out of memory. "
            f"The best setting used steps of {base['steps']:,} tokens and {base['how']} communication.")
     for r in rows:
         yield (f"{r['slots']} requests per proof took {r['seconds']:.1f} s ({r['least']:.1f} to {r['most']:.1f}), "
@@ -126,12 +143,15 @@ In a separate proof the full client check with Lean passed for eight real next t
 The verifier key was unlisted. The fast verifier programs and the Lean build were our own.
 Neither build was on FlashProve's lists. The client returned this verdict.
 PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)
-The machine lacked NVLS. With it vLLM may read faster, raising the factor at the same proving speed."""
+NVLS was disabled after runs with it failed. With it vLLM may read faster, raising the factor at the same proving speed."""
 
 
 def main(args):
     stored = not args
     if stored:
+        for name, digest in STORED.items():
+            if hashlib.sha256((DATA / name).read_bytes()).hexdigest() != digest:
+                raise SystemExit(f"NO RESULT: {name} isn't the stored file")
         args = [f"{DATA}/prefill-2-1227T0124.jsonl,{DATA}/prefill-1227T1615.jsonl",
                 f"{DATA}/traffic-1227T0352.json", f"8={DATA}/m8-1227T1508.log", f"112={DATA}/m112-1227T1517.log"]
     files, *logs = args

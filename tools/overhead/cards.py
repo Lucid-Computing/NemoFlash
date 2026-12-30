@@ -7,11 +7,11 @@ from pathlib import Path
 
 def check(gb):
     visible = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")
-    query = ["nvidia-smi", "--query-gpu=uuid,name,memory.used", "--format=csv,noheader,nounits"]
-    cards = subprocess.check_output(query, text=True).splitlines()
-    free = {uuid for uuid, name, used in (line.split(", ") for line in cards)
-            if "H200" in name and int(used) < 1000}
-    if len(set(visible)) != 8 or len(cards) != 8 or len(free) != 8:
+    query = ["nvidia-smi", "--query-gpu=index,uuid,name,memory.used", "--format=csv,noheader,nounits"]
+    cards = [line.split(", ") for line in subprocess.check_output(query, text=True).splitlines()]
+    free = [(index, uuid) for index, uuid, name, used in cards if "H200" in name and int(used) < 1000]
+    picked = {card for card in free for name in visible if name in card}
+    if not len(visible) == len(cards) == len(picked) == 8:
         raise SystemExit("need eight free H200s")
     available = next(int(s.split()[1]) for s in Path("/proc/meminfo").read_text().splitlines()
                      if s.startswith("MemAvailable:"))

@@ -10,6 +10,7 @@ communication switches before applying each setting. Use traffic.py for tracing.
 import json
 import math
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -26,6 +27,8 @@ ENV = dict(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_NO_USAGE_STATS="1"
            VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS="360")
 PLAIN = dict(VLLM_ALLREDUCE_USE_SYMM_MEM="0", VLLM_ALLREDUCE_USE_FLASHINFER="0",
              VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC="0")
+
+TRACE = ("NCCL_DEBUG", "NCCL_DEBUG_SUBSYS", "NCCL_DEBUG_FILE")
 
 
 def _rows(lines):
@@ -72,6 +75,9 @@ def reading(lines, more=None):
     good = _pass(first, FIRST)
     if second is not None:  # an explicitly supplied empty pass is a failed run
         good.extend(_pass(second, MORE))
+    timed = [r["seconds"] for row in first + (second or []) for r in row.get("rounds", [])]
+    if len(set(timed)) != len(timed):
+        raise SystemExit("NO RESULT: a vLLM round appears twice")
     attempts = len(first) + len(second or [])
     rate, steps, plain = max(good)
     return dict(rate=rate, steps=steps, how="plain" if plain else "usual",
@@ -114,7 +120,7 @@ def rounds(model, requests, steps, safe):
 def attempt(model, requests, steps, safe):
     cmd = [sys.executable, "-B", "-u", __file__, "--one", model, requests, str(steps), str(int(safe))]
     env = os.environ | ENV
-    for key in (*PLAIN, "NCCL_DEBUG", "NCCL_DEBUG_SUBSYS", "NCCL_DEBUG_FILE"):
+    for key in (*PLAIN, *TRACE):
         env.pop(key, None)
     if safe:
         env.update(PLAIN)
@@ -124,8 +130,9 @@ def attempt(model, requests, steps, safe):
     rows = [line[4:] for line in p.stdout.splitlines() if line.startswith("ROW ")]
     if p.returncode == 0 and len(rows) == 1:
         return dict(steps=steps, safe=safe, rounds=json.loads(rows[0]))
-    oom = ("out of memory", "no available memory for the cache blocks", "larger than the available kv cache")
-    if p.returncode and any(msg in p.stdout.lower() for msg in oom):
+    # A lack of host memory isn't a result.
+    oom = ("cuda out of memory", "no available memory for the cache blocks", "larger than the available kv cache")
+    if p.returncode and not re.search(r"\bMemoryError", p.stdout) and any(msg in p.stdout.lower() for msg in oom):
         return dict(steps=steps, safe=safe, failed="memory")
     raise SystemExit(f"vLLM exited {p.returncode} with {len(rows)} results")
 

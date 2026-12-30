@@ -236,13 +236,13 @@ The runs lack RFC 0016 manifests and `nvidia-smi` clock records. They do not qua
 [est] The 100–170 tokens/s per H200 in [SPEC §8](../docs/SPEC.md#8-resource-budget-summary) remains an estimate for a hidden-style key.
 
 [ours] vLLM 0.35.0 read 1,024-token prompts at **17,725 tokens/s** across the eight cards.
-Three of eleven attempts ran out of card memory.
+Three of eleven attempts ran out of memory.
 Each successful attempt had one warm-up and three timed rounds of 128 prompts. We took the best median.
 It used 8,192 tokens per step with vLLM's own shared memory between cards off.
 We used NVIDIA's BF16 files. Section 3 calls for vLLM 0.32 with FP8 experts and a separate layout search.
 These factors are outside P3 and P4. Anthropic's FP8 comparison in §1 used a different model on H100s.
 
-[ours] The machine lacked NVLS. Faster reading with NVLS would raise the factor at the same proving speed.
+[ours] We disabled NVLS after runs with it failed. Faster reading with NVLS would raise the factor at the same proving speed.
 [est] Subtracting all the time in the [traffic replay](../perf/overhead/traffic-1227T0352.json) gives about
 21,314 tokens/s **(1.20×)**. This assumes every call took as long as on idle cards and none overlapped work.
 It gives neither a bound nor a measured NVLS speedup.

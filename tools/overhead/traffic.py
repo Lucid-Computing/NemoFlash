@@ -88,17 +88,19 @@ def repeat(kinds):
 
 def main(prefill, model, requests, out):
     from cards import check
-    from prefill import ENV, PLAIN, reading
+    from prefill import ENV, PLAIN, TRACE, reading
     with open(prefill) as f:
         base = reading(f)
     if not base["plain"]:
         raise SystemExit("NO ESTIMATE: no plain run at the winning step size")
     check(200)
     os.environ.update(ENV | PLAIN)
+    for key in TRACE:  # The replays are timed, so only the vLLM run is traced.
+        os.environ.pop(key, None)
     repeat([("AllReduce", 1 << 20), ("AllGather", 1 << 20)])  # Check the replay before loading Ultra.
     with tempfile.TemporaryDirectory() as notes:
         cmd = [sys.executable, "-B", "-u", __file__, "--read", model, requests, str(base["steps"]), notes]
-        trace = dict(NCCL_DEBUG="INFO", NCCL_DEBUG_SUBSYS="COLL", NCCL_DEBUG_FILE=f"{notes}/%h.%p")
+        trace = dict(zip(TRACE, ("INFO", "COLL", f"{notes}/%h.%p")))
         p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, env=os.environ | trace)
     print(p.stdout[-20000:], flush=True)

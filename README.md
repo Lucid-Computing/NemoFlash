@@ -93,7 +93,7 @@ For the full engineering write-up, see [docs/blog/proving-nemotron-3-ultra.md](d
 
 Nemotron 3 Ultra is the largest open model whose every block kind already exists in FlashProve's `functions/hybrid` BF16 route: 48 Mamba-2 blocks, 48 LatentMoE blocks (512 routed experts, top-22, latent 2,048, non-gated squared-ReLU experts plus one shared expert, sigmoid router with FP32 selection bias) and 12 NoPE GQA attention blocks, grouped into 60 FlashProve layers with 1.099 TB of BF16 backbone weights (excluding the 11.2B MTP head).
 
-Our 27-patch fork (`fork/patches/` on `c0b9013`, indexed in [fork/README.md](fork/README.md)) leaves the underlying zkSNARK/IOP protocol, exact-sums BF16 arithmetic and DiFR scoring untouched, and lifts the five size bounds that blocked Ultra into a new `UltraWide` shape:
+The fork used for the proof archive (patches 0001–0027 on `c0b9013`, indexed in [fork/README.md](fork/README.md)) leaves the underlying zkSNARK/IOP protocol, exact-sums BF16 arithmetic and DiFR scoring untouched, and lifts the five size bounds that blocked Ultra into a new `UltraWide` shape:
 
 | Bound | Upstream limit | Ultra | Fork change |
 | --- | ---: | ---: | --- |
@@ -206,7 +206,7 @@ Beyond Phase 1 ([RFC 0017](rfcs/0017-beyond-phase-one.md)), our systems roadmap 
 | [rfcs/README.md](rfcs/README.md) | 20 RFCs covering every design change, including [RFC 0018](rfcs/0018-reversible-ultra-ingest.md), [RFC 0019](rfcs/0019-ultra-weight-files.md) and [RFC 0020](rfcs/0020-published-ultra-lock-key.md) |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestone tracker (M0 to M6) mirroring GitHub issues |
 | [docs/research/](docs/research/) | Evidence notes: [model survey](docs/research/01-model-selection.md), [system map](docs/research/02-flashprove-system-map.md), [limits](docs/research/03-limits-and-gaps.md), [resource model](docs/research/04-resource-model.md), [Mamba spike](docs/research/05-mamba-spike.md), [B5 spike](docs/research/06-b5-spike.md) |
-| [fork/README.md](fork/README.md) | The 28-patch queue (`fork/patches/`) on upstream `c0b9013` (the proofs above were made with the first 27) and `fork/ultrawide-limits.json` |
+| [fork/README.md](fork/README.md) | The 28-patch queue (`fork/patches/`) on upstream `c0b9013` and `fork/ultrawide-limits.json`. The one-reply setup used patches 0001–0027. The eight-reply setup added `verify/published.patch`. Patch 0028 came later. |
 | [configs/README.md](configs/README.md) | Unmodified NVIDIA `config.json` files, `ultra-checkpoint.sha256` and `flashprove-limits.json` |
 | `tools/` | Dependency-free Python 3.10+ tools: parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration |
 | `texts/`, `schemas/`, `eval/`, `ops/` | Source texts (`nemotron-ultra.model`, mini-Ultra toys, `ultra-bf16`), JSON schemas, RFC 0013 evaluation harness, generated runbooks |

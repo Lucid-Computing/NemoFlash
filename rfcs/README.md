@@ -51,6 +51,10 @@ An RFC says **how** NemoFlash implements one part of [the spec](../docs/SPEC.md)
       │        ├─ 0012
       │        └─ 0016
       └─ 0017
+
+0004, 0008, 0010, 0011 ── 0018
+0003, 0010, 0011, 0018 ── 0019
+      0011, 0018, 0019 ── 0020
 ```
 
 The critical path is **0004 → 0005/0006 (Lean re-proofs) → 0010 → first light**.

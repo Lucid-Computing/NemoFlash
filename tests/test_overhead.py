@@ -106,6 +106,7 @@ class Overhead(unittest.TestCase):
             ("(EngineCore pid=1) ValueError: No available memory for the cache blocks." + wrap, False),
             ("MemoryError", True), ("MemoryError\n" + card, True), ("Killed: out of memory", True), (wrap, True),
             (card + "\nFileNotFoundError: [Errno 2] No such file" + wrap, True), (card + "\nROW []", True),
+            (card + "\nKeyboardInterrupt", True), (card + "\nincomplete vLLM output", True),
         ):
             with self.subTest(text=text), mock.patch.object(prefill.subprocess, "run") as worker:
                 worker.return_value = mock.Mock(returncode=1, stdout=text)
@@ -115,6 +116,19 @@ class Overhead(unittest.TestCase):
                             prefill.attempt("checkpoint", "requests", 8192, False)
                     else:
                         self.assertEqual(prefill.attempt("checkpoint", "requests", 8192, False)["failed"], "memory")
+
+    def test_a_killed_worker_is_no_outcome(self):
+        with mock.patch.object(prefill.subprocess, "run") as worker, contextlib.redirect_stdout(io.StringIO()):
+            worker.return_value = mock.Mock(returncode=-2, stdout="torch.OutOfMemoryError: CUDA out of memory. Tried")
+            with self.assertRaisesRegex(SystemExit, "vLLM exited -2"):
+                prefill.attempt("checkpoint", "requests", 8192, False)
+
+    def test_an_empty_traffic_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            empty = Path(tmp, "empty.json")
+            empty.write_text("")
+            with self.assertRaises(ValueError):  # the command turns it into NO RESULT
+                report.main([str(report.DATA / "prefill-2-1227T0124.jsonl"), str(empty), f"8={report.DATA}/m8-1227T1508.log"])
 
     def test_eight_different_free_cards(self):
         def smi(used=0):
@@ -264,6 +278,7 @@ class Overhead(unittest.TestCase):
             with self.subTest(before=before), self.assertRaises(SystemExit):
                 report.proving(log.replace(before, after, 1), 8)
         for before, after in (("loaded in 12.1", "loaded in -12.1"), ("pinned after 102.1", "pinned after 5.0"),
+                              ("pinned after 102.1", "pinned after 75.0"),
                               ("pinned after 102.1", "pinned after 700.0"), ("8 requests, 0.3 s", "8 requests, ")):
             with self.subTest(before=before, after=after), self.assertRaises(SystemExit):
                 report.proving(log.replace(before, after, 1), 8)
@@ -272,7 +287,9 @@ class Overhead(unittest.TestCase):
             report.proving(log.replace(pin, "").replace("batch 2: 20000", pin + "batch 2: 20000"), 8)
 
     def test_paths_may_hold_any_word(self):
-        for folder in ("/run 1/proofs", "/DEFAULT/proofs", "/x/REFUSED"):
+        late = start().replace("pinned after 102.1", "pinned after 104.5")  # pinning may take longer than batch 0
+        self.assertEqual(report.proving(late, 8)["seconds"], 20.0)
+        for folder in ("/run 1/proofs", "/DEFAULT/proofs", "/x/REFUSED", "/run DEFAULT test/proofs"):
             with self.subTest(folder=folder):
                 self.assertEqual(report.proving(start().replace("/x/proofs", folder), 8)["seconds"], 20.0)
         with tempfile.TemporaryDirectory() as tmp:
@@ -321,7 +338,8 @@ class Overhead(unittest.TestCase):
         one = dict(tokens=tokens // 3, each=3 / 820)  # a round alone, with totals that agree
         for change in (dict(steps=2048), one, dict(calls=[]), dict(seconds=3), dict(each=0),
                        dict(calls=trace["calls"] * 2), dict(calls=[["AllReduce", 1, True, 0.1]])):
-            with self.subTest(change=change), self.assertRaises(SystemExit):
+            why = "incomplete traffic trace" if change is one or change == dict(calls=[]) else "NO ESTIMATE"
+            with self.subTest(change=change), self.assertRaisesRegex(SystemExit, why):
                 report.without(base, trace | change)
         for total in ("seconds", "each"):
             with self.subTest(missing=total), self.assertRaises(KeyError):  # main() turns it into NO RESULT

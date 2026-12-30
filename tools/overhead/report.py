@@ -54,7 +54,8 @@ def proving(text, slots):
     need(slots in PROGRAMS and lines[one("PROGRAM ")] == f"PROGRAM {PROGRAMS[slots]}", "wrong batch program")
     load = f"REQUESTS {count * slots} in {count} batches of {slots}, {count * tokens} tokens"
     need(lines[one("REQUESTS ")] == load, "wrong load")
-    said = re.sub(r"\S*/\S*", "", text)  # without the paths, which may hold any word
+    said = re.sub(r"^.*/(?=\d+ is )", "", text, flags=re.M)  # without the paths, which may hold any word
+    said = re.sub(r"\S*/\S*", "", said)
     if bad := re.search(r"ANOTHER proof|WITHHELD|HELD BACK|REFUSED|FAULT|HALTED|pinning crawls", said):
         need(False, bad[0])
 
@@ -79,10 +80,12 @@ def proving(text, slots):
     loaded = float(lines[load].split()[2])
     pin = one("all is pinned after ")
     pinned = float(lines[pin].split()[4])
-    need(0 < loaded and loaded + sum(b["ms"] for b in times) / 1000 <= clock + 1
-         and clock <= int(lines[whole].split()[2]) + 1, "the times don't fit into the run")
-    need(batch[count] < pin < batch[count + 1] and loaded < pinned <= loaded + times[0]["ms"] / 1000 + 1,
+    seconds = [b["ms"] / 1000 for b in times]
+    # The prover waits for the pinning after batch 0. Logged times are rounded to 0.1 s.
+    need(batch[count] < pin < batch[count + 1] and 0 < loaded and loaded + seconds[0] <= pinned + 0.2,
          "weights were not pinned between batches 0 and 1")
+    need(pinned + sum(seconds[1:]) <= clock + 1 and clock <= int(lines[whole].split()[2]) + 1,
+         "the times don't fit into the run")
 
     releases = re.findall(r"^(.+)/(\d+) is released: YES: (\d+) bytes, 4 checks, (\d+) requests, \S+ s$", text, re.M)
     need(text.count("is released") == len(releases) == count and len({path for path, *_ in releases}) == 1,
@@ -179,7 +182,7 @@ def main(args):
     if len({r["slots"] for r in rows}) != len(rows):
         raise SystemExit("NO RESULT: repeated prover batch size")
     notes = NOTES if stored else "The run notes apply only to the stored runs of 27 December 2026."
-    if traffic:
+    if traffic is not None:
         plain, free = without(base, json.loads(traffic))
         notes += (f"\nRemoving all estimated traffic time would take plain prefill from {plain:,.0f} to "
                   f"{free:,.0f} tokens a second ({free / plain:.2f} times). This rough estimate gives no bound.")

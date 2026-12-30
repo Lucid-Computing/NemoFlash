@@ -117,6 +117,14 @@ def rounds(model, requests, steps, safe):
         yield dict(prompts=PROMPTS, tokens=tokens, seconds=seconds, rate=tokens / seconds, warmup=i == 0)
 
 
+def card_memory(text):
+    """Did a card run out of memory, and nothing else go wrong? vLLM adds an error of its own after the cause."""
+    oom = ("cuda out of memory", "no available memory for the cache blocks", "larger than the available kv cache")
+    errors = [m.lower() for m in re.findall(r"\b\w*(?:Error|Exception)(?:: (.+)|$)", text, re.M)]
+    causes = [m for m in errors if not m.startswith("engine core initialization failed")]
+    return bool(causes) and all(any(o in m for o in oom) for m in causes)
+
+
 def attempt(model, requests, steps, safe):
     cmd = [sys.executable, "-B", "-u", __file__, "--one", model, requests, str(steps), str(int(safe))]
     env = os.environ | ENV
@@ -130,9 +138,7 @@ def attempt(model, requests, steps, safe):
     rows = [line[4:] for line in p.stdout.splitlines() if line.startswith("ROW ")]
     if p.returncode == 0 and len(rows) == 1:
         return dict(steps=steps, safe=safe, rounds=json.loads(rows[0]))
-    # A lack of host memory isn't a result.
-    oom = ("cuda out of memory", "no available memory for the cache blocks", "larger than the available kv cache")
-    if p.returncode and not re.search(r"\bMemoryError", p.stdout) and any(msg in p.stdout.lower() for msg in oom):
+    if p.returncode and not rows and card_memory(p.stdout):
         return dict(steps=steps, safe=safe, failed="memory")
     raise SystemExit(f"vLLM exited {p.returncode} with {len(rows)} results")
 

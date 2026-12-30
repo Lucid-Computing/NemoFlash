@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -21,7 +22,7 @@ def start():
     lines += ["The clients' verifier ISN'T ASKED here, only the unproved tool.", "began 1.0", "loaded in 12.1 s"]
     for i, ms in enumerate([90000] + [20000] * 9 + [50000] * 6):
         if i == 1:
-            lines.append("all is pinned after 60.0 s")
+            lines.append("all is pinned after 102.1 s")
         lines.append(f"batch {i}: {ms}.000 ms, 18435474 bytes (7.6 ms after the last line; "
                      "the cards' threads lost their CPUs for 0.0 ms)")
     lines += [f"/x/proofs/{i} is released: YES: 18435474 bytes, 4 checks, 8 requests, 0.3 s" for i in range(15)]
@@ -79,7 +80,6 @@ class Overhead(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp) / "overhead"
             shutil.copytree(report.DATA, directory)
-            self.assertEqual({p.name for p in directory.iterdir()}, set(report.STORED))
             with mock.patch.object(report, "DATA", directory):
                 for name in report.STORED:
                     path = directory / name
@@ -100,8 +100,13 @@ class Overhead(unittest.TestCase):
             good["rounds"][1] = old
 
     def test_only_card_memory_is_an_outcome(self):
-        for text, fits in (("torch.OutOfMemoryError: CUDA out of memory.", False), ("ValueError: No available memory for the cache blocks", False),
-                           ("MemoryError", True), ("MemoryError\nCUDA out of memory.", True), ("Killed: out of memory", True)):
+        card, wrap = "torch.OutOfMemoryError: CUDA out of memory. Tried", "\nRuntimeError: Engine core initialization failed. See"
+        for text, fits in (
+            (card, False), (card + "\nRuntimeError: Worker failed with error 'CUDA out of memory. Tried" + wrap, False),
+            ("(EngineCore pid=1) ValueError: No available memory for the cache blocks." + wrap, False),
+            ("MemoryError", True), ("MemoryError\n" + card, True), ("Killed: out of memory", True), (wrap, True),
+            (card + "\nFileNotFoundError: [Errno 2] No such file" + wrap, True), (card + "\nROW []", True),
+        ):
             with self.subTest(text=text), mock.patch.object(prefill.subprocess, "run") as worker:
                 worker.return_value = mock.Mock(returncode=1, stdout=text)
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -234,6 +239,11 @@ class Overhead(unittest.TestCase):
         log = start()
         with self.assertRaises(SystemExit):
             report.proving(log, 112)
+        middle = "/x/start0/15: a trial"
+        for extra in ("a trial gave ANOTHER proof", "/x/3 is WITHHELD: no", "HELD BACK", "REFUSED", "FAULT", "HALTED",
+                      "pinning crawls"):
+            with self.subTest(marker=extra), self.assertRaisesRegex(SystemExit, re.search("[A-Z]{4,}[A-Z ]*|pinning crawls", extra)[0].strip()):
+                report.proving(log.replace(middle, extra + "\n" + middle), 8)
         for extra in ("a trial gave ANOTHER proof", "/x/3 is WITHHELD: no", "HELD BACK", "REFUSED", "FAULT",
                       "HALTED", "pinning crawls", "loaded in 9 s", "began 2\nended 3.1 -9", "batch 5: 1.000 ms",
                       "/x/proofs/3 is released: YES: 1 bytes, 4 checks, 7 requests, 0.3 s", log.splitlines()[21]):
@@ -253,9 +263,25 @@ class Overhead(unittest.TestCase):
             self.assertIn(before, log)
             with self.subTest(before=before), self.assertRaises(SystemExit):
                 report.proving(log.replace(before, after, 1), 8)
-        late = log.replace("all is pinned after 60.0 s\n", "") + "\nall is pinned after 700.0 s"
-        with self.assertRaises(SystemExit):
-            report.proving(late, 8)
+        for before, after in (("loaded in 12.1", "loaded in -12.1"), ("pinned after 102.1", "pinned after 5.0"),
+                              ("pinned after 102.1", "pinned after 700.0"), ("8 requests, 0.3 s", "8 requests, ")):
+            with self.subTest(before=before, after=after), self.assertRaises(SystemExit):
+                report.proving(log.replace(before, after, 1), 8)
+        pin = "all is pinned after 102.1 s\n"
+        with self.assertRaisesRegex(SystemExit, "pinned"):
+            report.proving(log.replace(pin, "").replace("batch 2: 20000", pin + "batch 2: 20000"), 8)
+
+    def test_paths_may_hold_any_word(self):
+        for folder in ("/run 1/proofs", "/DEFAULT/proofs", "/x/REFUSED"):
+            with self.subTest(folder=folder):
+                self.assertEqual(report.proving(start().replace("/x/proofs", folder), 8)["seconds"], 20.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "with,comma and=equals"
+            shutil.copytree(report.DATA, directory)
+            (directory / ".DS_Store").write_bytes(b"")
+            with mock.patch.object(report, "DATA", directory), contextlib.redirect_stdout(io.StringIO()) as out:
+                report.main([])
+            self.assertIn("costs 32.8 times", out.getvalue())
 
     def test_best_reading_without_warmup(self):
         def read(rows):
@@ -292,10 +318,14 @@ class Overhead(unittest.TestCase):
         plain, free = report.without(base, trace)
         self.assertEqual(plain, 410)
         self.assertAlmostEqual(free, 820)
-        for change in (dict(steps=2048), dict(tokens=tokens // 3), dict(calls=[]), dict(seconds=3), dict(each=0),
+        one = dict(tokens=tokens // 3, each=3 / 820)  # a round alone, with totals that agree
+        for change in (dict(steps=2048), one, dict(calls=[]), dict(seconds=3), dict(each=0),
                        dict(calls=trace["calls"] * 2), dict(calls=[["AllReduce", 1, True, 0.1]])):
             with self.subTest(change=change), self.assertRaises(SystemExit):
                 report.without(base, trace | change)
+        for total in ("seconds", "each"):
+            with self.subTest(missing=total), self.assertRaises(KeyError):  # main() turns it into NO RESULT
+                report.without(base, {k: v for k, v in trace.items() if k != total})
 
     def test_replays_are_not_traced(self):
         seen = []

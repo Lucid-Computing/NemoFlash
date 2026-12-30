@@ -54,7 +54,8 @@ def proving(text, slots):
     need(slots in PROGRAMS and lines[one("PROGRAM ")] == f"PROGRAM {PROGRAMS[slots]}", "wrong batch program")
     load = f"REQUESTS {count * slots} in {count} batches of {slots}, {count * tokens} tokens"
     need(lines[one("REQUESTS ")] == load, "wrong load")
-    if bad := re.search(r"ANOTHER proof|WITHHELD|HELD BACK|REFUSED|FAULT|HALTED|pinning crawls", text):
+    said = re.sub(r"\S*/\S*", "", text)  # without the paths, which may hold any word
+    if bad := re.search(r"ANOTHER proof|WITHHELD|HELD BACK|REFUSED|FAULT|HALTED|pinning crawls", said):
         need(False, bad[0])
 
     one("The clients' verifier ISN'T ASKED here, only the unproved tool.")
@@ -75,11 +76,15 @@ def proving(text, slots):
          "expected one completed start with exit code 0")
     # Batches finish one after another, so loading and all of them fit between the two clock readings.
     clock = float(lines[end].split()[1]) - float(lines[begin].split()[1])
-    busy = float(lines[load].split()[2]) + sum(b["ms"] for b in times) / 1000
-    need(busy <= clock + 1 and clock <= int(lines[whole].split()[2]) + 1, "the times don't fit into the run")
-    need(one("all is pinned after") < batch[count + 1], "weights were not pinned before batch 1")
+    loaded = float(lines[load].split()[2])
+    pin = one("all is pinned after ")
+    pinned = float(lines[pin].split()[4])
+    need(0 < loaded and loaded + sum(b["ms"] for b in times) / 1000 <= clock + 1
+         and clock <= int(lines[whole].split()[2]) + 1, "the times don't fit into the run")
+    need(batch[count] < pin < batch[count + 1] and loaded < pinned <= loaded + times[0]["ms"] / 1000 + 1,
+         "weights were not pinned between batches 0 and 1")
 
-    releases = re.findall(r"^(\S+)/(\d+) is released: YES: (\d+) bytes, 4 checks, (\d+) requests, ", text, re.M)
+    releases = re.findall(r"^(.+)/(\d+) is released: YES: (\d+) bytes, 4 checks, (\d+) requests, \S+ s$", text, re.M)
     need(text.count("is released") == len(releases) == count and len({path for path, *_ in releases}) == 1,
          "expected one release per proof from one run")
     expected = {(str(i), str(times[i]["bytes"]), str(slots)) for i in range(count)}
@@ -146,28 +151,36 @@ PASSED (an unlisted verifier key, the safeguard on trust, state space drops old 
 NVLS was disabled after runs with it failed. With it vLLM may read faster, raising the factor at the same proving speed."""
 
 
+def kept(name):
+    """The stored file, read once, so that the numbers come from the bytes that were checked."""
+    data = (DATA / name).read_bytes()
+    if hashlib.sha256(data).hexdigest() != STORED[name]:
+        raise SystemExit(f"NO RESULT: {name} isn't the stored file")
+    return data.decode()
+
+
 def main(args):
     stored = not args
     if stored:
-        for name, digest in STORED.items():
-            if hashlib.sha256((DATA / name).read_bytes()).hexdigest() != digest:
-                raise SystemExit(f"NO RESULT: {name} isn't the stored file")
-        args = [f"{DATA}/prefill-2-1227T0124.jsonl,{DATA}/prefill-1227T1615.jsonl",
-                f"{DATA}/traffic-1227T0352.json", f"8={DATA}/m8-1227T1508.log", f"112={DATA}/m112-1227T1517.log"]
-    files, *logs = args
-    traffic = logs.pop(0) if logs and "=" not in logs[0] else None
-    if not logs:
-        raise SystemExit(__doc__)
-    names = files.split(",")
-    if len(names) not in (1, 2) or not all(names):
-        raise SystemExit("NO RESULT: name a first pass and optionally one --more pass")
-    base = reading(*(Path(name).read_text().splitlines() for name in names))
-    rows = [proving(Path(path).read_text(), int(n)) for n, path in (item.split("=", 1) for item in logs)]
+        first, more, traffic, m8, m112 = map(kept, STORED)
+        passes, logs = [first, more], [("8", m8), ("112", m112)]
+    else:
+        files, *logs = args
+        traffic = Path(logs.pop(0)).read_text() if logs and "=" not in logs[0] else None
+        if not logs:
+            raise SystemExit(__doc__)
+        names = files.split(",")
+        if len(names) not in (1, 2) or not all(names):
+            raise SystemExit("NO RESULT: name a first pass and optionally one --more pass")
+        passes = [Path(name).read_text() for name in names]
+        logs = [(n, Path(path).read_text()) for n, path in (item.split("=", 1) for item in logs)]
+    base = reading(*(text.splitlines() for text in passes))
+    rows = [proving(text, int(n)) for n, text in logs]
     if len({r["slots"] for r in rows}) != len(rows):
         raise SystemExit("NO RESULT: repeated prover batch size")
     notes = NOTES if stored else "The run notes apply only to the stored runs of 27 December 2026."
     if traffic:
-        plain, free = without(base, json.loads(Path(traffic).read_text()))
+        plain, free = without(base, json.loads(traffic))
         notes += (f"\nRemoving all estimated traffic time would take plain prefill from {plain:,.0f} to "
                   f"{free:,.0f} tokens a second ({free / plain:.2f} times). This rough estimate gives no bound.")
     print(*table(base, rows), "", notes, sep="\n")

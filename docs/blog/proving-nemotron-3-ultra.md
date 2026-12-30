@@ -430,7 +430,7 @@ Table 11 maps every job ID and log file referenced in this report to its locatio
 
 ### Reassembling and verifying from Discussion #71
 
-The [archive thread in Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) requires repository access. Open its replies to find parts 2–4. The first three chunks each contain 20,000,000 bytes. The last contains 11,854,631 bytes. Each ZIP adds 170 bytes.
+The [archive thread in Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) holds the four parts. Open its replies to find parts 2–4. The first three chunks each contain 20,000,000 bytes. The last contains 11,854,631 bytes. Each ZIP adds 170 bytes.
 
 **Table 12. Split proof archive files and SHA-256 digests in Discussion #71.**
 

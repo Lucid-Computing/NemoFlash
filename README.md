@@ -120,7 +120,7 @@ Rescaling 336,168 routed expert neuron pairs (0.27%) across 15 of 232 shards (ta
 
 ## Verify the proofs yourself
 
-The [attachment thread in Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) requires repository access. It contains both proofs, commitment proofs, receipts, selected run records, overhead logs and verification tools. Expand the replies for parts 2–4. The four ZIPs reassemble to `nemoflash-ultra-proofs.tar.gz` (71,854,631 bytes).
+The [attachment thread in Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) contains both proofs, commitment proofs, receipts, selected run records, overhead logs and verification tools. Expand the replies for parts 2–4. The four ZIPs reassemble to `nemoflash-ultra-proofs.tar.gz` (71,854,631 bytes).
 
 ### 1. Reassemble and verify the archive checksums
 

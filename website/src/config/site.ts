@@ -236,7 +236,7 @@ export const ZKML_LANDSCAPE = [
     params: '549.3B backbone (560.5B stored) / 55.0B active',
     precision: 'Native BF16 (0.27% reversible rescaling)',
     scope: 'All 60 FlashProve layers, 1K context, one generated token per request',
-    publicArtifact: 'Repository access required for the code and both proofs in Discussion #71',
+    publicArtifact: 'Code in this repository, both proofs in Discussion #71',
     speed: '200.7 s for one reply, 192 s for eight on 8×H200, including load',
     proofAndVerify: '18.4 MB per proof, about 25 s on CPU with Lean after setup',
     highlight: true,

@@ -101,8 +101,8 @@ const tocHeadings = [
           In the single-reply run on 24 December, running reply generation plus proving took
           <code>319.242 s</code> compared with <code>120.632 s</code> for the unproved control
           (<code>2.646×</code> including load). The writer took 118.569 s and the prover took
-          200.673 s. The control and writer spent about 5.3–5.4 s generating the reply, with
-          most of their time spent loading weights. Setup and CPU verification are separate.
+          200.673 s. The control and writer spent about 5.3–5.4 s generating the reply. The
+          rest includes loading weights and the safeguard’s own pass. Setup and CPU verification are separate.
           The <strong>32.8×</strong> and <strong>48.9×</strong> measurements instead compare
           steady-state proving throughput on supplied tokens with vLLM prefill.
         </p>

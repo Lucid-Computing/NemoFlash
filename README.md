@@ -76,7 +76,7 @@ In internal cross-host replay on a third Lucid-operated machine (Machine-C, x86-
 
 ### One-request wall time and separate throughput measurements
 
-On 24 December, the matched single-request control took 120.632 s. Writing the reply took 118.569 s and proving it took 200.673 s, for a combined 319.242 s or **2.646×** the control. Each command loaded weights. The control and writer spent about 113–115 s loading weights and 5.3–5.4 s generating the reply. This wall-time ratio excludes setup and CPU verification and cannot isolate proving cost.
+On 24 December, the matched single-request control took 120.632 s. Writing the reply took 118.569 s and proving it took 200.673 s, for a combined 319.242 s or **2.646×** the control. Each command loaded weights. The control and writer spent 5.3–5.4 s generating the reply and about 113–115 s on everything else, which includes loading weights and the safeguard's own pass. This wall-time ratio excludes setup and CPU verification and cannot isolate proving cost.
 
 On 27 December, Machine-A ran 15 synthetic batches **at each batch size**. Each slot contained 501 prompt tokens and 500 supplied reply tokens. Throughput counts these 1,001 tokens and excludes 23 safeguard positions. We compared the prover with BF16 vLLM prefill on the same eight H200s (8,192-token steps, TP=8, EP on, eager execution, NVLS off). These ratios describe sustained throughput. They do not measure the latency of generating and proving a reply.
 

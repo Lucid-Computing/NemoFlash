@@ -8,11 +8,14 @@ out/runs/<run-id>/MANIFEST.json, valid against schemas/manifest.schema.json:
   ID=$(python3 tools/manifest.py id --machine P1 --step commit --target ultra-bf16)
   mkdir -p "$NEMOFLASH_OUT/logs"
   LOG="$NEMOFLASH_OUT/logs/$ID.log"
-  test ! -e "$LOG" &&
   python3 tools/manifest.py begin "$ID" --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command> && {
     nohup sh -c 'sh -c "$1"; printf "\\nexit code %s\\n" "$?"' run '<command>' > "$LOG" 2>&1 &
     python3 tools/manifest.py watch "$ID" --pid $! &    # peak RSS of the tree and peak HBM per card
+    echo "started $ID"
   }
+
+Only after it has said "started":
+
   tail -n 2 "$LOG"
   python3 tools/manifest.py end "$ID"                # after the process has exited
 
@@ -264,12 +267,24 @@ def owner(run_id: str):
         yield
 
 
+def sampling(run_id: str) -> bool:
+    """Is a sampler still at work? It may have a gap to report after the process has ended."""
+    marker = path_of(run_id).with_name(".sampler")
+    if not marker.exists():
+        return False
+    with marker.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
 def settled(run_id: str) -> None:
-    """After the process has ended, let its sampler write the last sample, so that a gap in it isn't lost."""
-    lock = path_of(run_id).with_name(".sampler")
-    if lock.exists() and not watching(run_id):
-        with lock.open("a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
+    """Give the sampler of an ended process time for its last sample. finish() and halt() refuse a live one."""
+    deadline = time.monotonic() + PATIENCE
+    while sampling(run_id) and not watching(run_id) and time.monotonic() < deadline:
+        time.sleep(0.1)
 
 
 def write(m: dict) -> None:
@@ -297,6 +312,9 @@ def running_heavy(machine: str) -> list[str]:
 
 
 def begin(a) -> int:
+    if (log := OUT / "logs" / f"{a.run_id}.log").exists():  # so the default log can't be an older run's
+        print(f"manifest: {log} exists; a run takes a new id and a new log", file=sys.stderr)
+        return 1
     if path_of(a.run_id).exists():
         print(f"manifest: {path_of(a.run_id)} exists; a resumed run takes a new id and --resumes", file=sys.stderr)
         return 1
@@ -392,11 +410,13 @@ def watching(run_id: str) -> bool:
 
 
 HBM_GAP = "HBM sampling incomplete"
+PATIENCE = 75  # seconds: a query may take 60, and the sampler sleeps 10 between two
+LAG = 0.02  # seconds: a file's time is taken from the kernel's last tick, so it may lie before the clock's
 
 
 def watch(a) -> int:
     with path_of(a.run_id).with_name(".sampler").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH)  # settled() waits for it
+        fcntl.flock(lock, fcntl.LOCK_SH)  # held until the last sample is written, see sampling()
         return _watch(a)
 
 
@@ -466,8 +486,8 @@ def finish(a, *, ended: datetime | None = None) -> tuple[int, dict | None]:
         print(f"manifest: {a.run_id} already ended as {m['status']}", file=sys.stderr)
         return 1, None
     log = log_of(a)
-    if watching(a.run_id):
-        print(f"manifest: {a.run_id} still has a live process", file=sys.stderr)
+    if watching(a.run_id) or sampling(a.run_id):
+        print(f"manifest: {a.run_id} still has a live process or sampler", file=sys.stderr)
         return 3, None
     code, last = tail(log) if log.exists() else (None, None)
     if code is None:
@@ -480,13 +500,14 @@ def finish(a, *, ended: datetime | None = None) -> tuple[int, dict | None]:
     # For manual runs the wrapper's last write is the exit marker.
     ended = ended or datetime.fromtimestamp(log.stat().st_mtime, timezone.utc)
     wall = (ended - start).total_seconds()
-    if wall < 0:
+    if wall < -LAG:
         print("manifest: log predates the run", file=sys.stderr)
         return 1, None
+    wall = max(wall, 0)
     hours = wall / 3600
     # Earlier manifests recorded only host size and the optional JOBS override.
     cores = int(m["hardware"].get("allocated_cpus") or m.get("env", {}).get("JOBS") or m["hardware"].get("cores") or 0)
-    m |= {"ended_at": stamp(ended), "wall_seconds": round(wall, 1),
+    m |= {"ended_at": stamp(max(ended, start)), "wall_seconds": round(wall, 1),
           "exit_code": code, "last_line": last,
           "status": "done" if code == 0 else "failed", "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
           "gpu_hours": round(hours * len(m["hardware"]["gpus"]), 3), "cpu_core_hours": round(hours * cores, 3)}
@@ -535,14 +556,14 @@ def halt(a) -> int:
     if not a.confirmed_stopped:
         print("manifest: confirm the job and its children stopped before using --confirmed-stopped", file=sys.stderr)
         return 1
-    if m["status"] not in ACTIVE or watching(a.run_id):
-        print(f"manifest: {a.run_id} has already ended or its process is still alive", file=sys.stderr)
+    if m["status"] not in ACTIVE or watching(a.run_id) or sampling(a.run_id):
+        print(f"manifest: {a.run_id} has already ended or its process or sampler is still alive", file=sys.stderr)
         return 1
     log = log_of(a)
     if not log.is_file() and not a.no_log:
         print("manifest: missing log, supply --log FILE or explicitly confirm --no-log", file=sys.stderr)
         return 1
-    predates = log.exists() and log.stat().st_mtime < datetime.fromisoformat(m["started_at"].replace("Z", "+00:00")).timestamp()
+    predates = log.exists() and log.stat().st_mtime + LAG < datetime.fromisoformat(m["started_at"].replace("Z", "+00:00")).timestamp()
     if log.exists() and not predates and tail(log)[0] is not None:
         print("manifest: log has an exit code, use end", file=sys.stderr)
         return 1

@@ -16,7 +16,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -343,6 +343,25 @@ class Life(unittest.TestCase):
         self.assertEqual(m["status"], "done")
         self.assertIn(manifest.HBM_GAP, m["notes"])
 
+    def test_end_refuses_when_the_process_ends_between_two_looks(self):
+        run = "20261220T120027Z-P2-test-between"
+        self.assertEqual(self.begin(run), 0)
+        self.log(run, "exit code 0\n")
+        for cmd in (["end", run], ["halt", run, "--confirmed-stopped"]):
+            with mock.patch.object(manifest, "sampling", return_value=True), \
+                    mock.patch.object(manifest, "watching", side_effect=[True, False]):
+                self.assertNotEqual(quiet(manifest.main, cmd), 0)
+            self.assertEqual(manifest.read(run)["status"], "running")
+        self.assertEqual(quiet(manifest.main, ["end", run]), 0)
+
+    def test_a_starting_sampler_does_not_hold_end_for_the_whole_run(self):
+        run = "20261220T120028Z-P2-test-starting"
+        self.assertEqual(self.begin(run), 0)
+        looks = iter([False, True, True])  # the sampler writes the process down after it has taken its lock
+        with mock.patch.object(manifest, "sampling", return_value=True), \
+                mock.patch.object(manifest, "watching", side_effect=lambda run_id: next(looks)):
+            self.assertEqual(quiet(manifest.main, ["end", run]), 3)
+
     def test_live_process_blocks_early_release_even_if_sampling_failed(self):
         run = "20261220T120017Z-P2-test-live"
         self.assertEqual(self.begin(run, "--heavy"), 0)
@@ -391,6 +410,44 @@ class Life(unittest.TestCase):
         self.assertEqual(manifest.read(run)["status"], "running")
         self.assertEqual(quiet(manifest.main, ["end", run]), 0)
         self.assertEqual(manifest.read(run)["status"], "failed")
+
+    def test_begin_refuses_an_older_log(self):
+        run = "20261220T120029Z-P2-test-older"
+        self.log(run, "old result\nexit code 0\n")
+        self.assertEqual(self.begin(run), 1)
+        self.assertFalse(manifest.path_of(run).exists())
+
+    def test_a_log_from_the_kernels_last_tick_counts(self):
+        run = "20261220T120030Z-P2-test-tick"
+        self.assertEqual(self.begin(run), 0)
+        self.log(run, "exit code 0\n")
+        begun = datetime.fromisoformat(manifest.read(run)["started_at"].replace("Z", "+00:00")).timestamp()
+        os.utime(manifest.OUT / "logs" / f"{run}.log", (begun - 0.004,) * 2)
+        self.assertEqual(quiet(manifest.main, ["end", run]), 0)
+        m = manifest.read(run)
+        self.assertEqual((m["wall_seconds"], m["ended_at"]), (0, m["started_at"]))
+
+    def test_a_stuck_sampler_is_refused_in_time(self):
+        run = "20261220T120031Z-P2-test-stuck"
+        self.assertEqual(self.begin(run), 0)
+        self.log(run, "exit code 0\n")
+        with mock.patch.object(manifest, "PATIENCE", 0.2), mock.patch.object(manifest, "sampling", return_value=True):
+            self.assertEqual(quiet(manifest.main, ["end", run]), 3)
+        self.assertEqual(manifest.read(run)["status"], "running")
+
+    def test_the_documented_start_does_nothing_after_a_refusal(self):
+        text = (ROOT / "rfcs/0016-operations-and-provenance.md").read_text()
+        start = text[text.index("export NEMOFLASH_OUT="):].split("```")[0]
+        run = "20261220T120032Z-P2-test-twice"
+        start = (start.replace("/absolute/path/to/out", str(manifest.OUT)).replace("python3 tools/", f"{sys.executable} {ROOT}/tools/")
+                 .replace("<step> --machine P1", "test --machine P2").replace("<sha> [--heavy] [--secret-log]", self.fork)
+                 .replace("-- <command>", "-- true").replace("<command>", "echo NEW"))
+        self.log(run, "OLD\nexit code 0\n")
+        out = subprocess.run(["bash", "-c", start], env=os.environ | {"ID": run}, capture_output=True, text=True)
+        self.assertNotIn("started", out.stdout)
+        self.assertIn("exists", out.stderr)
+        self.assertEqual((manifest.OUT / "logs" / f"{run}.log").read_text(), "OLD\nexit code 0\n")
+        self.assertFalse(manifest.path_of(run).exists())
 
     def test_log_predating_run_cannot_complete_it_or_block_recovery(self):
         run = "20261220T120025Z-P2-test-stale"

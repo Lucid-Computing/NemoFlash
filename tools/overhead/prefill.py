@@ -4,6 +4,8 @@
 
 Use the local NVIDIA checkpoint and at least 512 requests from texts.py.
 The second pass (--more) tries plain communication at six step sizes.
+Timed workers exclude inherited traffic tracing and reset the three plain
+communication switches before applying each setting. Use traffic.py for tracing.
 """
 import json
 import math
@@ -111,8 +113,13 @@ def rounds(model, requests, steps, safe):
 
 def attempt(model, requests, steps, safe):
     cmd = [sys.executable, "-B", "-u", __file__, "--one", model, requests, str(steps), str(int(safe))]
+    env = os.environ | ENV
+    for key in (*PLAIN, "NCCL_DEBUG", "NCCL_DEBUG_SUBSYS", "NCCL_DEBUG_FILE"):
+        env.pop(key, None)
+    if safe:
+        env.update(PLAIN)
     p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                       text=True, env=os.environ | ENV | (PLAIN if safe else {}))
+                       text=True, env=env)
     print(p.stdout, flush=True)
     rows = [line[4:] for line in p.stdout.splitlines() if line.startswith("ROW ")]
     if p.returncode == 0 and len(rows) == 1:

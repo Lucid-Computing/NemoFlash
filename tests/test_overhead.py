@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -11,7 +12,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from overhead import report, same, traffic
+from overhead import prefill, report, same, traffic
 
 
 def start():
@@ -35,6 +36,21 @@ def row(steps, *rates, safe=False):
 
 
 class Overhead(unittest.TestCase):
+    def test_timing_workers_do_not_inherit_the_traffic_trace_or_plain_mode(self):
+        trace = dict(NCCL_DEBUG="INFO", NCCL_DEBUG_SUBSYS="COLL", NCCL_DEBUG_FILE="/example/trace")
+        previous = trace | prefill.PLAIN | {"CUDA_VISIBLE_DEVICES": "0,1", "NCCL_NVLS_ENABLE": "1"}
+        with mock.patch.dict(os.environ, previous), mock.patch.object(prefill.subprocess, "run") as worker:
+            worker.return_value = mock.Mock(returncode=0, stdout="ROW []\n")
+            for plain in (True, False):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    prefill.attempt("checkpoint", "requests", 8192, plain)
+                env = worker.call_args.kwargs["env"]
+                self.assertFalse(trace.keys() & env.keys())
+                self.assertEqual({k: env[k] for k in prefill.PLAIN if k in env}, prefill.PLAIN if plain else {})
+                self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "0,1")
+                self.assertEqual(env["NCCL_NVLS_ENABLE"], "0")
+                self.assertTrue(previous.items() <= os.environ.items())
+
     def test_stored_runs(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             report.main([])

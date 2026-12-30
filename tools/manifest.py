@@ -8,9 +8,11 @@ out/runs/<run-id>/MANIFEST.json, valid against schemas/manifest.schema.json:
   ID=$(python3 tools/manifest.py id --machine P1 --step commit --target ultra-bf16)
   mkdir -p "$NEMOFLASH_OUT/logs"
   LOG="$NEMOFLASH_OUT/logs/$ID.log"
-  python3 tools/manifest.py begin "$ID" --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command>
-  nohup sh -c 'sh -c "$1"; printf "\\nexit code %s\\n" "$?"' run '<command>' > "$LOG" 2>&1 &
-  python3 tools/manifest.py watch "$ID" --pid $! &    # peak RSS of the tree and peak HBM per card
+  test ! -e "$LOG" &&
+  python3 tools/manifest.py begin "$ID" --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command> && {
+    nohup sh -c 'sh -c "$1"; printf "\\nexit code %s\\n" "$?"' run '<command>' > "$LOG" 2>&1 &
+    python3 tools/manifest.py watch "$ID" --pid $! &    # peak RSS of the tree and peak HBM per card
+  }
   tail -n 2 "$LOG"
   python3 tools/manifest.py end "$ID"                # after the process has exited
 
@@ -227,8 +229,12 @@ def environment() -> dict:
     return {k: os.environ[k] for k in ENV_ALLOWED if k in os.environ}
 
 
+def stamp(t: datetime) -> str:
+    return t.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return stamp(datetime.now(timezone.utc))
 
 
 # --- the manifest's life -----------------------------------------------------------------------------
@@ -256,6 +262,14 @@ def owner(run_id: str):
         except BlockingIOError:
             raise ValueError(f"{run_id} has an active capture or another finalizer") from None
         yield
+
+
+def settled(run_id: str) -> None:
+    """After the process has ended, let its sampler write the last sample, so that a gap in it isn't lost."""
+    lock = path_of(run_id).with_name(".sampler")
+    if lock.exists() and not watching(run_id):
+        with lock.open("a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
 
 
 def write(m: dict) -> None:
@@ -377,7 +391,16 @@ def watching(run_id: str) -> bool:
     return saved == process(saved["pid"])
 
 
+HBM_GAP = "HBM sampling incomplete"
+
+
 def watch(a) -> int:
+    with path_of(a.run_id).with_name(".sampler").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)  # settled() waits for it
+        return _watch(a)
+
+
+def _watch(a) -> int:
     with locked():
         m = read(a.run_id)
         if m["status"] not in ACTIVE:
@@ -409,9 +432,8 @@ def watch(a) -> int:
             if m["status"] not in ACTIVE:
                 return int(incomplete)
             m["peak_rss_bytes"] = max(m["peak_rss_bytes"] or 0, rss)
-            warning = "HBM sampling incomplete"
-            if incomplete and warning not in m.get("notes", ""):
-                m["notes"] = "; ".join(filter(None, [m.get("notes"), warning]))
+            if incomplete and HBM_GAP not in m.get("notes", ""):
+                m["notes"] = "; ".join(filter(None, [m.get("notes"), HBM_GAP]))
             if hbm is not None:
                 old = m["peak_hbm_bytes"] or [0] * len(hbm)
                 m["peak_hbm_bytes"] = [max(x, y) for x, y in zip(old, hbm)] if len(old) == len(hbm) else hbm
@@ -429,13 +451,21 @@ def tail(log: Path) -> tuple[int | None, str | None]:
     return None, lines[-1] if lines else None
 
 
+def log_of(a) -> Path:
+    default = OUT / "logs" / f"{a.run_id}.log"
+    log = Path(a.log) if a.log else default
+    if default.exists() and (getattr(a, "no_log", False) or a.log and not default.samefile(log)):
+        raise ValueError("the default log exists, use that log")
+    return log
+
+
 def finish(a, *, ended: datetime | None = None) -> tuple[int, dict | None]:
     """The finished record of a run, checked but not written, so that a caller can check more first."""
     m = read(a.run_id)
     if m["status"] not in ACTIVE:
         print(f"manifest: {a.run_id} already ended as {m['status']}", file=sys.stderr)
         return 1, None
-    log = Path(a.log) if a.log else OUT / "logs" / f"{a.run_id}.log"
+    log = log_of(a)
     if watching(a.run_id):
         print(f"manifest: {a.run_id} still has a live process", file=sys.stderr)
         return 3, None
@@ -456,7 +486,7 @@ def finish(a, *, ended: datetime | None = None) -> tuple[int, dict | None]:
     hours = wall / 3600
     # Earlier manifests recorded only host size and the optional JOBS override.
     cores = int(m["hardware"].get("allocated_cpus") or m.get("env", {}).get("JOBS") or m["hardware"].get("cores") or 0)
-    m |= {"ended_at": ended.strftime("%Y-%m-%dT%H:%M:%SZ"), "wall_seconds": round(wall, 1),
+    m |= {"ended_at": stamp(ended), "wall_seconds": round(wall, 1),
           "exit_code": code, "last_line": last,
           "status": "done" if code == 0 else "failed", "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
           "gpu_hours": round(hours * len(m["hardware"]["gpus"]), 3), "cpu_core_hours": round(hours * cores, 3)}
@@ -508,11 +538,7 @@ def halt(a) -> int:
     if m["status"] not in ACTIVE or watching(a.run_id):
         print(f"manifest: {a.run_id} has already ended or its process is still alive", file=sys.stderr)
         return 1
-    default = OUT / "logs" / f"{a.run_id}.log"
-    log = Path(a.log) if a.log else default
-    if default.exists() and (a.no_log or a.log and not default.samefile(log)):
-        print("manifest: the default log exists, use that log", file=sys.stderr)
-        return 1
+    log = log_of(a)
     if not log.is_file() and not a.no_log:
         print("manifest: missing log, supply --log FILE or explicitly confirm --no-log", file=sys.stderr)
         return 1
@@ -546,7 +572,8 @@ def cost(a) -> int:
         # that affect the totals and refuse contradictory copies of a run.
         key = (m.get("milestone", "-"), m["hardware"]["machine"], m["step"])
         source = m["hardware"].get("cpu_count_source")
-        entry = (key, m["status"], m.get("gpu_hours"), m.get("cpu_core_hours"), source)
+        entry = (key, m["status"], m.get("gpu_hours"), m.get("cpu_core_hours"), source,
+                 m["hardware"].get("allocated_cpus"), m.get("wall_seconds"))
         if m["run_id"] in seen:
             if seen[m["run_id"]] != entry:
                 print(f"manifest: conflicting cost records for {m['run_id']}", file=sys.stderr)
@@ -658,6 +685,8 @@ def main(argv: list[str]) -> int:
         try:
             if a.cmd == "watch":
                 return watch(a)
+            if a.cmd in ("end", "halt"):
+                settled(a.run_id)
             with locked():
                 if a.cmd == "begin":
                     return begin(a)

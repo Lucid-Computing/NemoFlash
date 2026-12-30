@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -314,6 +315,34 @@ class Life(unittest.TestCase):
         self.assertEqual((m["peak_rss_bytes"], m["peak_hbm_bytes"]), (999, [123]))
         self.assertIn("HBM sampling incomplete", m["notes"])
 
+    def test_end_waits_for_a_late_gap(self):
+        run = "20261220T120026Z-P2-test-late"
+        with mock.patch.object(manifest, "gpus", return_value=good()["hardware"]["gpus"][:1]):
+            self.assertEqual(self.begin(run), 0)
+        self.log(run, "exit code 0\n")
+        p = manifest.process(os.getpid())
+        asked, answer, alive = threading.Event(), threading.Event(), [p]
+
+        def query():
+            asked.set()
+            answer.wait(10)
+            raise subprocess.TimeoutExpired("gpu", 1)
+
+        with mock.patch.object(manifest, "process", side_effect=lambda pid: alive[0]), \
+                mock.patch.object(manifest, "hbm_used", side_effect=query), ThreadPoolExecutor(max_workers=2) as workers, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            sampler = workers.submit(manifest.main, ["watch", run, "--pid", str(os.getpid()), "--every", "0"])
+            self.assertTrue(asked.wait(10))
+            alive[0] = None  # the process ends while the sampler still waits for nvidia-smi
+            end = workers.submit(manifest.main, ["end", run])
+            with self.assertRaises(TimeoutError):
+                end.result(timeout=0.3)
+            answer.set()
+            self.assertEqual((sampler.result(10), end.result(10)), (1, 0))
+        m = manifest.read(run)
+        self.assertEqual(m["status"], "done")
+        self.assertIn(manifest.HBM_GAP, m["notes"])
+
     def test_live_process_blocks_early_release_even_if_sampling_failed(self):
         run = "20261220T120017Z-P2-test-live"
         self.assertEqual(self.begin(run, "--heavy"), 0)
@@ -357,6 +386,9 @@ class Life(unittest.TestCase):
         other = manifest.OUT / "partial"
         other.write_text("unrelated log")
         self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--log", str(other)]), 1)
+        other.write_text("unrelated log\nexit code 0\n")
+        self.assertEqual(quiet(manifest.main, ["end", run, "--log", str(other)]), 1)
+        self.assertEqual(manifest.read(run)["status"], "running")
         self.assertEqual(quiet(manifest.main, ["end", run]), 0)
         self.assertEqual(manifest.read(run)["status"], "failed")
 
@@ -364,8 +396,10 @@ class Life(unittest.TestCase):
         run = "20261220T120025Z-P2-test-stale"
         self.assertEqual(self.begin(run, "--heavy"), 0)
         self.log(run, "stale result\nexit code 0\n")
-        os.utime(manifest.OUT / "logs" / f"{run}.log", (1, 1))
-        self.assertEqual(quiet(manifest.main, ["end", run]), 1)
+        begun = datetime.fromisoformat(manifest.read(run)["started_at"].replace("Z", "+00:00")).timestamp()
+        for before in (begun - 0.1, 1):
+            os.utime(manifest.OUT / "logs" / f"{run}.log", (before, before))
+            self.assertEqual(quiet(manifest.main, ["end", run]), 1)
         self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped"]), 0)
         self.assertEqual(manifest.read(run)["status"], "halted")
         self.assertIn("log predates run", manifest.read(run)["notes"])
@@ -387,7 +421,7 @@ class Life(unittest.TestCase):
         hw = m["hardware"]
         self.assertEqual((hw["cores"], hw["allocated_cpus"], hw["cpu_count_source"]), (192, 64, "SLURM_CPUS_ON_NODE"))
         self.assertEqual((m["wall_seconds"], m["cpu_core_hours"]), (28.0, 0.498))
-        self.assertEqual(m["ended_at"], (start + timedelta(seconds=28)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        self.assertEqual(m["ended_at"], manifest.stamp(start + timedelta(seconds=28)))
         hw.pop("cpu_count_source")
         self.assertTrue(manifest.validate(m))
 
@@ -430,11 +464,13 @@ class Life(unittest.TestCase):
             self.assertEqual(manifest.main(cmd), 0)
         self.assertIn("| all | all | all | 1 | 0.8 |", table.getvalue())
 
-        saved.write_text(json.dumps(run | {"gpu_hours": 42}))
-        with contextlib.redirect_stdout(io.StringIO()) as table, contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(manifest.main(cmd), 1)
-        self.assertEqual(table.getvalue(), "")
-        self.assertIn(run["run_id"], err.getvalue())
+        for change in ({"gpu_hours": 42}, {"wall_seconds": 1.0}, {"hardware": run["hardware"] | {"allocated_cpus": 1}}):
+            saved.write_text(json.dumps(run | change))
+            with self.subTest(change=change), contextlib.redirect_stdout(io.StringIO()) as table, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(manifest.main(cmd), 1)
+            self.assertEqual(table.getvalue(), "")
+            self.assertIn(run["run_id"], err.getvalue())
 
     def test_new_id(self):
         out = io.StringIO()

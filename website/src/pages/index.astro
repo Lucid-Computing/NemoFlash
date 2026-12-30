@@ -31,7 +31,8 @@ const researchNotes = getAllResearchNotes();
           request, then for a batch of eight. Each proof covers all 108 backbone blocks of
           Nemotron 3 Ultra (<strong>549.3B parameters, 55.0B active per token</strong>).
           Each passed CPU verification with Lean on two Lucid machines.
-          The first proof hides the weights. The second uses a published weight key.
+          The first used FlashProve’s weight-hiding mode with a secret key. Its hiding theorem
+          covers the prover defined in Lean, not the GPU code. The second used a published weight key.
           Linking the committed weights to NVIDIA’s release still relies on Lucid’s records.
         </p>
 
@@ -88,7 +89,7 @@ const researchNotes = getAllResearchNotes();
             <span class="receipt-label">Bundle Archive</span>
             <span class="receipt-val">
               <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
-                Discussion #{SITE_CONFIG.discussionsNumber} (4 ZIPs, access required)
+                Discussion #{SITE_CONFIG.discussionsNumber} (4 ZIPs)
               </a>
             </span>
           </li>

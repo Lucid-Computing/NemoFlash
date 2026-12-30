@@ -65,8 +65,8 @@ const pinRows = [
   { name: 'Proof 2: model commitment (--published key)', value: PROOFS.eightReplies.modelCommitment },
   { name: 'Upstream FlashProve commit (v0.20.0)', value: SITE_CONFIG.pins.upstreamCommit },
   { name: 'Fork commit (27 patches; Proof 2 adds verify/published.patch)', value: SITE_CONFIG.pins.forkCommit },
-  { name: 'Source 232-shard NVIDIA manifest (rev 77df655d)', value: SITE_CONFIG.pins.sourceManifestSha256 },
-  { name: 'Derived 232-shard rescaled manifest (RFC 0018)', value: SITE_CONFIG.pins.derivedManifestSha256 },
+  { name: 'Source 232-file NVIDIA manifest (rev 77df655d)', value: SITE_CONFIG.pins.sourceManifestSha256 },
+  { name: 'Derived 232-file rescaled manifest (RFC 0018)', value: SITE_CONFIG.pins.derivedManifestSha256 },
   { name: 'Lean check.sh suite replay sum (3,428 files)', value: SITE_CONFIG.pins.leanSuiteSum },
 ];
 ---
@@ -86,7 +86,7 @@ const pinRows = [
           <code>nemoflash-ultra-proofs.tar.gz</code> (71.85 MB, 130 checksummed files) and posted in
           <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
             GitHub Discussion #{SITE_CONFIG.discussionsNumber}
-          </a>. Access to the private repository is required. Choose the 3-minute Docker <code>--quick</code> check (generic IOP consistency on
+          </a>. Choose the 3-minute Docker <code>--quick</code> check (generic IOP consistency on
           Anthropic’s unchanged binaries, trusting the bundle’s verifier key) or the full x86-64
           Linux + Lean reproduction that audits the Lean suite and derives the verifier key from
           scratch.

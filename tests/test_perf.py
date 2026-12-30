@@ -131,6 +131,17 @@ class Records(unittest.TestCase):
         table = quiet(perf.main, ["table", str(self.out)])[1]
         self.assertIn("| ultra-bf16 | no room for vLLM | P1 | 3 | 90.0 | 85.0-120.0 |", table)
 
+    def test_a_gap_in_sampling_leaves_the_peak_out(self):
+        self.assertEqual(self.start(0, 20.0)[0], 0)
+        path = next(self.tmp.glob("*-P1-perf-*.json"))
+        m = json.loads(path.read_text())
+        path.write_text(json.dumps(m | {"notes": "one; " + perf.manifest.HBM_GAP}))
+        self.out.unlink()
+        args = ["record", str(path.with_suffix(".log")), "--manifest", str(path), "--key", "ultra-bf16", "--key-pin", PIN,
+                "--requests", "112", "--tokens-per-request", "996", "--baseline-a", "9090", "--out", str(self.out)]
+        self.assertEqual(quiet(perf.main, args)[0], 0)
+        self.assertEqual(perf.read_records(self.out)[0]["peak_hbm_gb"], [])
+
     def test_never_rounds_up(self):
         tokens = 112 * 996
         for i in range(3):

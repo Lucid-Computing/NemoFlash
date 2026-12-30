@@ -116,7 +116,7 @@ def make_record(a) -> dict:
     p = rate(batches, tokens, a.length_key, a.gpus)
     proof = [Path(f).stat().st_size for f in a.proof_files] if a.proof_files else [b["bytes"] for b in batches]
     over = lambda base: None if base is None else base / p["rate_tok_s_gpu"]  # prover time / prefill time
-    hbm = m.get("peak_hbm_bytes")
+    hbm = None if manifest.HBM_GAP in (m.get("notes") or "") else m.get("peak_hbm_bytes")  # with a gap it is only a lower bound
     rec = {
         "run_id": m["run_id"], "manifest": str(a.manifest), "fork_commit": m["fork_commit"],
         "upstream_pin": m["upstream_pin"], "key": a.key, "key_pin": a.key_pin, "machine": m["hardware"]["machine"],

@@ -342,8 +342,8 @@ def process_interval(path, m, started, ended):
             "process timing disagrees with manifest")
     before, after = timestamp(t, "started_at"), timestamp(t, "ended_at")
     start, end = t["start_ns"], t["end_ns"]
-    # manifest.now truncates to seconds. end() measures from that truncated
-    # start and rounds the wall to 0.1 s. Allow 10 ms between clock samples, and
+    # manifest.now truncates to milliseconds, and to seconds in older records.
+    # end() measures from that truncated start and rounds the wall to 0.1 s. Allow 10 ms between clock samples, and
     # 500 ppm for a wall clock that the host slews during hours of setup.
     require(type(start) is int and type(end) is int and 0 <= start < end
             and started <= before < after < ended + timedelta(seconds=1)

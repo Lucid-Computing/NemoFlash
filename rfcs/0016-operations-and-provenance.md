@@ -66,18 +66,20 @@ This RFC turns that discipline into runbooks for each step on P1 and P2: machine
 export NEMOFLASH_OUT=/absolute/path/to/out
 mkdir -p "$NEMOFLASH_OUT/logs"
 LOG="$NEMOFLASH_OUT/logs/$ID.log"
-python3 tools/manifest.py begin "$ID" --step <step> --machine P1 --fork-commit <sha> [--heavy] [--secret-log] -- <command>
-nohup sh -c 'sh -c "$1"; printf "\nexit code %s\n" "$?"' run '<command>' > "$LOG" 2>&1 &
-python3 tools/manifest.py watch "$ID" --pid $! &
+test ! -e "$LOG" &&
+python3 tools/manifest.py begin "$ID" --step <step> --machine P1 --fork-commit <sha> [--heavy] [--secret-log] -- <command> && {
+  nohup sh -c 'sh -c "$1"; printf "\nexit code %s\n" "$?"' run '<command>' > "$LOG" 2>&1 &
+  python3 tools/manifest.py watch "$ID" --pid $! &
+}
 tail -n 2 "$LOG"
 python3 tools/manifest.py end "$ID"  # after the process exits
 ```
 
 - This is upstream's pattern [up: `AGENTS.md:18-23`] wrapped by `tools/manifest.py`, a new tool of this repository [ours].
-- [ours] Run `begin` and the command in the same allocation. Use one absolute `NEMOFLASH_OUT` per machine across all checkouts. File locks cover only that directory. A heavy run requires an absolute path. Stop if `begin` fails.
+- [ours] Run `begin` and the command in the same allocation. Use one absolute `NEMOFLASH_OUT` per machine across all checkouts. File locks cover only that directory. A heavy run requires an absolute path. The command starts only if `begin` succeeds and the log is new.
 - [ours] For the one-request experiment use `tools/time_stage.py` in place of the wrapper, sampler and `end`. It checks the recorded CPU count and source, the allow-listed environment variables and the exact command. It owns finalization until the capture ends.
 - A sampler (`tools/manifest.py watch $ID --pid $!`, started after the `nohup` line, since `begin` runs before the command has a process) records peak RSS of the process tree and peak HBM per card every 10 s, from `/proc` and `nvidia-smi --query-gpu=memory.used`. A process that has ended but is not yet reaped counts as ended.
-- [ours] After a failed HBM query the sampler continues recording RSS and retries HBM at the next interval. It marks HBM samples incomplete and returns a failure to the timing helper. The resulting HBM maximum is only a lower bound. Omit it from measured peak claims.
+- [ours] After a failed HBM query the sampler continues recording RSS and retries HBM at the next interval. It marks HBM samples incomplete and returns a failure to the timing helper. The resulting HBM maximum is only a lower bound, and `tools/perf.py` leaves it out of its records. After the process has ended, `end` and `halt` wait for the sampler's last sample.
 - `end` requires a newline-terminated `exit code N` as the last non-empty line. It refuses a live tracked process, an active timing capture or a run that has already ended.
 - `begin` refuses a `setup` or `prove` run without `--heavy` and `--secret-log`. `abandon` closes the manifest of a command that never started, so that it doesn't hold the machine.
 - **One heavy run per machine**, because "two don't fit in memory" [up: `AGENTS.md:18`]. Admission and sampler updates use a file lock under `out/runs`. Both running and resumed heavy runs hold the machine. The sampler records the PID, boot digest and process start ticks in a local `.process` file outside the manifest.

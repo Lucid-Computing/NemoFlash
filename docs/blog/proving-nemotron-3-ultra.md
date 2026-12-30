@@ -515,6 +515,7 @@ echo "Work directory: $W"
 git clone https://github.com/Lucid-Computing/NemoFlash
 cd NemoFlash
 git checkout 7edea68fb7ae092c4d25ed5c42e3917a63711c1e
+unset GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL  # they would change the fork's commit ID
 python3 tools/fork.py materialize "$W/fork"
 cd "$W/fork"
 test "$(git rev-parse HEAD)" = 23533063368f5e9a627ba44c50f2dce65a63660d

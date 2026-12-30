@@ -1,0 +1,607 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import TableOfContents from '../components/TableOfContents.astro';
+import CopyCodeBlock from '../components/CopyCodeBlock.astro';
+import Icons from '../components/Icons.astro';
+import { PAPER, PROOFS, SITE_CONFIG } from '../config/site';
+import { renderMarkdown } from '../lib/markdown';
+import { withBase } from '../lib/paths';
+
+const tocHeadings = [
+  { depth: 2, slug: 'abstract', text: 'Abstract' },
+  { depth: 2, slug: 'formal-results', text: 'Key formal results & economics' },
+  { depth: 2, slug: 'scope-boundary', text: 'Verified vs. unverified scope' },
+  { depth: 2, slug: 'artifacts', text: 'Artifacts, figures & SHA-256 digests' },
+  { depth: 2, slug: 'citation', text: 'Cite this paper (BibTeX)' },
+];
+
+const abstractMd = `Cryptographic verifiable inference lets an untrusted provider prove served replies match committed weights without enclaves or client GPU re-execution. Prior open-source, publicly verifiable end-to-end systems peaked at 400B total and 17B active parameters/token on Llama 4 Maverick. We present NemoFlash, a 27-patch fork of Anthropic's Lean 4 verified FlashProve v0.20.0 scaling native-BF16 proofs to NVIDIA Nemotron 3 Ultra 550B-A55B (549.31B committed, 560.52B stored, 54.99B active/token) on one 8x H200 node with unchanged protocol and top-level soundness theorems.
+
+Scaling clears three walls: (1) five formal bounds and a Hopper shared-memory cliff at 32 Mamba-2 heads/group, via two-pass modular \`addStates\` (44.0 vs. 116.0 KiB) and six Lean-touching patches replayed across 3,428 files and 121,409 theorems with zero \`sorry\`; (2) empty converter gain intervals in 3 of 48 Mixture-of-Experts layers, via shard-reversible squared-ReLU rescaling on 0.27% of routed neurons with exact stride-4 mid-range homogeneity, deterministic clamp exclusion, and pre-square floor error below $2^{-32}$; and (3) a 2.162 TB page-cache walk, cut by 1.061 TB via 949 direct BF16 views.
+
+We archive and verify on Lucid hosts two 18.4 MB exact-score, 8-slot, 1K-context, single-token greedy proofs (~25 s CPU after ~5 to 6 h setup): one zero-knowledge proof (1 reply, 7 fillers) and one public-weight proof (\`--published\`, 8 replies). Both use an unlisted key and stand-in safeguard; mixed-precision checks covered one block-1 prompt, surrogate calibration is unrun, and 112-slot (541.2 tok/s, 32.8x) and 8-slot (362.6 tok/s, 48.9x) timings are unverified lower bounds against eager, NVLS-off BF16 vLLM.`;
+
+const formalItemsRaw = [
+  {
+    id: 'Definition 1 · §3',
+    title: 'Graded verifiable-inference NP relation & anchored BCS ROM soundness',
+    body: String.raw`Formalizes $\mathcal{R}_{\text{FP}}(\mathsf{vk}, \mathsf{mode})$ separating secret-PRF weight-hiding zero-knowledge (\`one-reply\`, 27 patches) from public-weight succinct validity (\`eight-replies\`, \`--published\` via \`verify/published.patch\`, 27+1 patches). Reconciles the 0.30-bit gap between Lean \`klv keep\` ($2^{-121.23}$) and Python \`plan/audit\` ($2^{-120.93}$ worked / $2^{-101.72}$ unworked; \`19.21\`-bit net gain under \`work = 23\`), and evaluates concrete ROM security using Lean's exact $\mathrm{collisionError}(n) = 8(n+1)(n+2)/2^{256}$ (\`TreeExtractor.lean:59\`): at $Q = 2^{64}$, $Q/2^{128} = 2^{-64}$, $17{,}000 \cdot 2^{-121.23} \approx 2^{-107.18}$, and $2\cdot\mathrm{collisionError}(2^{64}+2^{55}) \approx 2^{-123.99}$; weight-hiding leakage is $\le 2^{-148}$ (ROM PRF hybrid) and $\le 2^{-187.0}$ (statistical distance over random 126-bit prime $q'$).`,
+  },
+  {
+    id: 'Proposition 1 · §4 (B3)',
+    title: 'Two-pass modular addStates exactness, limb safety & Hopper static smem',
+    body: String.raw`Proves that partitioning 32 Mamba-2 heads/group into two stream-serialized 16-member passes ($I_0 \sqcup I_1$, \`base\` $\in \{0, 16\}$ on \`c.stream\`) computes $\sum_{m=0}^{M-1} A_m(t, g, k) \pmod q$ identically in $\mathbb{F}_q$, preserves 26 bits of signed \`i64\` carry margin ($|\text{high}\gg 64| \le 2^{31}+1 \ll 2^{58}$), and fits within Hopper's 48 KiB static \`__shared__\` ceiling at **44.0 KiB** ($\le 5$ CTAs/SM smem bound) versus **116.0 KiB** for single-pass \`TEAMS = 8\` (fails static launch; 1 CTA/SM even under dynamic smem).`,
+  },
+  {
+    id: 'Proposition 2 · §4 (B4)',
+    title: 'Lean 4 MixExpertsTotal.total.size bound preservation & dyadic slack',
+    body: String.raw`Under widened \`Experts.ok\` ($\text{shared} \le 2^{14}$, patch \`0012\`), proves $|P.\text{update}| \le 2^{267} + 2^{228} < 2^{268} \le 2^{272}$, preserving **4 bits** of coarse overall headroom ($5.0000$ bits exact) and **43.95 bits** of shared-term slack (44.63 bits at Ultra's exact 10,240), contrasted with 0-bit \`picked\` slack ($2^{251}$), while ensuring any nonzero discrepancy $|\Delta| \le 2^{273}$ admits at most 2 distinct prime divisors $q' \in (2^{125}, 2^{126})$.`,
+  },
+  {
+    id: 'Tables 5–6 · §4',
+    title: 'Three-layer formal theorem chain & byte-identical top-level soundness',
+    body: String.raw`Partitions mechanized guarantees across three Lean 4 layers for unlisted \`vk = fbb40e66...\`: (1) \`lean/KL/\` **closed** on fork \`2353306\` (replayed twice on x86-64 Linux: 3,428 files, 121,409 theorems, 0 \`sorry\`, standard axioms only, sum \`61ae5ca6...\`); (2) \`proved/FV/\` **partially closed** (428 Lean proofs + Charon/Aeneas \`alike.sh\` MIR check passed; \`proved/check.sh\` stopped at upstream \`../SUMS\`, and \`with fast/\` excludes \`fast/{par,simd,simd_clmul}.rs\` from MIR checking); and (3) \`readable/\` **not applicable / open** (listed keys only; 2 unadapted files). All 6 \`.lean\`-touching patches (\`0009\`–\`0012\`, \`0014\`, \`0025\`) leave top-level soundness statements in \`FinalTop\`, \`BareCompiled\`, \`lean-spec/\`, and \`FV.lower{,Twin,Judge}\` byte-identical.`,
+  },
+  {
+    id: 'Def. 2, Thm. 1 & Prop. 3 · §5',
+    title: 'Squared-ReLU gauge invariance under non-homogeneous operator Φₑ',
+    body: String.raw`**Theorem 1** proves paired shifts $(2^{q_{i,j}}, 2^{-2 q_{i,j}})$ on 336,168 outlier routed pairs (0.27%, 15 shards in blocks 1, 3, and 5) preserve mantissas, real/unclamped-BF16 outputs, and converter terms $\widetilde{T}_{i,j} = T_{i,j}$, passing all 96 gain checks and inverting 15/15 shards bit-for-bit to NVIDIA's SHA-256. **Proposition 3** analyzes FlashProve's non-homogeneous fixed-window $\Phi_e$ (\`EvalBf16MixedScalars.lean:8-17\`): exact stride-4 mid-range homogeneity $\mathrm{relu2}(2^{4m}a) = 2^{8m}\mathrm{relu2}(a)$ on $[2^{-13}, 2^{15})$ (zero mid-range drift), deterministic Cauchy-Schwarz clamp exclusion ($\ge 7.92\times$ margin on all realizable post-RMSNorm inputs), and pre-square floor residual $< 2^{2 e_{\text{def}} - 32}\|D_{i,j}\|_2$ strictly on $[0, 2^{-13})$.`,
+  },
+  {
+    id: 'Tables 12–14 · §7',
+    title: 'Three-tier executable TCB, commit-before-sample economics & governance',
+    body: String.raw`Enumerates the residual toolchain TCB (\`Lean-to-C/clang\`, \`rustc\`, Charon/Aeneas MIR check, \`ultra_ingest.py\`, and untested \`ultra_files.py\`), maps the three-tier verification cliff (Tier 1 laptop \`--quick\` vs. Tier 2 96-thread CPU ~5–6 h + \`25.65 s\` check vs. Tier 3 8x H200 \`--published\` \`1.04 h\` warm / \`3.84 h\` fresh), and models commit-before-sample auditing surcharges (\`4.106 GPU-h/Mtok\` at 100% 112-slot down to \`+0.004\`–\`+0.041 GPU-h/Mtok\` at 0.1%–1% sampling, \`[est]\`), transparency-log governance, and 6-stage plaintext retention lifecycles.`,
+  },
+];
+
+// Unescape literal backticks inside String.raw templates
+const formalItemsClean = formalItemsRaw.map((item) => ({
+  ...item,
+  body: item.body.replace(/\\`/g, '`'),
+}));
+
+const renderedAbstract = await renderMarkdown(abstractMd);
+const renderedFormal = await Promise.all(
+  formalItemsClean.map(async (item) => ({
+    id: item.id,
+    title: item.title,
+    html: (await renderMarkdown(item.body)).html,
+  })),
+);
+
+const artifactRows = [
+  {
+    name: 'nemoflash.pdf (compiled 26-page two-column PDF)',
+    detail: `${PAPER.pages} pages · ${PAPER.pdfSizeDisplay} · 4 vector figures · 17 tables · 47 refs`,
+    sha: PAPER.digests.pdf,
+    href: withBase(PAPER.urls.sitePdf),
+    hrefLabel: 'Open PDF',
+    external: false,
+    githubHref: PAPER.urls.githubPdf,
+  },
+  {
+    name: 'nemoflash.tex (publication LaTeX source)',
+    detail: 'Two-column IEEE/USENIX layout · compiles cleanly via tectonic (0 warnings, 0 overfulls)',
+    sha: PAPER.digests.tex,
+    href: PAPER.urls.githubTex,
+    hrefLabel: 'GitHub',
+    external: true,
+    githubHref: null,
+  },
+  {
+    name: 'nemoflash.md (frozen Stage 4.5-verified manuscript)',
+    detail: `${PAPER.manuscriptWords.toLocaleString('en-US')} words · 79/79 exact file:line citations · 0 blocking defects`,
+    sha: PAPER.digests.md,
+    href: PAPER.urls.githubMd,
+    hrefLabel: 'GitHub',
+    external: true,
+    githubHref: null,
+  },
+  {
+    name: 'references.bib (live-verified BibTeX database)',
+    detail: `${PAPER.references} verified entries (Crossref, DataCite, arXiv, USENIX, primary web records)`,
+    sha: PAPER.digests.bib,
+    href: PAPER.urls.githubBib,
+    hrefLabel: 'GitHub',
+    external: true,
+    githubHref: null,
+  },
+  {
+    name: 'PROCESS_RECORD.md (Stage 6 editorial & audit log)',
+    detail: '321 lines (40.4 KB) · Stages 1–6 execution ledger, peer-review trajectory, 7-mode integrity log & 29 Dec erratum',
+    sha: PAPER.digests.processRecord,
+    href: PAPER.urls.githubProcess,
+    hrefLabel: 'GitHub',
+    external: true,
+    githubHref: null,
+  },
+];
+
+const figureRows = [
+  {
+    num: 'Figure 1',
+    file: 'paper/figures/fig1_landscape_scaling.pdf',
+    desc: 'Verifiable frontier LLM scaling landscape (total vs. active params, log-log, 28 Dec 2026)',
+    sha: PAPER.digests.fig1,
+  },
+  {
+    num: 'Figure 2',
+    file: 'paper/figures/fig2_architecture_tcb.pdf',
+    desc: 'End-to-end NemoFlash proving pipeline and three-tier trust boundary schematic',
+    sha: PAPER.digests.fig2,
+  },
+  {
+    num: 'Figure 3',
+    file: 'paper/figures/fig3_rescaling_dynamics.pdf',
+    desc: 'Converter exponent clash in blocks 1, 3, and 5 and RFC 0018 stride-4 resolution',
+    sha: PAPER.digests.fig3,
+  },
+  {
+    num: 'Figure 4',
+    file: 'paper/figures/fig4_overhead_and_memory.pdf',
+    desc: 'Steady-state batch overhead scaling, linear fixed intercept, and H200 memory/page-cache breakdown',
+    sha: PAPER.digests.fig4,
+  },
+];
+
+const buildPaperCmd = `# Compile the 26-page two-column PDF cleanly with Tectonic (XeTeX + BibTeX)
+cd paper && tectonic nemoflash.tex
+
+# Regenerate all 4 vector PDF figures from an extracted copy of Discussion #71's proof archive
+uv run --with matplotlib --with numpy python3 paper/scripts/generate_figures.py \\
+  --bundle-dir /path/to/nemoflash-ultra-proofs \\
+  --out-dir paper/figures`;
+---
+
+<BaseLayout
+  title="Academic Paper"
+  description={`${PAPER.title} — 26-page standalone paper by ${PAPER.author} (${PAPER.date}) with 2 Definitions, 1 Theorem, 3 Propositions, 17 Tables, 4 Vector Figures, and 47 verified references.`}
+>
+  <div class="container wide-doc-shell">
+    <article style="min-width: 0;">
+      <header class="paper-header">
+        <h1 class="paper-title">{PAPER.title}</h1>
+
+        <div class="paper-meta-bar">
+          <span>
+            <strong>Author:</strong>{' '}
+            <a href={PAPER.authorUrl} target="_blank" rel="noopener noreferrer">
+              {PAPER.author}
+            </a>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span><strong>Date:</strong> {PAPER.date}</span>
+          <span aria-hidden="true">·</span>
+          <span class="paper-pass-badge">
+            <Icons name="check" size={12} />
+            <span>{PAPER.integrityStatus}</span>
+          </span>
+        </div>
+
+        <div class="btn-row" style="margin-top: 1.25rem;">
+          <a href={withBase(PAPER.urls.sitePdf)} class="btn btn-primary">
+            <Icons name="file-text" size={15} />
+            <span>Read PDF in Browser ({PAPER.pages} pp., 574 KB)</span>
+          </a>
+          <a href={withBase(PAPER.urls.sitePdf)} download="nemoflash.pdf" class="btn btn-secondary">
+            <Icons name="download" size={15} />
+            <span>Download PDF</span>
+          </a>
+          <a
+            href={PAPER.urls.githubTex}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-secondary"
+          >
+            <span>LaTeX Source</span>
+            <Icons name="external" size={14} />
+          </a>
+          <a href="#citation" class="btn btn-ghost">Cite (BibTeX) &darr;</a>
+        </div>
+
+        <!-- Compact Tabular Stats Ledger -->
+        <div class="paper-stats-grid tabular" aria-label="Paper deliverable statistics">
+          <div class="paper-stat-cell">
+            <div class="paper-stat-val">{PAPER.pages} pp.</div>
+            <div class="paper-stat-label">Two-column PDF</div>
+            <div class="paper-stat-sub">574 KB · 0 warnings</div>
+          </div>
+          <div class="paper-stat-cell">
+            <div class="paper-stat-val">{PAPER.references}</div>
+            <div class="paper-stat-label">Verified References</div>
+            <div class="paper-stat-sub">Crossref · arXiv · USENIX</div>
+          </div>
+          <div class="paper-stat-cell">
+            <div class="paper-stat-val">
+              {PAPER.definitions} · {PAPER.theorems} · {PAPER.propositions}
+            </div>
+            <div class="paper-stat-label">Defs · Thm · Props</div>
+            <div class="paper-stat-sub">Full proofs included</div>
+          </div>
+          <div class="paper-stat-cell">
+            <div class="paper-stat-val">
+              {PAPER.tables} / {PAPER.figures}
+            </div>
+            <div class="paper-stat-label">Tables / Vector Figs</div>
+            <div class="paper-stat-sub">14 main + 3 appendix</div>
+          </div>
+          <div class="paper-stat-cell">
+            <div class="paper-stat-val verify">PASS</div>
+            <div class="paper-stat-label">Stage 4.5 Integrity</div>
+            <div class="paper-stat-sub">0 defects · 7/7 modes clear</div>
+          </div>
+        </div>
+      </header>
+
+      <div class="prose prose-wide">
+        <h2 id="abstract">Abstract</h2>
+        <div class="paper-abstract-box">
+          <div set:html={renderedAbstract.html} />
+          <div class="paper-keywords">
+            <span class="mono" style="color: var(--ink-muted); font-weight: 600;">Keywords:</span>
+            <span>{PAPER.keywords.join(' · ')}</span>
+          </div>
+        </div>
+
+        <h2 id="formal-results">Key formal results, systems findings &amp; TCB economics</h2>
+        <p>
+          The standalone paper formalizes and extends our{' '}
+          <a href={withBase('/blog/')}>companion engineering post</a> with formal definitions,
+          end-to-end proofs, anchored ROM soundness reconciliations, a complete executable toolchain
+          TCB inventory, and institutional unit-economics and governance analysis built on the same
+          archived logs:
+        </p>
+
+        <div class="formal-ledger">
+          {renderedFormal.map((item) => (
+            <section class="formal-entry">
+              <div class="formal-entry-head">
+                <span class="formal-tag mono">{item.id}</span>
+                <h3>{item.title}</h3>
+              </div>
+              <div class="formal-entry-body" set:html={item.html} />
+            </section>
+          ))}
+        </div>
+
+        <h2 id="scope-boundary">Verified vs. unverified scope boundary</h2>
+        <div class="callout callout-warn">
+          <div class="callout-title">
+            <Icons name="alert" size={15} />
+            <span>Explicit claim boundary carried verbatim from Section 1 &amp; Table 1</span>
+          </div>
+          <p style="margin: 0 0 0.65rem;">
+            <strong>Verified deliverables:</strong> Two archived 8-slot, 1K-context, single-token
+            greedy (<code>limit = 1, temp = 0</code>) proofs in{' '}
+            <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
+              Discussion #{SITE_CONFIG.discussionsNumber}
+            </a>{' '}
+            — <code>one-reply</code> (secret-PRF weight-hiding ZK, 18.44 MB, 1 real reply + 7
+            fillers) and <code>eight-replies</code> (<code>--published</code> public-weight validity
+            via <code>verify/published.patch</code>, 18.43 MB, 8 real replies) — verified on Lucid
+            Computing hosts with Lean <code>klv</code> and Rust <code>fv</code> (~25 s CPU after ~5
+            to 6 h setup) plus negative tamper checks.
+          </p>
+          <p style="margin: 0;">
+            <strong>Unverified / open scope:</strong> Steady-state 112-slot (541.2 tok/s, 32.8×,
+            28.70 MB) and 8-slot (362.6 tok/s, 48.9×, 18.43 MB) synthetic-token batches passed only
+            the prover’s unproved self-check (30 proof binaries excluded, never client-verified) and
+            are lower bounds against eager, NVLS-off BF16 vLLM. Both verified proofs use an unlisted
+            key (<code>{PROOFS.verifierKey.slice(0, 12)}…</code>; <code>readable/</code> unadapted,
+            <code>proved/check.sh</code> stopped at upstream <code>../SUMS</code>) and FlashProve’s
+            stand-in safeguard (detects nothing). Mixed-precision <code>bf16_mixed.py</code> checked
+            one block-1 prompt (RFC 0008 and RFC 0013 remain open), and no external third-party
+            audit has run yet.
+          </p>
+        </div>
+
+        <h2 id="artifacts">Paper artifacts, figures &amp; SHA-256 digests</h2>
+        <p>
+          The compiled 26-page PDF is served directly from this documentation site at{' '}
+          <a href={withBase(PAPER.urls.sitePdf)}><code>{withBase(PAPER.urls.sitePdf)}</code></a> so
+          it opens in one click in any browser regardless of GitHub repository visibility. Source
+          files, figures, and audit logs live under <code>paper/</code> in{' '}
+          <a href={SITE_CONFIG.repoUrl} target="_blank" rel="noopener noreferrer">
+            <code>Lucid-Computing/NemoFlash</code>
+          </a>
+          :
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Deliverable</th>
+                <th>SHA-256 Digest</th>
+                <th>Access</th>
+              </tr>
+            </thead>
+            <tbody>
+              {artifactRows.map((row) => (
+                <tr>
+                  <td>
+                    <div><strong>{row.name}</strong></div>
+                    <div style="font-size: 0.82rem; color: var(--ink-muted); margin-top: 0.15rem;">
+                      {row.detail}
+                    </div>
+                  </td>
+                  <td class="mono" style="font-size: 0.75rem; word-break: break-all;">
+                    {row.sha}
+                    {row.sha.length === 64 && (
+                      <div style="margin-top: 0.35rem;">
+                        <button
+                          type="button"
+                          class="copy-btn"
+                          data-copy-code={row.sha}
+                          aria-label={`Copy SHA-256 for ${row.name}`}
+                        >
+                          <span class="copy-btn-text">Copy SHA-256</span>
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                  <td style="white-space: nowrap;">
+                    <a
+                      href={row.href}
+                      target={row.external ? '_blank' : undefined}
+                      rel={row.external ? 'noopener noreferrer' : undefined}
+                    >
+                      {row.hrefLabel}
+                    </a>
+                    {row.githubHref && (
+                      <div style="margin-top: 0.25rem; font-size: 0.82rem;">
+                        <a href={row.githubHref} target="_blank" rel="noopener noreferrer">
+                          GitHub blob
+                        </a>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Vector PDF figures &amp; reproducible build</h3>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Figure</th>
+                <th>File &amp; Description</th>
+                <th>SHA-256</th>
+              </tr>
+            </thead>
+            <tbody>
+              {figureRows.map((fig) => (
+                <tr>
+                  <td style="white-space: nowrap;"><strong>{fig.num}</strong></td>
+                  <td>
+                    <div><code>{fig.file}</code></div>
+                    <div style="font-size: 0.82rem; color: var(--ink-muted); margin-top: 0.1rem;">
+                      {fig.desc}
+                    </div>
+                  </td>
+                  <td class="mono" style="font-size: 0.74rem; word-break: break-all;">{fig.sha}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <CopyCodeBlock
+          label="Reproduce nemoflash.pdf and regenerate vector figures"
+          code={buildPaperCmd}
+        />
+
+        <h2 id="citation">Cite this paper (BibTeX)</h2>
+        <p>
+          Paper text, LaTeX sources, scripts, and figures are licensed <strong>Apache-2.0</strong>.
+          NVIDIA Nemotron 3 Ultra weights and tokenizer are licensed under{' '}
+          <strong>NVIDIA OpenMDW-1.1</strong>.
+        </p>
+
+        <CopyCodeBlock label="BibTeX citation (lucid2026nemoflash)" code={PAPER.bibtex} lang="bibtex" />
+
+        <div class="callout callout-verify" style="margin-top: 2rem;">
+          <div class="callout-title">
+            <Icons name="shield" size={15} />
+            <span>Companion resources</span>
+          </div>
+          <p style="margin: 0;">
+            Walk through the interactive pipeline on the <a href={withBase('/')}>Overview</a>, read
+            the <a href={withBase('/blog/')}>Technical Blog Post</a>, inspect live charts on{' '}
+            <a href={withBase('/benchmarks/')}>Benchmarks &amp; Overhead</a>, or run the 3-minute
+            Docker <code>--quick</code> / full Lean reproduction on{' '}
+            <a href={withBase('/verify/')}>Verify It Yourself</a>.
+          </p>
+        </div>
+      </div>
+    </article>
+
+    <TableOfContents headings={tocHeadings} title="Paper sections" />
+  </div>
+</BaseLayout>
+
+<style>
+  .paper-header {
+    margin-bottom: 2.25rem;
+    padding-bottom: 1.75rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .paper-title {
+    font-size: clamp(1.75rem, 3vw, 2.38rem);
+    line-height: 1.18;
+    letter-spacing: -0.025em;
+    margin: 0 0 0.9rem;
+  }
+
+  .paper-meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.7rem;
+    font-size: 0.9rem;
+    color: var(--ink-secondary);
+  }
+
+  .paper-pass-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: var(--radius-xs);
+    background: var(--accent-verify-bg);
+    color: var(--accent-verify);
+    border: 1px solid var(--accent-verify-border);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .paper-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    margin-top: 1.5rem;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  @media (max-width: 900px) {
+    .paper-stats-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .paper-stat-cell:nth-child(2n) {
+      border-right: 0;
+    }
+    .paper-stat-cell:last-child {
+      grid-column: 1 / -1;
+      border-right: 0;
+      border-bottom: 0;
+    }
+  }
+
+  .paper-stat-cell {
+    padding: 0.85rem 0.95rem;
+    border-right: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+  }
+
+  .paper-stat-cell:last-child {
+    border-right: 0;
+  }
+
+  @media (min-width: 901px) {
+    .paper-stat-cell {
+      border-bottom: 0;
+    }
+  }
+
+  .paper-stat-val {
+    font-family: var(--font-mono);
+    font-size: 1.18rem;
+    font-weight: 600;
+    color: var(--ink-primary);
+    line-height: 1.2;
+  }
+
+  .paper-stat-val.verify {
+    color: var(--accent-verify);
+  }
+
+  .paper-stat-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .paper-stat-sub {
+    font-size: 0.73rem;
+    color: var(--ink-muted);
+    line-height: 1.35;
+  }
+
+  .paper-abstract-box {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    padding: 1.35rem 1.5rem;
+    margin: 1rem 0 2rem;
+  }
+
+  .paper-abstract-box :global(p:first-child) {
+    margin-top: 0;
+  }
+
+  .paper-abstract-box :global(p:last-child) {
+    margin-bottom: 0;
+  }
+
+  .paper-keywords {
+    margin-top: 1.1rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 0.84rem;
+    color: var(--ink-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    line-height: 1.5;
+  }
+
+  .formal-ledger {
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    overflow: hidden;
+    margin: 1.25rem 0 2rem;
+  }
+
+  .formal-entry {
+    padding: 1.15rem 1.35rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .formal-entry:last-child {
+    border-bottom: 0;
+  }
+
+  .formal-entry-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.45rem 0.75rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .formal-entry-head h3 {
+    margin: 0;
+    font-size: 1.02rem;
+    line-height: 1.35;
+  }
+
+  .formal-tag {
+    display: inline-block;
+    padding: 0.14rem 0.48rem;
+    border-radius: var(--radius-xs);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+  }
+
+  .formal-entry-body :global(p) {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.65;
+    color: var(--ink-secondary);
+  }
+</style>

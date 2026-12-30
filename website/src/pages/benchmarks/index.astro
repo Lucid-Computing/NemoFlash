@@ -10,14 +10,14 @@ const tocHeadings = [
   { depth: 2, slug: 'steady-state-overhead', text: 'Steady-state throughput & overhead' },
   { depth: 2, slug: 'cold-vs-steady', text: 'Cold-load vs. steady-state wall times' },
   { depth: 2, slug: 'artifact-footprint', text: 'Proof sizes & host RAM savings' },
-  { depth: 2, slug: 'logit-equivalence', text: 'Bit-for-bit logit equivalence audit' },
+  { depth: 2, slug: 'logit-equivalence', text: 'Reversible rescaling & BF16 logit equivalence' },
   { depth: 2, slug: 'hardware-regimes', text: 'Hardware regimes & Blackwell roadmap' },
 ];
 ---
 
 <BaseLayout
   title="Benchmarks & Overhead"
-  description="Measured steady-state proving throughput, batch jitter, cold-load vs. steady-state wall times, proof sizes, bit-for-bit logit equivalence, and future Blackwell hardware regime."
+  description="Measured steady-state proving throughput (unverified timing runs), batch jitter, cold-load vs. steady-state wall times, proof sizes, reversible rescaling & BF16 logit audit, and future Blackwell hardware regime."
 >
   <div class="container wide-doc-shell">
     <article style="min-width: 0;">
@@ -27,21 +27,24 @@ const tocHeadings = [
         </h1>
         <p style="font-size: 1.08rem; line-height: 1.62; color: var(--ink-secondary); margin: 0;">
           Every measured figure below comes directly from the 24–27 December 2026 runs on one
-          <strong>8× NVIDIA H200 SXM (141 GB HBM3e)</strong> node with <strong>2.16 TB host RAM</strong>
-          and is recomputable from <code>overhead/code/report.py</code>. Extrapolations are
-          explicitly tagged <span class="ev-tag ev-est">est</span>.
+          <strong>8× NVIDIA H200 SXM (140.40 GiB / 150.75 GB physical HBM3e; "141 GB" spec)</strong>
+          node with <strong>2,011.09 GiB (2,159.39 GB) host RAM</strong> (1,984 GiB allocated) and
+          is recomputable from <code>overhead/code/report.py</code>. Extrapolations are explicitly
+          tagged <span class="ev-tag ev-est">est</span>.
         </p>
       </header>
 
       <div class="prose prose-wide">
         <h2 id="steady-state-overhead">Steady-state throughput &amp; proving overhead</h2>
         <p>
-          On 27 December 2026 we benchmarked 15 consecutive proving batches at both <strong>112
-          requests/batch</strong> (112,112 tokens in 114,688 positions per batch) and <strong>8
-          requests/batch</strong> (8,008 tokens in 8,192 positions) against our fastest observed
-          <strong>vLLM {OVERHEAD.vllmVersion} BF16 prefill</strong> on the exact same 8×H200
-          machine (<span class="ev-tag ev-measured">measured</span>, averages over batches 1–9 per
-          upstream FlashProve protocol).
+          On 27 December 2026 we benchmarked 15 consecutive synthetic-token proving batches
+          (501 prompt + 500 given reply tokens/slot; prover self-check only, not client-verified or
+          archived) at both <strong>112 requests/batch</strong> (112,112 tokens in 114,688 positions)
+          and <strong>8 requests/batch</strong> (8,008 tokens in 8,192 positions) against our
+          fastest observed <strong>vLLM {OVERHEAD.vllmVersion} BF16 prefill</strong> on the same
+          8×H200 node with <code>enforce_eager=True</code> and <code>NCCL_NVLS_ENABLE=0</code>
+          (<span class="ev-tag ev-measured">measured</span>, batches 1–9 mean per upstream protocol;
+          matched mean/mean and median/median ratios agree within 0.06×).
         </p>
 
         <div class="table-scroll">
@@ -59,7 +62,7 @@ const tocHeadings = [
             </thead>
             <tbody>
               <tr>
-                <td><strong>vLLM {OVERHEAD.vllmVersion} BF16 prefill</strong> (no NVLS, steps=8,192)</td>
+                <td><strong>vLLM {OVERHEAD.vllmVersion} BF16 prefill</strong> (<code>enforce_eager=True</code>, no NVLS, steps=8,192)</td>
                 <td class="mono">128 prompts</td>
                 <td class="mono">7.40 s (131k tok)</td>
                 <td class="mono"><strong>17,725</strong> / 2,216 tok/s</td>
@@ -68,20 +71,20 @@ const tocHeadings = [
                 <td class="mono">~21,314 tok/s <span class="ev-tag ev-est">est</span></td>
               </tr>
               <tr style="background: var(--accent-verify-bg);">
-                <td><strong>FlashProve Ultra — 112 req/proof</strong></td>
+                <td><strong>FlashProve Ultra — 112 req/proof</strong> (unverified timing; prover self-check only)</td>
                 <td class="mono">112 req</td>
-                <td class="mono">207.2 s (206.6–207.8)</td>
+                <td class="mono">207.2 s (SD 0.43 s)</td>
                 <td class="mono"><strong>541</strong> / 68 tok/s</td>
-                <td class="mono">~28.70 MB</td>
+                <td class="mono">~28.70 MB (unverified)</td>
                 <td class="mono"><strong>32.8×</strong></td>
                 <td class="mono">~39× <span class="ev-tag ev-est">est</span></td>
               </tr>
               <tr>
-                <td><strong>FlashProve Ultra — 8 req/proof</strong></td>
+                <td><strong>FlashProve Ultra — 8 req/proof</strong> (unverified timing; prover self-check only)</td>
                 <td class="mono">8 req</td>
-                <td class="mono">22.1 s (21.9–22.3)</td>
+                <td class="mono">22.1 s (SD 0.16 s)</td>
                 <td class="mono"><strong>363</strong> / 45 tok/s</td>
-                <td class="mono">~18.43 MB</td>
+                <td class="mono">~18.43 MB (unverified)</td>
                 <td class="mono"><strong>48.9×</strong></td>
                 <td class="mono">~59× <span class="ev-tag ev-est">est</span></td>
               </tr>
@@ -125,47 +128,61 @@ const tocHeadings = [
                 <td>8-slot key · incl. 60.2 KB receipts</td>
               </tr>
               <tr>
-                <td>112-request timed batch proof</td>
+                <td>112-request timed batch proof (unverified)</td>
                 <td class="mono">28,688,690 – 28,706,866 B (~28.70 MB)</td>
-                <td>Prover self-check only (not client-verified)</td>
+                <td>Prover self-check only (proof binaries not archived or client-verified)</td>
               </tr>
               <tr>
-                <td>Independent CPU verification (w/ Lean)</td>
-                <td class="mono">25.648 s (2.22 GB peak RSS)</td>
-                <td>Machine-B, 64 CPU threads, proved verifier</td>
+                <td>Cross-host CPU verification (Machine-B, w/ Lean)</td>
+                <td class="mono">25.648 s (2.22 GB / 2.07 GiB peak RSS)</td>
+                <td>Machine-B, 64 CPU threads, proved verifier (<code>without fast/</code>)</td>
               </tr>
               <tr>
                 <td>From-scratch Lean verifier-key derivation</td>
-                <td class="mono">1h 57m 14s (48.2 GB peak RSS · 13 GB disk)</td>
-                <td>Machine-C, 96 CPU threads (outputs 13 MB key)</td>
+                <td class="mono">1h 57m 14s (45.98 GiB / 49.37 GB peak RSS · 13 GB disk)</td>
+                <td>Machine-C, 96 CPU threads (<code>48,213,616 KiB</code>; 23 s combined recheck of both proofs + 4 controls, <code>with fast/</code>)</td>
               </tr>
               <tr>
                 <td>Lean full theorem check (<code>lean/tools/check.sh</code>)</td>
                 <td class="mono">64 min &amp; 65 min (3,428 files, 121,409 theorems, 0 sorry)</td>
-                <td>Lean {SITE_CONFIG.leanStats.version}, verified twice on 2 Linux hosts</td>
+                <td>Lean {SITE_CONFIG.leanStats.version}, 6 <code>.lean</code>-touching patches (0 top-level soundness theorem changes); verified twice on 2 Linux hosts</td>
               </tr>
               <tr>
                 <td>One-time provider setup (fresh conversion + commit)</td>
                 <td class="mono">13,820.8 s (3h 50m); 3,726 s reusing converted weights</td>
-                <td>Machine-A, 8×H200</td>
+                <td>Machine-A, 8×H200 (9,626 s weights + 1,468 s keep + 2,169 s walked + 414 s stages + ~144 s SHA-256 pre-checks)</td>
+              </tr>
+              <tr>
+                <td>H200 HBM footprint (8-slot unfitted vs. 112-slot fit)</td>
+                <td class="mono">149.98 GB (139.68 GiB) peak used vs. 143.7 GB pre-launch free req.</td>
+                <td><code>memory.total</code> 150.75 GB (140.40 GiB); <code>NEMOFLASH_CARD_BYTES</code> = 150.11 GB; 112-slot <code>cudaMemGetInfo</code> req. incl. 2.0 GB spare</td>
+              </tr>
+              <tr>
+                <td>112-slot host RAM requirement (<code>fit-112.json</code>)</td>
+                <td class="mono">1,350 GB total (1,098.99 weights + 64.94 pinned + 24.92 own + 161.06 reserve)</td>
+                <td>Includes mandatory 150 GiB (161.06 GB) pinner safety reserve</td>
               </tr>
               <tr>
                 <td>Host page-cache footprint (RFC 0019 direct views)</td>
                 <td class="mono">1,100.98 GB vs. 2,161.75 GB (−1,060.77 GB saved)</td>
-                <td>1,663 regular binaries; fits 2 TiB host memory envelope</td>
+                <td>1,670 walked files (1,663 binaries + <code>private.json</code> + 6 tape files); fits 1,984 GiB allocation</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h2 id="logit-equivalence">Bit-for-bit logit equivalence &amp; reversible rescaling audit</h2>
+        <h2 id="logit-equivalence">Reversible rescaling &amp; BF16 logit equivalence audit</h2>
         <p>
           To pass FlashProve’s unmodified converter without weakening any range check or Lean
           theorem, <a href={withBase('/rfcs/0018-reversible-ultra-ingest/')}>RFC 0018</a> rescales
           <code>{RESCALING.totalNeuronsRescaled.toLocaleString('en-US')}</code> routed expert neuron
           pairs (<strong>{RESCALING.percentOfRoutedExperts}%</strong>) across blocks 1, 3, and 5 by
           exact powers of two. Every modified shard inverts bit-for-bit to NVIDIA’s published
-          SHA-256 digest, and two independent forward comparisons recorded zero logit differences:
+          SHA-256 digest (reversing all 15 shards exactly), and two forward comparisons recorded zero
+          logit differences on the tested prompts. Note that exact homogeneity holds in unclamped
+          real/BF16 arithmetic; FlashProve’s non-homogeneous floor (2⁻¹³) and clamp (2¹⁵) operator Φ
+          was spot-checked on one prompt in <code>bf16_mixed.py</code> (blocks 3 and 5 pre-rounding
+          diffs and full RFC 0008 corpus calibration remain open):
         </p>
 
         <RescalingFigure />
@@ -186,7 +203,7 @@ const tocHeadings = [
                 <td>PyTorch evaluator (BF16 products, FP32 residual stream, all 108 blocks)</td>
                 <td class="mono">4,097</td>
                 <td class="mono">537,001,984</td>
-                <td class="mono" style="color: var(--accent-verify); font-weight: 600;">0 (bit-for-bit)</td>
+                <td class="mono" style="color: var(--accent-verify); font-weight: 600;">0 (on tested prompts)</td>
                 <td>job 17935 · 4,096 short synthetic templates (20 distinct top tokens); not RFC 0008 corpus calibration</td>
               </tr>
               <tr>
@@ -252,10 +269,10 @@ const tocHeadings = [
               </tr>
               <tr style="background: var(--accent-verify-bg);">
                 <td><strong>Nemotron 3 Ultra (<code>ultra-bf16</code>)</strong></td>
-                <td><strong>8× H200 141 GB</strong></td>
+                <td><strong>8× H200 (140.4 GiB)</strong></td>
                 <td class="mono"><strong>549.3B / 55.0B</strong></td>
-                <td class="mono"><strong>68</strong> (112 req) / <strong>45</strong> (8 req)</td>
-                <td class="mono"><strong>18.4–28.7 MB</strong></td>
+                <td class="mono"><strong>68</strong> (112-slot unverified) / <strong>45</strong> (8-slot)</td>
+                <td class="mono"><strong>18.4 MB</strong> (verified 8-slot) / 28.7 MB (unverified)</td>
                 <td><span class="ev-tag ev-measured">measured</span> NemoFlash</td>
               </tr>
               <tr>
@@ -272,23 +289,36 @@ const tocHeadings = [
 
         <ul>
           <li>
+            <strong>4K / 8K context amortization floor:</strong> On 8×H200,
+            <code>tools/hbm_estimate.py</code> estimates <code>15/7/3/1</code> slots/card at
+            1K/2K/4K/8K under proportional scaling (<code>14/7/3/1</code> under RFC 0009’s additive
+            rule, matching our 112-slot 1K run). At 8K, capacity drops to <strong>1 slot/card</strong>
+            (8 requests/batch), collapsing weight-streaming amortization across the 1.1 TB model.
+          </li>
+          <li>
             <strong>Blackwell (<code>sm_100</code>) kernel port:</strong> Upstream FlashProve builds
             for Hopper <code>sm_90a</code> only; over 100 of its ~1,450 CUDA kernels currently
             compile to traps on Blackwell (<span class="ev-tag ev-up">up</span> <code>spec/LIMITS.md</code>).
-            Porting those kernels to B200/B300 unlocks higher HBM3e bandwidth (8 TB/s vs. 4.8 TB/s)
-            and larger per-card memory for 8K+ batches.
+            Porting those kernels to B200/B300 (proportional estimate <code>21/10/4/1</code>
+            slots/card <span class="ev-tag ev-est">est</span>) unlocks 8 TB/s HBM3e bandwidth and
+            larger per-card memory for longer contexts.
           </li>
           <li>
-            <strong>Integer route (<code>int_hybrid</code>):</strong> On Nemotron 3 Super, moving
-            from BF16 to 12-bit integer arithmetic yielded a <code>3.6×</code> proving speedup
-            (<code>627 → 2,260 tok/s/GPU</code>). Generalizing <code>lean/KL/NemBase.lean</code>
-            beyond Super’s hard-coded <code>d = 4096</code> is a major Phase-2 lever.
+            <strong>Integer route (<code>int_hybrid</code>) &amp; PCIe bandwidth roofline:</strong>
+            On Nemotron 3 Super, moving from BF16 to 12-bit integer arithmetic yielded a
+            <code>3.6×</code> speedup (<code>627 → 2,260 tok/s/GPU</code>). On Ultra, however,
+            streaming 1.1 TB of weights per batch caps integer-route gains near a
+            <strong>~1.33× PCIe weight-streaming bandwidth roofline</strong> unless weights shrink
+            or stream faster, alongside generalizing <code>lean/KL/NemBase.lean</code> beyond
+            Super’s hard-coded <code>d = 4096</code>.
           </li>
           <li>
-            <strong>Disaggregated verifiable inference:</strong> Just as serving separates prefill
-            from decode across specialized pools, asynchronous batched proving operates in its own
-            memory-streaming and field-arithmetic regime — allowing providers to size proving nodes
-            independently from low-latency generation nodes.
+            <strong>Disaggregated verifiable inference (open hypothesis):</strong> Separating
+            low-latency FP8/NVFP4 serving from asynchronous batched BF16 proving is an open systems
+            hypothesis — not yet validated. Making cross-precision auditing sound requires both
+            RFC 0013 score calibration between quantized serving and BF16 proving (or aligned
+            <code>int_hybrid</code> arithmetic) and pre-sampling signed transcript commitments so a
+            provider cannot cherry-pick which requests get proved.
           </li>
         </ul>
       </div>

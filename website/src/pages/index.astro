@@ -5,6 +5,7 @@ import Icons from '../components/Icons.astro';
 import {
   EXPLICIT_LIMITS,
   OVERHEAD,
+  PAPER,
   PROOFS,
   RESCALING,
   SITE_CONFIG,
@@ -27,21 +28,29 @@ const researchNotes = getAllResearchNotes();
         </h1>
         <p class="hero-lead">
           Using a 27-patch fork of Anthropic’s FlashProve (v0.20.0) on one 8× NVIDIA H200 node,
-          Lucid Computing generated and verified two full end-to-end, native-BF16 zero-knowledge
-          inference proofs covering all 108 blocks (60 FlashProve layers) of Nemotron 3 Ultra
-          (<strong>549.3B backbone / 560.5B stored; 55.0B active per token</strong>) — to our
-          knowledge, the largest model by both total and active parameters with a publicly
-          verifiable, full end-to-end ZK inference proof.
+          Lucid Computing generated and cross-host verified two full end-to-end, native-BF16
+          cryptographic validity proofs (one weight-hiding zero-knowledge proof under a secret PRF
+          key, and one public-weight proof under <code>--published</code> via
+          <code>verify/published.patch</code>) covering all 108 blocks (60 FlashProve layers) of
+          Nemotron 3 Ultra (<strong>549.3B backbone / 560.5B stored; 55.0B active per token</strong>)
+          — to our knowledge, the largest model with an <strong>open-source, publicly verifiable</strong>
+          full end-to-end ZK inference proof, the largest proved end-to-end in <strong>native
+          BF16</strong> without weight quantization, and the highest active-parameter compute per
+          token (<strong>55.0B</strong>) publicly reported for an end-to-end ZK proof.
         </p>
 
         <div class="btn-row">
-          <a href={withBase('/blog/')} class="btn btn-primary">
-            <span>Read the Technical Post</span>
+          <a href={withBase('/paper/')} class="btn btn-primary">
+            <Icons name="file-text" size={15} />
+            <span>Read the Paper ({PAPER.pages}-page PDF)</span>
+          </a>
+          <a href={withBase('/blog/')} class="btn btn-secondary">
+            <span>Technical Blog Post</span>
             <Icons name="arrow-right" size={15} />
           </a>
           <a href={withBase('/verify/')} class="btn btn-secondary">
             <Icons name="shield" size={15} />
-            <span>Verify the Proofs Yourself</span>
+            <span>Verify the Proofs</span>
           </a>
           <a href={withBase('/rfcs/')} class="btn btn-ghost">
             Explore {rfcs.length} RFCs &amp; Spec &rarr;
@@ -65,15 +74,15 @@ const researchNotes = getAllResearchNotes();
           </li>
           <li>
             <span class="receipt-label">Proof 1 (24 Dec)</span>
-            <span class="receipt-val">18,435,474 B · 1 reply · secret key</span>
+            <span class="receipt-val">18,435,474 B · 1 reply · ZK (secret PRF)</span>
           </li>
           <li>
             <span class="receipt-label">Proof 2 (27 Dec)</span>
-            <span class="receipt-val">18,433,394 B · 8 replies · published</span>
+            <span class="receipt-val">18,433,394 B · 8 replies · --published</span>
           </li>
           <li>
             <span class="receipt-label">CPU Verify</span>
-            <span class="receipt-val">25.648 s (64 threads, Lean + proved)</span>
+            <span class="receipt-val">25.648 s (Machine-B, Lean + proved)</span>
           </li>
           <li>
             <span class="receipt-label">Lean Suite</span>
@@ -84,6 +93,14 @@ const researchNotes = getAllResearchNotes();
             <span class="receipt-val">
               <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
                 Discussion #{SITE_CONFIG.discussionsNumber} (4 × ≤20 MB .zip)
+              </a>
+            </span>
+          </li>
+          <li>
+            <span class="receipt-label">Academic Paper</span>
+            <span class="receipt-val">
+              <a href={withBase('/paper/')}>
+                {PAPER.pages} pp. PDF · {PAPER.references} refs · Stage 4.5 PASS
               </a>
             </span>
           </li>
@@ -103,28 +120,28 @@ const researchNotes = getAllResearchNotes();
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure verify">18.4 MB</div>
-          <div class="ledger-name">Batch Proof Size</div>
-          <div class="ledger-meta">18.44 MB (8-slot) · 27.3 MB w/ commit proofs</div>
+          <div class="ledger-name">Published 8-Slot Proof</div>
+          <div class="ledger-meta">18.43–18.44 MB batch · 27.3 MB w/ commit proofs</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure verify">G = 0</div>
           <div class="ledger-name">Exact First Choice</div>
-          <div class="ledger-meta">All 9 proved tokens (1 + 8 requests)</div>
+          <div class="ledger-meta">All 9 greedy tokens (limit = 1, 1K ctx)</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure">25.6 s</div>
-          <div class="ledger-name">CPU Verification</div>
-          <div class="ledger-meta">64 threads w/ Lean · ~3 min Docker --quick</div>
+          <div class="ledger-name">Cross-Host CPU Verify</div>
+          <div class="ledger-meta">64 threads w/ Lean · ~3 min Docker --quick (IOP only)</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure">32.8×</div>
-          <div class="ledger-name">Steady-State Overhead</div>
-          <div class="ledger-meta">541 tok/s (112 req) vs 17,725 tok/s BF16 vLLM</div>
+          <div class="ledger-name">Steady-State Timing</div>
+          <div class="ledger-meta">541 tok/s (112-slot self-check) vs eager/no-NVLS vLLM</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure">0.27%</div>
           <div class="ledger-name">Gauge-Rescaled Experts</div>
-          <div class="ledger-meta">336,168 pairs · bit-exact reversible · 0/537M diffs</div>
+          <div class="ledger-meta">336,168 pairs · exact shard inversion · 0/537M BF16 diffs</div>
         </div>
       </div>
     </div>
@@ -138,7 +155,7 @@ const researchNotes = getAllResearchNotes();
           <h2>End-to-end architecture and trust boundary</h2>
           <p class="section-desc">
             Select any stage to inspect exact artifact sizes, RFC specifications, SHA-256 pins, and
-            what crosses from the untrusted 8×H200 prover to the independent CPU verifier.
+            what crosses from the untrusted 8×H200 prover to a CPU verifier.
           </p>
         </div>
         <a href={withBase('/spec/')} class="btn btn-secondary">Read Full Technical Spec</a>
@@ -155,10 +172,13 @@ const researchNotes = getAllResearchNotes();
         <div>
           <h2>Two published proofs in Discussion #{SITE_CONFIG.discussionsNumber}</h2>
           <p class="section-desc">
-            Both proofs share verifier key <code class="mono">fbb40e66…9cbd2409</code>
-            (<code>run/ultra-1k-8.par</code>, 8 slots × 1,024 positions) and were rechecked with
-            Lean on an independently derived key as well as with Anthropic’s unchanged FlashProve
-            (<code>--quick</code>), rejecting both 1-bit reply and 1-bit proof mutations.
+            Both single-token greedy proofs (<code>limit = 1</code>, <code>temp = 0</code>) share
+            verifier key <code class="mono">fbb40e66…9cbd2409</code> (<code>run/ultra-1k-8.par</code>,
+            8 slots × 1,024 positions). Both passed internal cross-host replay with Lean on a
+            from-scratch verifier key (Machine-C) and generic IOP consistency under
+            <code>--quick</code> on unmodified upstream FlashProve (<code>c0b9013</code>, trusting
+            the bundle key), rejecting both 1-bit reply and 1-bit proof mutations. No external
+            third-party audit has run yet.
           </p>
         </div>
         <a href={withBase('/verify/')} class="btn btn-primary">Run Verification Guide</a>
@@ -186,8 +206,8 @@ const researchNotes = getAllResearchNotes();
             </tr>
             <tr>
               <td><strong>Commitment mode</strong></td>
-              <td>Secret random PRF key (hides weights)</td>
-              <td>Published key (<code>--published</code>; weights not hidden)</td>
+              <td>Zero-knowledge — secret random PRF key (hides weights; 27 patches)</td>
+              <td>Public-weight validity — <code>--published</code> (27 patches + <code>verify/published.patch</code>; weights not hidden)</td>
             </tr>
             <tr>
               <td><strong>Batch proof size</strong></td>
@@ -222,8 +242,11 @@ const researchNotes = getAllResearchNotes();
         <div>
           <h2>Where NemoFlash sits in cryptographic verifiable inference</h2>
           <p class="section-desc">
-            Strictly comparing software-only, cryptographic zero-knowledge proof systems (distinct
-            from hardware TEE attestation, optimistic fraud proofs, or activation hashing like TOPLOC).
+            Comparing software-only cryptographic inference proof systems (weight-hiding
+            zero-knowledge and public-weight succinct validity) — both open-source systems with
+            downloadable proof artifacts and closed-source commercial reports (such as Attestable’s
+            4 Dec 2026 modified integer-quantized GLM-5.3 benchmark), distinct from hardware TEE
+            attestation, optimistic fraud proofs, or activation hashing like TOPLOC.
           </p>
         </div>
         <a href={withBase('/benchmarks/')} class="btn btn-secondary">Full Benchmarks &amp; Overhead</a>
@@ -244,7 +267,17 @@ const researchNotes = getAllResearchNotes();
           <tbody>
             {ZKML_LANDSCAPE.map((row) => (
               <tr style={row.highlight ? 'background: var(--accent-verify-bg);' : undefined}>
-                <td><strong>{row.system}</strong></td>
+                <td>
+                  <strong>
+                    {row.url ? (
+                      <a href={row.url} target="_blank" rel="noopener noreferrer">
+                        {row.system}
+                      </a>
+                    ) : (
+                      row.system
+                    )}
+                  </strong>
+                </td>
                 <td>{row.model}</td>
                 <td class="mono">{row.params}</td>
                 <td>{row.scope}</td>
@@ -301,6 +334,16 @@ const researchNotes = getAllResearchNotes();
       </div>
 
       <div class="directory-list">
+        <a href={withBase('/paper/')} class="directory-row">
+          <span class="dir-title">Academic Paper ({PAPER.pages}-page PDF)</span>
+          <span class="dir-desc">
+            Standalone formal paper ({PAPER.definitions} Definitions, {PAPER.theorems} Theorem,
+            {PAPER.propositions} Propositions with proofs, {PAPER.tables} tables, {PAPER.figures} vector
+            figures, {PAPER.references} verified references), direct PDF view, and BibTeX citation.
+          </span>
+          <span class="dir-meta">{PAPER.pages} pp. PDF · Stage 4.5 PASS</span>
+        </a>
+
         <a href={withBase('/blog/')} class="directory-row">
           <span class="dir-title">Technical Blog Post</span>
           <span class="dir-desc">
@@ -314,7 +357,8 @@ const researchNotes = getAllResearchNotes();
           <span class="dir-title">Verify It Yourself</span>
           <span class="dir-desc">
             Reassemble the 4 split archives from Discussion #{SITE_CONFIG.discussionsNumber}, check
-            all 130 SHA-256 digests, and run either the 3-minute Docker quick-check or full Lean verification.
+            all 130 SHA-256 digests, and run either the 3-minute Docker <code>--quick</code> IOP
+            check or full Lean + VK verification.
           </span>
           <span class="dir-meta">Quick + Full Lean</span>
         </a>
@@ -322,9 +366,9 @@ const researchNotes = getAllResearchNotes();
         <a href={withBase('/benchmarks/')} class="directory-row">
           <span class="dir-title">Benchmarks &amp; Overhead</span>
           <span class="dir-desc">
-            Steady-state proving throughput ({OVERHEAD.batch112.factorVsVllm}× at 112 slots,
-            {OVERHEAD.batch8.factorVsVllm}× at 8 slots), batch jitter, cold-load breakdown,
-            {RESCALING.pytorchLogitsCompared.toLocaleString('en-US')}-logit equivalence audit, and Blackwell roadmap.
+            Unverified synthetic-token proving throughput ({OVERHEAD.batch112.factorVsVllm}× at 112
+            slots, {OVERHEAD.batch8.factorVsVllm}× at 8 slots), batch jitter, cold-load breakdown,
+            {RESCALING.pytorchLogitsCompared.toLocaleString('en-US')}-logit BF16 audit, and Blackwell roadmap.
           </span>
           <span class="dir-meta">Recomputable logs</span>
         </a>

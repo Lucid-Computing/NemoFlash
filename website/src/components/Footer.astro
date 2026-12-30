@@ -14,7 +14,7 @@ import { withBase } from '../lib/paths';
         </p>
         <div class="mono" style="font-size: 0.74rem; color: var(--ink-muted); line-height: 1.7;">
           <div>FlashProve pin: {SITE_CONFIG.pins.upstreamVersion} ({SITE_CONFIG.pins.upstreamShort})</div>
-          <div>Fork commit: {SITE_CONFIG.pins.forkShort} (27 patches, PR #{SITE_CONFIG.pins.nemoflashPr})</div>
+          <div>Fork commit: {SITE_CONFIG.pins.forkShort} (27 patches + <code>--published</code> patch, PR #{SITE_CONFIG.pins.nemoflashPr})</div>
           <div>Model pin: {SITE_CONFIG.pins.modelShort} (OpenMDW-1.1)</div>
         </div>
       </div>
@@ -22,6 +22,7 @@ import { withBase } from '../lib/paths';
       <div>
         <div class="footer-heading">Documentation</div>
         <ul class="footer-links">
+          <li><a href={withBase('/paper/')}>Academic Paper (26-page PDF)</a></li>
           <li><a href={withBase('/blog/')}>Technical Blog Post</a></li>
           <li><a href={withBase('/verify/')}>Verify It Yourself</a></li>
           <li><a href={withBase('/benchmarks/')}>Benchmarks &amp; Overhead</a></li>

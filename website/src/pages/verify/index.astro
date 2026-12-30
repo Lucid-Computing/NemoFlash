@@ -72,15 +72,19 @@ git checkout 05bde2ffbbd68afd907f733c6804bbf1f74e4cbc
 python3 tools/fork.py materialize "$W/fork"
 cd "$W/fork"
 test "$(git rev-parse HEAD)" = 23533063368f5e9a627ba44c50f2dce65a63660d
+# Optional: inspect exact diff against upstream c0b9013 and replay all 3,428 Lean files (~64 min)
+git diff --stat c0b901329435f3060a9b98720529ef1d5575ae69..HEAD
+bash lean/tools/check.sh                          # expects sum 61ae5ca6... (0 sorry, 3 standard axioms)
 ./build.sh fetch
+sh proved/build.sh plain                          # pure-Rust fv without fast/ SIMD; build.sh preserves a plain build
 ./build.sh road verifier proved
 export KL="$W/KL" NEMOFLASH_CARD_BYTES=150108897280 PLANNERS=4
 bash run/ultra_build.sh
-K="$PKG/proofs/one-reply/key"
-./fp digest "$K/model" examples/ultra-bf16.model
-./fp digest "$K/constraints" examples/ultra-bf16.constraints
-./fp digest "$K/par" run/ultra-1k-8.par
 for p in one-reply eight-replies; do
+  K="$PKG/proofs/$p/key"
+  ./fp digest "$K/model" examples/ultra-bf16.model
+  ./fp digest "$K/constraints" examples/ultra-bf16.constraints
+  ./fp digest "$K/par" run/ultra-1k-8.par
   python3 -I -B "$PKG/verify/recheck.py" "$PKG/proofs/$p" "$W/fork" "$W/work"
 done
 echo ALL DONE
@@ -110,7 +114,7 @@ const digestRows = [
   { name: 'Proof 2: proofs/eight-replies/given/proof (18,433,394 B)', sha: PROOFS.eightReplies.proofSha256 },
   { name: 'Proof 2: model commitment (--published key)', sha: PROOFS.eightReplies.modelCommitment },
   { name: 'Upstream FlashProve commit (v0.20.0)', sha: SITE_CONFIG.pins.upstreamCommit },
-  { name: 'Fork commit of both runs (27 patches)', sha: SITE_CONFIG.pins.forkCommit },
+  { name: 'Fork commit (27 patches; Proof 2 adds verify/published.patch)', sha: SITE_CONFIG.pins.forkCommit },
   { name: 'Source 232-shard NVIDIA manifest (rev 77df655d)', sha: SITE_CONFIG.pins.sourceManifestSha256 },
   { name: 'Derived 232-shard rescaled manifest (RFC 0018)', sha: SITE_CONFIG.pins.derivedManifestSha256 },
   { name: 'Lean check.sh suite replay sum (3,428 files)', sha: SITE_CONFIG.pins.leanSuiteSum },
@@ -132,8 +136,10 @@ const digestRows = [
           <code>nemoflash-ultra-proofs.tar.gz</code> (71.85 MB, 130 checksummed files) and posted in
           <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
             GitHub Discussion #{SITE_CONFIG.discussionsNumber}
-          </a>. Choose the 3-minute Docker check on Anthropic’s unchanged FlashProve binaries or the
-          full x86-64 Linux + Lean reproduction that derives the verifier key from scratch.
+          </a>. Choose the 3-minute Docker <code>--quick</code> check (generic IOP consistency on
+          Anthropic’s unchanged binaries, trusting the bundle’s verifier key) or the full x86-64
+          Linux + Lean reproduction that audits the Lean suite and derives the verifier key from
+          scratch.
         </p>
       </header>
 
@@ -253,33 +259,39 @@ const digestRows = [
               <span>What --quick leaves out</span>
             </div>
             <p style="margin: 0;">
-              <code>--quick</code> verifies both proofs and both tamper-refusal checks against the
-              listed upstream binaries (<code>fv 9673b7238af9fd09, road 5f2368218216cfc2, verifier a4b99926fb200736, the listed builds</code>),
-              but takes our verifier key from the bundle on trust and skips Lean and the proved
-              verifier. It was tested on arm64 Mac Docker; x86-64 Docker has not yet been run.
+              <code>--quick</code> runs on Anthropic’s listed upstream binaries
+              (<code>fv 9673b7238af9fd09, road 5f2368218216cfc2, verifier a4b99926fb200736, the listed builds</code>),
+              checking only generic IOP transcript consistency and both tamper refusals against the
+              prover-supplied verifier key from the bundle. It skips Lean, skips the proved Rust
+              verifier, and does not verify Ultra’s model spec or B1–B5 Lean invariants. Tested on
+              arm64 Mac Docker; x86-64 Docker has not yet been run.
             </p>
           </div>
         </section>
 
         <!-- Track B -->
         <section class="track-panel" data-track-panel="full" id="track-full-lean">
-          <h3>Track B: Full independent check with Lean &amp; from-scratch key derivation</h3>
+          <h3>Track B: Full self-contained check with Lean &amp; from-scratch key derivation</h3>
           <p>
             <strong>Requires:</strong> x86-64 Linux, <code>elan</code> (Lean 4.33.1), <code>rustup</code>,
-            Python 3.12, <code>g++</code>, ~70 GB free disk, ~48 GB RAM (run outside Docker as an
-            ordinary unprivileged user). On our 96-thread CPU machine (Machine-C), deriving the
-            verifier key from the three source texts took <strong>1 hour 57 minutes 14 seconds</strong>
-            (48.2 GB peak RSS, 13 GB disk). Building Lean’s verifier programs takes ~3 hours on 46
-            cores (38 GB RAM, 45 GB disk).
+            Python 3.12, <code>g++</code>, ~70 GB free disk, ~48 GiB RAM (run outside Docker as an
+            ordinary unprivileged user). In our internal cross-host replay on a 96-thread CPU server
+            (Machine-C), deriving the verifier key from the three source texts took
+            <strong>1 hour 57 minutes 14 seconds</strong> (<code>48,213,616 KiB</code> =
+            <strong>45.98 GiB / 49.37 GB</strong> peak RSS, 13 GB disk), and checking both proofs
+            plus 4 negative controls took <strong>23 s combined</strong> (per-proof time and verify
+            RSS unrecorded). Replaying all 3,428 Lean files via <code>lean/tools/check.sh</code>
+            took 64–65 min; building Lean’s verifier programs takes ~3 hours on 46 cores (38 GB RAM,
+            45 GB disk).
           </p>
 
           <CopyCodeBlock
-            label="Full Lean reproduction (materialize 27-patch fork -> derive VK -> verify both proofs)"
+            label="Full Lean reproduction (materialize 27-patch fork -> check Lean -> derive VK -> verify both proofs)"
             code={fullLeanCmd}
           />
 
           <CopyCodeBlock
-            label="Expected output lines (from records/recheck-both-machine-C.log)"
+            label="Expected output lines (from records/recheck-both-machine-C.log; plain build omits 'its fast build in part unproved')"
             code={fullExpectedOut}
             lang="text"
             copyable={false}
@@ -288,14 +300,27 @@ const digestRows = [
           <div class="callout callout-info">
             <div class="callout-title">
               <Icons name="terminal" size={15} />
-              <span>Note on verify/published.patch (27 December run)</span>
+              <span>Machine-B (without fast/) vs. Machine-C (with fast/) &amp; verify/published.patch</span>
             </div>
+            <p style="margin: 0 0 0.5rem;">
+              At verification time under <code>--kept --lean needed</code>, <code>road</code> runs
+              <strong>both</strong> compiled Lean (<code>klv</code>) and the Rust verifier (<code>fv</code>)
+              on every proof. Machine-A and Machine-B ran <code>sh proved/build.sh plain</code>
+              before <code>./build.sh road verifier proved</code> (<code>without fast/</code>, pure
+              Aeneas-translated <code>src/*.rs</code>; upstream <code>build.sh</code> preserves a
+              plain build). Machine-C skipped <code>plain</code> and built <code>fv</code> natively
+              on AVX-512
+              (<code>with fast/</code>), substituting three unproved SIMD/threading files
+              (<code>fast/&#123;simd,simd_clmul,par&#125;.rs</code>), which causes <code>road</code>
+              to append <code>"its fast build in part unproved"</code>. <code>readable/</code> is
+              only needed to emit listed keys and does not participate in kept unlisted-key checks.
+            </p>
             <p style="margin: 0;">
-              Both runs used fork commit <code>23533063368f5e9a627ba44c50f2dce65a63660d</code>. The
-              27 December <code>eight-replies</code> setup added one word (<code>"--published"</code>)
-              to the flag allowlist in <code>run/ultra_files.py</code> (included for reading at
-              <code>verify/published.patch</code>). It changes no verification step, so neither check
-              above requires it.
+              Both proof runs used fork commit <code>23533063368f5e9a627ba44c50f2dce65a63660d</code>.
+              The 27 December <code>eight-replies</code> public-weight setup added one word
+              (<code>"--published"</code>) to the flag allowlist in <code>run/ultra_files.py</code>
+              (included for reading at <code>verify/published.patch</code>). It drops weight hiding
+              for that commitment and changes no verification step.
             </p>
           </div>
         </section>
@@ -304,9 +329,11 @@ const digestRows = [
         <section class="track-panel" data-track-panel="overhead" id="track-overhead">
           <h3>Track C: Recompute steady-state overhead numbers (pure Python, &lt;1 s)</h3>
           <p>
-            Recomputes the exact <code>17,725 tok/s</code> vLLM BF16 baseline, <code>541 tok/s</code>
-            (<code>32.8×</code>) at 112 requests/batch, and <code>363 tok/s</code> (<code>48.9×</code>)
-            at 8 requests/batch directly from the raw JSONL and batch logs in <code>overhead/</code>:
+            Recomputes the exact <code>17,725 tok/s</code> eager/no-NVLS vLLM BF16 baseline,
+            <code>541 tok/s</code> (<code>32.8×</code>) at 112 requests/batch, and
+            <code>363 tok/s</code> (<code>48.9×</code>) at 8 requests/batch directly from the raw
+            JSONL and batch logs in <code>overhead/</code> (unverified synthetic-token prover
+            self-check timing runs; proof binaries excluded):
           </p>
 
           <CopyCodeBlock

@@ -20,7 +20,7 @@ const throughputBars = [
   },
   {
     label: 'vLLM BF16 (measured)',
-    sub: '8×H200, no NVLS',
+    sub: '8×H200, eager, no NVLS',
     tokPerSec: OVERHEAD.vllmTokPerSec,
     note: '17,725 tok/s (1.0×)',
     color: 'var(--chart-vllm)',
@@ -28,8 +28,8 @@ const throughputBars = [
     dashed: false,
   },
   {
-    label: 'FlashProve Ultra (112 req)',
-    sub: '207.2 s · 68 tok/s/GPU',
+    label: 'FlashProve (112 req, timing)',
+    sub: '207.2 s · self-check only',
     tokPerSec: OVERHEAD.batch112.tokensPerSecond,
     note: '541 tok/s · 32.8×',
     color: 'var(--chart-prover)',
@@ -37,8 +37,8 @@ const throughputBars = [
     dashed: false,
   },
   {
-    label: 'FlashProve Ultra (8 req)',
-    sub: '22.1 s · 45 tok/s/GPU',
+    label: 'FlashProve (8 req, timing)',
+    sub: '22.1 s · self-check only',
     tokPerSec: OVERHEAD.batch8.tokensPerSecond,
     note: '363 tok/s · 48.9×',
     color: 'var(--chart-prover-alt)',
@@ -52,7 +52,7 @@ const logMin = 2.0;
 const logMax = 4.6;
 const scaleLogX = (val: number) => {
   const clamped = Math.max(100, val);
-  return ((Math.log10(clamped) - logMin) / (logMax - logMin)) * 450;
+  return ((Math.log10(clamped) - logMin) / (logMax - logMin)) * 430;
 };
 
 const coldVsSteady = [
@@ -82,7 +82,7 @@ const coldVsSteady = [
       aria-label="Log-scale bar chart comparing vLLM BF16 prefill at 17,725 tokens per second against FlashProve Ultra at 541 tokens per second for 112 requests per batch (32.8x overhead) and 363 tokens per second for 8 requests per batch (48.9x overhead)"
     >
       {[100, 300, 1000, 3000, 10000, 30000].map((tick) => {
-        const x = 250 + scaleLogX(tick);
+        const x = 268 + scaleLogX(tick);
         return (
           <g>
             <line x1={x} y1="16" x2={x} y2="238" stroke="var(--chart-grid)" stroke-width="1" />
@@ -99,7 +99,7 @@ const coldVsSteady = [
           </g>
         );
       })}
-      <text x="475" y="282" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
+      <text x="483" y="282" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="var(--ink-muted)">
         throughput (tokens / second across 8×H200, log scale)
       </text>
 
@@ -115,7 +115,7 @@ const coldVsSteady = [
               {row.sub}
             </text>
             <rect
-              x="250"
+              x="268"
               y={y + 2}
               width={w}
               height="28"
@@ -126,7 +126,7 @@ const coldVsSteady = [
               stroke-dasharray={row.dashed ? '4 3' : undefined}
             />
             <text
-              x={250 + w + 10}
+              x={268 + w + 10}
               y={y + 21}
               font-family="var(--font-mono)"
               font-size="12.5"
@@ -144,10 +144,11 @@ const coldVsSteady = [
   <figcaption class="figure-caption">
     <p class="figure-caption-text">
       <strong>Recomputable from bundle logs:</strong> <code>overhead/report-output.txt</code>.
-      Against measured BF16 vLLM prefill without NVLS (<code>17,725 tok/s</code>), proving takes
-      <strong>32.8×</strong> per token at 112 requests/batch and <strong>48.9×</strong> at 8
-      requests/batch (~39× and ~59× against the rough zero-traffic vLLM estimate). Timed runs used
-      the prover’s own unproved self-check, not the client verifier.
+      Against measured eager BF16 vLLM 0.35.0 prefill with NVLS disabled (<code>17,725 tok/s</code>),
+      unverified synthetic-token proving runs took <strong>32.8×</strong> per token at 112
+      requests/batch and <strong>48.9×</strong> at 8 requests/batch (~39× and ~59× against the
+      rough zero-traffic vLLM estimate). Timed proofs passed only the prover’s unproved self-check
+      and were not archived or client-verified.
     </p>
   </figcaption>
 </figure>

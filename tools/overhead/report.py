@@ -2,6 +2,10 @@
 
     python3 tools/overhead/report.py
     python3 tools/overhead/report.py PREFILL.jsonl[,MORE.jsonl] [TRAFFIC.json] SLOTS=TIMING.log ...
+
+PREFILL alone may contain the first pass or both concatenated in order.
+With two files, the first must contain the five original settings and the
+second all six --more settings. Neither pass can be empty or all failures.
 """
 import json
 import math
@@ -78,8 +82,14 @@ def proving(text, slots):
 def without(base, traffic):
     """Estimate plain prefill speed if all the traced communication took zero time."""
     calls = traffic["calls"]
-    if not calls or traffic["tokens"] <= 0 or any(k not in KNOWN or s <= 0 or n <= 0 or t <= 0 for k, s, n, t in calls):
+    if not calls or type(traffic["tokens"]) is not int or traffic["tokens"] <= 0 or type(traffic["steps"]) is not int:
         raise SystemExit("NO ESTIMATE: invalid traffic trace")
+    seen = set()
+    for k, s, n, t in calls:
+        if (k not in KNOWN or type(s) is not int or s <= 0 or type(n) is not int or n <= 0
+                or type(t) not in (int, float) or not 0 < t < math.inf or (k, s) in seen):
+            raise SystemExit("NO ESTIMATE: invalid or repeated traffic measurement")
+        seen.add((k, s))
     seconds = sum(n * t for _, _, n, t in calls)
     each = seconds / traffic["tokens"]
     if not math.isclose(traffic.get("seconds", seconds), seconds) or not math.isclose(traffic.get("each", each), each):
@@ -92,6 +102,7 @@ def without(base, traffic):
 
 def table(base, rows):
     yield (f"vLLM read {base['rate']:,.0f} tokens a second. "
+           f"{base['memory']} of {base['attempts']} attempts ran out of card memory. "
            f"The best setting used steps of {base['steps']:,} tokens and {base['how']} communication.")
     for r in rows:
         yield (f"{r['slots']} requests per proof took {r['seconds']:.1f} s ({r['least']:.1f} to {r['most']:.1f}), "
@@ -108,7 +119,7 @@ Counting all 1,024 positions would lower the factor by 2.2%.
 The prover used rescaled weights. vLLM 0.35.0 read NVIDIA's BF16 files.
 Only the weight commitment used the published PRF key. It leaves the weights visible.
 The safeguard, copies and batches still use secret keys. FlashProve has no hiding theorem for this combination.
-Three of eleven attempts ran out of card memory. Each successful attempt had one warm-up and three timed rounds.
+Each successful attempt had one warm-up and three timed rounds.
 Anthropic's comparison used FP8 experts on H100s with a different model.
 Only the prover's own unproved tool checked the timed proofs. No client verifier checked a proof of 112.
 In a separate proof the full client check with Lean passed for eight real next tokens of cut-off text.
@@ -127,8 +138,13 @@ def main(args):
     traffic = logs.pop(0) if logs and "=" not in logs[0] else None
     if not logs:
         raise SystemExit(__doc__)
-    base = reading(line for name in files.split(",") for line in Path(name).read_text().splitlines())
+    names = files.split(",")
+    if len(names) not in (1, 2) or not all(names):
+        raise SystemExit("NO RESULT: name a first pass and optionally one --more pass")
+    base = reading(*(Path(name).read_text().splitlines() for name in names))
     rows = [proving(Path(path).read_text(), int(n)) for n, path in (item.split("=", 1) for item in logs)]
+    if len({r["slots"] for r in rows}) != len(rows):
+        raise SystemExit("NO RESULT: repeated prover batch size")
     notes = NOTES if stored else "The run notes apply only to the stored runs of 27 December 2026."
     if traffic:
         plain, free = without(base, json.loads(Path(traffic).read_text()))
@@ -140,5 +156,5 @@ def main(args):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except (OSError, KeyError, TypeError, ValueError) as e:
+    except (OSError, KeyError, TypeError, ValueError, OverflowError) as e:
         raise SystemExit(f"NO RESULT: {e}") from e

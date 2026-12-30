@@ -2,10 +2,12 @@
 import contextlib
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -38,6 +40,7 @@ class Overhead(unittest.TestCase):
             report.main([])
         lines = out.getvalue().splitlines()
         self.assertIn("17,725 tokens a second", lines[0])
+        self.assertIn("3 of 11 attempts ran out of card memory", lines[0])
         self.assertIn("8,192 tokens and plain", lines[0])
         for line, slots, seconds, rate, per_card, factor, longer, mb in (
             (lines[1], 8, "22.1 s (21.9 to 22.3)", 363, 45, 48.9, 22.1, 18.4),
@@ -65,6 +68,66 @@ class Overhead(unittest.TestCase):
         self.assertNotIn("published PRF key", text)
         self.assertNotIn("client check with Lean", text)
         self.assertNotIn("PASSED (", text)
+
+    def test_paired_prefill_files_must_each_be_complete(self):
+        names = ["prefill-2-1227T0124.jsonl", "prefill-1227T1615.jsonl"]
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "overhead"
+            shutil.copytree(report.DATA, directory)
+            a, b = [directory / name for name in names]
+            first, more = [p.read_text().splitlines(keepends=True) for p in (a, b)]
+            pair = [f"{a},{b}", f"8={directory}/m8-1227T1508.log"]
+            with mock.patch.object(report, "DATA", directory):
+                for part, path, lines in (("first", a, first), ("more", b, more)):
+                    for keep in range(len(lines)):
+                        path.write_text("".join(lines[:keep]))
+                        for args in ([], pair):
+                            with self.subTest(part=part, keep=keep, args=args), contextlib.redirect_stdout(io.StringIO()) as out:
+                                with self.assertRaisesRegex(SystemExit, "NO RESULT"):
+                                    report.main(args)
+                                self.assertEqual(out.getvalue(), "")
+                    path.write_text("".join(lines))
+                for left, right in ((more, first), (first, [" \n"]), (first, first),
+                                    (first[:-1], first[-1:] + more), (first + more, []),
+                                    (first[1:] + more[-1:], more[:-1] + first[:1])):
+                    a.write_text("".join(left))
+                    b.write_text("".join(right))
+                    with self.assertRaisesRegex(SystemExit, "NO RESULT"):
+                        report.main([])
+                a.write_text("".join(first))
+                b.write_text("".join(more))
+                for files in (f"{a},", f",{b}", f"{a},{b},{b}"):
+                    with self.assertRaisesRegex(SystemExit, "NO RESULT"):
+                        report.main([files, pair[1]])
+                both = directory / "all.jsonl"
+                both.write_text("".join(first + more))
+                for files in (str(a), f"{a},{b}", str(both)):
+                    with contextlib.redirect_stdout(io.StringIO()) as out:
+                        report.main([files, pair[1]])
+                    self.assertIn("1 of 5" if files == str(a) else "3 of 11", out.getvalue())
+                    self.assertNotIn("PASSED (", out.getvalue())
+                with self.assertRaisesRegex(SystemExit, "repeated prover batch size"):
+                    report.main([*pair, pair[1]])
+
+    def test_vllm_outcomes_and_types(self):
+        a, b = [list(map(json.loads, (report.DATA / name).read_text().splitlines()))
+                for name in ("prefill-2-1227T0124.jsonl", "prefill-1227T1615.jsonl")]
+        def load(first, more):
+            return report.reading(map(json.dumps, first), map(json.dumps, more))
+        more = [dict(steps=x["steps"], safe=x["safe"], failed="memory") for x in b]
+        with self.assertRaisesRegex(SystemExit, "NO RESULT"):
+            load(a, more)
+        self.assertEqual(load(a, [more[0], *b[1:]])["memory"], 4)
+        for bad in [None, 42, {}, a[0] | {"safe": 0}, a[0] | {"rounds": None}, a[0] | {"failed": "memory"}]:
+            with self.subTest(row=bad), self.assertRaisesRegex(SystemExit, "NO RESULT"):
+                load([bad, *a[1:]], b)
+        for field, value in (("seconds", True), ("tokens", 131072.0), ("prompts", "128"), ("rate", float("inf"))):
+            broken = json.loads(json.dumps(a))
+            broken[0]["rounds"][0][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(SystemExit, "NO RESULT"):
+                load(broken, b)
+        with self.assertRaisesRegex(SystemExit, "NO RESULT"):
+            report.reading(['{"steps":'])
 
     def test_shared_commitments(self):
         def part(path, stack):
@@ -130,7 +193,7 @@ class Overhead(unittest.TestCase):
         first = [row(2048, 9e9, 100, 110, 120), row(4096, 1, 200, 210, 220), row(8192, 1, 300, 310, 320),
                  full, row(8192, 1, 400, 410, 420, safe=True)]
         base = read(first)
-        self.assertEqual(base, dict(rate=410, steps=8192, plain=410, how="plain"))
+        self.assertEqual(base, dict(rate=410, steps=8192, plain=410, how="plain", attempts=5, memory=1))
         more = [row(x, 1, x / 10, x / 10, x / 10, safe=True) for x in (8192, 6144, 10240, 12288, 4096)]
         more.append(full | dict(safe=True))
         best = read(first + more)
@@ -156,7 +219,8 @@ class Overhead(unittest.TestCase):
         plain, free = report.without(base, trace)
         self.assertEqual(plain, 410)
         self.assertAlmostEqual(free, 820)
-        for change in (dict(steps=2048), dict(tokens=1), dict(calls=[]), dict(seconds=3), dict(each=0)):
+        for change in (dict(steps=2048), dict(tokens=1), dict(calls=[]), dict(seconds=3), dict(each=0),
+                       dict(calls=trace["calls"] * 2), dict(calls=[["AllReduce", 1, True, 0.1]])):
             with self.subTest(change=change), self.assertRaises(SystemExit):
                 report.without(base, trace | change)
 

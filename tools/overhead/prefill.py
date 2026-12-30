@@ -26,31 +26,55 @@ PLAIN = dict(VLLM_ALLREDUCE_USE_SYMM_MEM="0", VLLM_ALLREDUCE_USE_FLASHINFER="0",
              VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC="0")
 
 
-def reading(lines):
-    """Best median over three timed rounds, after one warm-up. Only OOM can skip a setting."""
-    rows = [json.loads(line) for line in lines if line.strip()]
-    tried = Counter((row["steps"], row["safe"]) for row in rows)
-    if tried not in (Counter(FIRST), Counter(FIRST + MORE)):
-        raise SystemExit("NO RESULT: incomplete or repeated vLLM settings")
+def _rows(lines):
+    try:
+        rows = [json.loads(line) for line in lines if line.strip()]
+    except ValueError as exc:
+        raise SystemExit("NO RESULT: invalid vLLM JSON line") from exc
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get("safe")) is not bool or type(row.get("steps")) is not int:
+            raise SystemExit("NO RESULT: invalid vLLM setting")
+    return rows
+
+
+def _pass(rows, settings):
+    if Counter((r["steps"], r["safe"]) for r in rows) != Counter(settings):
+        raise SystemExit("NO RESULT: incomplete or repeated vLLM settings in a pass")
     good = []
     for row in rows:
-        if type(row["safe"]) is not bool or type(row["steps"]) is not int:
-            raise SystemExit("NO RESULT: invalid vLLM setting")
         if row.get("failed") == "memory" and "rounds" not in row:
             continue
-        if "failed" in row or len(row.get("rounds", [])) != 4:
+        if "failed" in row or not isinstance(row.get("rounds"), list) or len(row["rounds"]) != 4:
             raise SystemExit("NO RESULT: vLLM failed or missed a round")
         for i, r in enumerate(row["rounds"]):
-            if r["warmup"] is not (i == 0) or r["prompts"] != PROMPTS or r["tokens"] != PROMPTS * LENGTH:
+            if (not isinstance(r, dict) or r.get("warmup") is not (i == 0)
+                    or type(r.get("prompts")) is not int or r["prompts"] != PROMPTS
+                    or type(r.get("tokens")) is not int or r["tokens"] != PROMPTS * LENGTH):
                 raise SystemExit("NO RESULT: expected one warm-up and three timed rounds of 128 prompts")
-            if not (r["seconds"] > 0 and math.isclose(r["rate"] * r["seconds"], r["tokens"], rel_tol=1e-6)):
+            if (not all(type(r.get(k)) in (int, float) and 0 < r[k] < math.inf for k in ("rate", "seconds"))
+                    or not math.isclose(r["rate"] * r["seconds"], r["tokens"], rel_tol=1e-6)):
                 raise SystemExit("NO RESULT: vLLM rate disagrees with tokens and seconds")
         good.append((statistics.median(r["rate"] for r in row["rounds"][1:]), row["steps"], row["safe"]))
     if not good:
-        raise SystemExit("NO RESULT: no vLLM setting fit")
+        raise SystemExit("NO RESULT: no vLLM setting fit in a pass")
+    return good
+
+
+def reading(lines, more=None):
+    """Read one pass, two concatenated passes, or two separately named files."""
+    first = _rows(lines)
+    if more is None and len(first) == len(FIRST) + len(MORE):
+        first, second = first[:len(FIRST)], first[len(FIRST):]
+    else:
+        second = None if more is None else _rows(more)
+    good = _pass(first, FIRST)
+    if second is not None:  # an explicitly supplied empty pass is a failed run
+        good.extend(_pass(second, MORE))
+    attempts = len(first) + len(second or [])
     rate, steps, plain = max(good)
     return dict(rate=rate, steps=steps, how="plain" if plain else "usual",
-                plain=max((r for r, s, p in good if p and s == steps), default=0))
+                plain=max((r for r, s, p in good if p and s == steps), default=0),
+                attempts=attempts, memory=attempts - len(good))
 
 
 def prompts_of(requests):

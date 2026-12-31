@@ -141,6 +141,11 @@ class Records(unittest.TestCase):
                 "--requests", "112", "--tokens-per-request", "996", "--baseline-a", "9090", "--out", str(self.out)]
         self.assertEqual(quiet(perf.main, args)[0], 0)
         self.assertEqual(perf.read_records(self.out)[0]["peak_hbm_gb"], [])
+        path.write_text(json.dumps(m | {"sampling_incomplete": True}))
+        self.out.unlink()
+        self.assertEqual(quiet(perf.main, args)[0], 0)
+        rec, = perf.read_records(self.out)
+        self.assertEqual((rec["peak_hbm_gb"], rec["peak_rss_gb"]), ([], None))
 
     def test_never_rounds_up(self):
         tokens = 112 * 996

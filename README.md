@@ -15,7 +15,7 @@
 
 NemoFlash extends Anthropic's [FlashProve](https://github.com/anthropics/FlashProve) v0.20.0 (`c0b901329435f3060a9b98720529ef1d5575ae69`). On one node with eight NVIDIA H200s, the prover covered all 108 backbone blocks from embedding to logits. The backbone has 549.3B parameters, with 55.0B active per token. The 560.5B stored parameters include a prediction head outside the proof.
 
-- **24 December.** `one-reply` proved one greedy next token, `4`, for the question `What is 2 + 2? Reply with just the digit.` Seven of the eight slots were fillers. The setup kept the weight key secret.
+- **24 December.** `one-reply` proved one greedy next token, `4`, for the question `What is 2 + 2? Reply with just the digit.` Seven of the eight slots were fillers. This run used FlashProve’s weight-hiding mode with a secret key. Its [hiding theorem](https://github.com/anthropics/FlashProve/blob/c0b901329435f3060a9b98720529ef1d5575ae69/guide/known-limits.md#L25) covers a prover defined in Lean. It does not establish that the GPU code hid the weights.
 - **27 December.** `eight-replies` proved the greedy next token for each of eight multilingual prompts. This setup added `verify/published.patch` and used `--published`. It gives up weight hiding. FlashProve’s hiding theorem does not cover client text in this mode.
 
 Lucid checked each proof with Lean on two machines. Machine-B checked the first, Machine-A checked the second, and Machine-C derived the shared verifier key from scratch and checked both. All nine reply tokens scored `G = 0` under FlashProve’s BF16 function. No external audit has been recorded. The [archive](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) is open to download.
@@ -53,7 +53,7 @@ Both verified proofs share one 8-slot verifier key (`run/ultra-1k-8.par`, `Key(l
 
 | Metric | `one-reply` (24 Dec 2026) | `eight-replies` (27 Dec 2026) |
 | --- | --- | --- |
-| Proof mode & weight key | Weight-hiding ZK (secret random PRF key; 27 patches) | Public-weight validity (`--published` key; 27 patches + `published.patch`) |
+| Proof mode & weight key | Weight-hiding mode, secret key (27 patches) | Public-weight validity (`--published` key; 27 patches + `published.patch`) |
 | Requests proved (8-slot batch) | 1 real request + 7 filler slots | 8 real multilingual requests (EN/JA/PL), 0 fillers |
 | Tokens in / out (`limit = 1`, `temp = 0`) | 30 in / 1 out (`"4"`) | 7,923 in (989 to 991 each) / 8 out (1 next token each) |
 | `model` commitment | `2c410b667e88...3fe7ff7f` | `49179085a94e...85595b5a` |
@@ -161,7 +161,8 @@ unset CDPATH
 PKG=$(cd "$PKG" && pwd -P)
 cd "$PKG"
 if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
-cd "$(mktemp -d)"
+W=$(mktemp -d)
+cd "$W"
 git clone https://github.com/anthropics/FlashProve
 git -C FlashProve checkout c0b901329435f3060a9b98720529ef1d5575ae69
 docker build -f "$PKG/verify/Dockerfile" -t flashprove-check FlashProve
@@ -183,7 +184,7 @@ RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE: the verifier passed this pro
 
 Follow the [full Linux verification commands](docs/blog/proving-nemotron-3-ultra.md#full-check-with-lean-and-from-scratch-key-derivation). They supersede the full-check snippets in `START-HERE.md` and Discussion #71. Both proofs use `run/ultra-1k-8.par`. The guide checks all three source digests for each bundle **before** the build, runs Lean’s replay inside the clean build, derives the shared key once and checks both original proofs and four altered copies.
 
-On x86-64 Linux, allow about 70 GB free disk and memory above the measured 45.98 GiB peak. Building the Lean tools took about three hours on 46 cores. Key derivation took about two hours on 96 threads. Check for two `RECHECKED with Lean` lines and a final `ALL DONE`.
+On x86-64 Linux, allow about 70 GB free disk and memory above the measured 45.98 GiB peak. [FlashProve reports](https://github.com/anthropics/FlashProve/blob/c0b901329435f3060a9b98720529ef1d5575ae69/run/README.md#L154) about three hours on 46 cores to build Lean’s programs. Our key derivation took about two hours on 96 threads. Check for two `RECHECKED with Lean` lines and a final `ALL DONE`.
 
 ### 4. Recompute the separate timing report
 
@@ -207,7 +208,7 @@ echo SAME
 ## Scope and limitations
 
 - `vk = fbb40e66...` is unlisted on FlashProve's `client/kits.txt`, so Anthropic's Rust-verifier theorem is not claimed for it. Full Lean verification requires our 27-patch fork, all cross-host checks so far ran on Lucid-operated machines, and nobody outside Lucid has audited the widened Lean predicates or independently verified either proof yet.
-- Both verified proofs cover single next-token outputs (`limit = 1`, `temp = 0`) at 1K context scored to exact match (`G = 0`) under FlashProve's BF16 exact-sums function, which rounds differently from PyTorch or vLLM (`state space drops old tokens, and floors and clamps go untold`). `one-reply` is a weight-hiding zero-knowledge proof (1 real reply plus 7 filler slots under a secret PRF key); `eight-replies` is a public-weight validity proof (8 cut-off multilingual prompts of 989 to 991 tokens each, 1 continuation token each) under `--published` (`verify/published.patch`), which does not hide weights. Neither satisfies SPEC S1 (at least 30 real replies in one 112-slot batch) or 8K context.
+- Both verified proofs cover single next-token outputs (`limit = 1`, `temp = 0`) at 1K context scored to exact match (`G = 0`) under FlashProve's BF16 exact-sums function, which rounds differently from PyTorch or vLLM (`state space drops old tokens, and floors and clamps go untold`). `one-reply` used FlashProve's weight-hiding mode with a secret PRF key (1 real reply plus 7 filler slots). `eight-replies` is a public-weight validity proof (8 cut-off multilingual prompts of 989 to 991 tokens each, 1 continuation token each) under `--published` (`verify/published.patch`), which does not hide weights. Neither satisfies SPEC S1 (at least 30 real replies in one 112-slot batch) or 8K context.
 - The two setups used different keys and have different model commitments. The bundle includes setup records. Lucid’s rescaling, inversion and logit comparison logs are private. A separate operator with the same converted files and prover key should be able to reproduce the published `49179085...` commitment. That comparison remains outstanding.
 - FlashProve's stand-in safeguard placeholder is used in both proofs and detects nothing.
 - Two fork verification items remain open: `readable/` is not adapted yet (two proofs in `readable/Mixed/` still expect `heads < 256`), and `proved/check.sh` passed all 428 proof files, axioms, replay and tests before stopping at upstream's `../SUMS` build list. Upstream's full `start.py test` suite has not run on the fork.

@@ -75,11 +75,11 @@ const stages = [
     step: '05',
     shortTitle: '18.4 MB Proof',
     sub: 'BLAKE2b + SumCheck',
-    title: 'Non-Interactive Cryptographic Inference Proof (ZK & Public-Weight)',
+    title: 'Non-Interactive Cryptographic Inference Proof',
     rfc: 'RFC 0010',
     rfcHref: '/rfcs/0010-ultra-specs-and-keys/',
     summary:
-      'Public-coin IOP compiled with BCS Fiat–Shamir and proof-of-work over prime field p = 2¹²⁸ − 9·2³² + 1, BLAKE2b Merkle commitments, masked sum-checks, Reed–Solomon list decoding, and a late 126-bit prime enforcing exact bf16 arithmetic. Published 8-slot proofs measure 18.43–18.44 MB (one-reply hides weights under secret PRF; eight-replies uses --published); unverified 112-slot timing proofs measured ~28.70 MB.',
+      'Public-coin IOP compiled with BCS Fiat–Shamir and proof-of-work over prime field p = 2¹²⁸ − 9·2³² + 1, BLAKE2b Merkle commitments, masked sum-checks, Reed–Solomon list decoding, and a late 126-bit prime enforcing exact bf16 arithmetic. Published 8-slot proofs measure 18.43–18.44 MB. The one-reply run used FlashProve’s weight-hiding mode with a secret key. The eight-reply run used --published. Unverified 112-slot timing proofs measured ~28.70 MB.',
     specs: [
       { k: 'one-reply Proof', v: '18,435,474 B (00a9437c…)' },
       { k: 'eight-replies Proof', v: '18,433,394 B (49915a80…)' },

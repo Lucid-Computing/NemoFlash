@@ -38,6 +38,25 @@ class VerificationGuide(unittest.TestCase):
                 if tag in ("reassemble-archive", "quick-check", "overhead-check"):
                     self.assertIn(f"```sh\n{command}\n```", readme)
 
+    def test_quick_check_stops_when_mktemp_fails(self):
+        stub = """sha256sum() { :; }
+mktemp() { echo "$PKG"; return 7; }
+git() { exit 8; }
+"""
+        with tempfile.TemporaryDirectory() as pkg:
+            result = subprocess.run(["sh"], input=stub + guide_command("quick-check"), text=True,
+                                    env=dict(os.environ, PKG=pkg), capture_output=True)
+        self.assertEqual(result.returncode, 7, result.stderr)
+
+    def test_provider_checks_log_before_patching_or_deriving(self):
+        check = guide_command("provider-setup").split("export KL", 1)[0] + ")"
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "offhost.log"
+            env = dict(os.environ, OFFHOST_LOG=str(log))
+            self.assertNotEqual(subprocess.run(["sh", "-c", check], env=env).returncode, 0)
+            log.touch(exist_ok=False)
+            subprocess.run(["sh", "-c", check], env=env, check=True)
+
     def test_full_check(self):
         script = guide_command("full-lean-check")
         subprocess.run(["sh", "-n"], input=script, text=True, check=True)

@@ -4,7 +4,7 @@ title: Operations, runbooks and provenance
 status: review
 authors: [NemoFlash maintainers]
 created: 2026-12-20
-updated: 2026-12-28
+updated: 2026-12-31
 depends-on: [0003]
 supersedes: []
 milestone: M0
@@ -51,6 +51,7 @@ This RFC turns that discipline into runbooks for each step on P1 and P2: machine
 |---|---|---|
 | `out/logs/<run-id>.log` | stdout+stderr of one run | yes if it touches `SITE/private` or secret weights |
 | `out/runs/<run-id>/MANIFEST.json` | the manifest (§3) | no (no secrets by schema) |
+| `out/runs/<run-id>/.exit` | the wrapper's run ID and command exit code | local to the tracker |
 | `out/pk/<key>/` | prover keys we made (`kit.py plan`) | the PK is the provider's; never published [up: `run/README.md:55`] |
 | `out/sites/<site>/` | `SITE` (`public`, `private`, `text`) | `private` is "as secret as the weights" [up: `run/README.md:59`] |
 | `out/homes/<client>/` | client HOMEs | holds tokens; never shared [up: `run/README.md:100`] |
@@ -67,7 +68,9 @@ export NEMOFLASH_OUT=/absolute/path/to/out
 mkdir -p "$NEMOFLASH_OUT/logs"
 LOG="$NEMOFLASH_OUT/logs/$ID.log"
 python3 tools/manifest.py begin "$ID" --step <step> --machine P1 --fork-commit <sha> [--heavy] [--secret-log] -- <command> && {
-  nohup sh -c 'sh -c "$1"; printf "\nexit code %s\n" "$?"' run '<command>' > "$LOG" 2>&1 &
+  nohup sh -c 'sh -c "$1"; code=$?
+    printf "\nexit code %s\n" "$code" && printf "%s %s\n" "$2" "$code" > "$3"
+  ' run '<command>' "$ID" "$NEMOFLASH_OUT/runs/$ID/.exit" > "$LOG" 2>&1 &
   python3 tools/manifest.py watch "$ID" --pid $! &
   echo "started $ID"
 }
@@ -77,15 +80,16 @@ Only after it has said `started`:
 
 ```
 tail -n 2 "$LOG"
-python3 tools/manifest.py end "$ID"  # after the process exits
+python3 tools/manifest.py end "$ID"  # after the wrapper writes .exit
 ```
 
 - This is upstream's pattern [up: `AGENTS.md:18-23`] wrapped by `tools/manifest.py`, a new tool of this repository [ours].
-- [ours] Run `begin` and the command in the same allocation. Use one absolute `NEMOFLASH_OUT` per machine across all checkouts. File locks cover only that directory. A heavy run requires an absolute path. `begin` also refuses a run whose default log exists already. If it refuses, nothing starts, and `end` must not be called for that ID.
-- [ours] For the one-request experiment use `tools/time_stage.py` in place of the wrapper, sampler and `end`. It checks the recorded CPU count and source, the allow-listed environment variables and the exact command. It owns finalization until the capture ends.
+- [ours] Run `begin` and the command in the same allocation. Use one absolute `NEMOFLASH_OUT` per machine across all checkouts. File locks cover only that directory. A heavy run requires an absolute path. If `begin` refuses, nothing starts. Do not call `end` for that ID.
+- [ours] For a custom log, set `LOG` to a new file name and pass `--log "$LOG"` to `begin` before `--`. The tracker keeps its absolute path in a local `.log-path` file. Both the default and custom log must be absent at admission. `end` and `halt` use the chosen log and refuse a different path.
+- [ours] For the one-request experiment use `tools/time_stage.py` in place of the wrapper, sampler and `end`. Give `begin` the stage's `--log D/STAGE.log`, or the same file as `--private-log FILE` for setup and prove. The helper checks the log path, CPU count and source, allow-listed environment variables and exact command. It owns finalization until the capture ends. A failed launch with no child releases the reservation as `abandoned`.
 - A sampler (`tools/manifest.py watch $ID --pid $!`, started after the `nohup` line, since `begin` runs before the command has a process) records peak RSS of the process tree and peak HBM per card every 10 s, from `/proc` and `nvidia-smi --query-gpu=memory.used`. A process that has ended but is not yet reaped counts as ended.
-- [ours] After a failed HBM query the sampler continues recording RSS and retries HBM at the next interval. It marks HBM samples incomplete and returns a failure to the timing helper. The resulting HBM maximum is only a lower bound, and `tools/perf.py` leaves it out of its records. After the process has ended, `end` and `halt` wait up to 75 s for the sampler's last sample and refuse while it is still at work.
-- `end` requires a newline-terminated `exit code N` as the last non-empty line. It refuses a live tracked process, an active timing capture or a run that has already ended.
+- [ours] The sampler sets `sampling_incomplete` before taking samples and clears it only on a clean exit. It skips HBM on a run with no GPUs. After a failed HBM query it keeps recording RSS and retries HBM at the next interval. `tools/perf.py` omits both peaks while the flag is set. After the process has ended, `end` and `halt` wait up to 75 s for the sampler's last sample and refuse while it is still at work.
+- [ours] `end` requires a newline-terminated `exit code N` as the log's last non-empty line and a matching `ID N` line in `.exit`. An inner command can print an exit code of its own. Only the wrapper writes `.exit`, after it writes the footer. `end` refuses a live tracked process, an active timing capture or a run that has already ended. `pipeline.py run --wait` checks the wrapper's status and records sampler failure before closing the manifest.
 - `begin` refuses a `setup` or `prove` run without `--heavy` and `--secret-log`. `abandon` closes the manifest of a command that never started, so that it doesn't hold the machine.
 - **One heavy run per machine**, because "two don't fit in memory" [up: `AGENTS.md:18`]. Admission and sampler updates use a file lock under `out/runs`. Both running and resumed heavy runs hold the machine. The sampler records the PID, boot digest and process start ticks in a local `.process` file outside the manifest.
 
@@ -155,6 +159,7 @@ The fields required by AGENTS.md are: the fork commit and upstream pin, the mode
     "exit_code": {"type": ["integer", "null"]},
     "last_line": {"type": ["string", "null"]},
     "peak_rss_bytes": {"type": ["integer", "null"]},
+    "sampling_incomplete": {"type": "boolean"},
     "peak_hbm_bytes": {"type": ["array", "null"], "items": {"type": "integer"}},
     "disk_bytes_written": {"type": ["integer", "null"]},
     "gpu_hours": {"type": ["number", "null"]},
@@ -240,10 +245,11 @@ Each runbook lists, in order: machine, preconditions, command, resources [est un
 
 ### 5. Resumability
 
-- [ours] A log without a final exit marker leaves the run active. Confirm independently that the job and all its children have stopped, including any requeue. A PID check on another machine cannot establish that. Then run `python3 tools/manifest.py halt ID --confirmed-stopped` with `--log FILE` for a non-default log. If no log exists, explicitly add `--no-log`. The tool refuses a known live process or a valid exit marker. A log predating the run cannot establish completion. Use the same confirmed-stop procedure for that case. `begin` guarantees this for the default log, which must not exist yet. For a log given with `--log` the tool can only compare times, and it allows 20 ms, because a file's time may lie that far before the clock's. So give each run a fresh log of its own.
+- [ours] Without a matching wrapper file and log footer the run stays active. The log time must fall between `begin` and the current time, allowing 20 ms for filesystem clock skew. If either check fails, confirm independently that the job and all its children have stopped, including any requeue. A PID check on another machine cannot establish that. Then run `python3 tools/manifest.py halt ID --confirmed-stopped`. If no log exists, explicitly add `--no-log`. The tool refuses a known live process or valid completion.
 - [ours] Use `end` for a complete log. If the timing helper died after command exit but before finalization, the persistent `.capture` marker makes manual `end` preserve the exit code while recording `halted`. The command returns a failure because the evidence is incomplete.
 - [ours] For a missing or stale exit marker the interrupted manifest retains its peaks and any log digest. It records `halted`, the time of the operator's decision and null exit code, duration and costs. This releases the machine in the tracker. It neither certifies a step nor authorizes a restart. The operator must resolve any site incident first.
 - A stopped run resumes by calling the same command on the same folder [up: `AGENTS.md:25`]. [ours] The pipeline refuses automatic resumption of a halted step. After incident resolution, for an operation that supports resuming, repeat §2 by hand with a fresh ID and log. Add `--resumes OLD_ID` before `--` in `manifest.py begin` and leave the site, command and provider state paths unchanged. The new status is `resumed`. Use a fresh capture for `time_stage.py`. Its evidence requires a running, unresumed manifest.
+- [ours] For a pipeline step change only the timestamp in the ID. Keep the entire `-MACHINE-NAME` suffix, including every hyphen. For `P2:r3-plan`, use `manifest.py id --machine P2 --step r3-plan` with no `--target`. The manifest's `begin --step plan` stays the same. The pipeline picks the latest `started_at` among runs with that exact suffix.
 - **Never delete a run folder.** If a step names a folder that a broken step left, stop and ask the user: "It can hold secret keys and unchecked proofs" [up: `AGENTS.md:25`].
 - Never use `rm`, `chmod`, `chown` or `sudo` to get past an error [up: `AGENTS.md:29`].
 - `SITE/private` is never copied, backed up or restored. "Never copy it or put an older state back: proofs would then show the weights" [up: `run/README.md:59`]. Backups therefore cover `out/runs`, `out/logs` (subject to §7), PKs and public outputs only.
@@ -276,7 +282,7 @@ Each incident gets `incidents/<date>-<slug>.md` in this repository: timeline, ma
 ### 8. Cost tracking
 
 - [ours] `gpu_hours` = wall hours × cards held. `cpu_core_hours` = wall hours × logical CPUs allocated to this run. Operation time starts at `begin` and ends at the final log write (the exit marker) or at child exit for `time_stage.py`. Keep the original log and its modification time intact. Delays before calling `end` do not count. Scheduler billing and the monotonic command measurement are separate. `hardware.cores` records the host size. `hardware.allocated_cpus` and `hardware.cpu_count_source` record the count used for cost. `JOBS` controls parallelism. Older records without the pair retain their original accounting.
-- [ours] For a single-node job, prefer the [Slurm batch step's allocation](https://slurm.schedmd.com/sbatch.html#OPT_SLURM_CPUS_ON_NODE) (`SLURM_CPUS_ON_NODE`, accessed 2026-12-28). [ours] Fall back to the single-node job count, then the per-task count for one task. Without scheduler counts, use the process affinity, then the host count. The per-task, affinity and host fallbacks are estimates. Check `cpu_count_source` before using them for billing.
+- [ours] For a single-node job, prefer the [Slurm batch step's allocation](https://slurm.schedmd.com/sbatch.html#OPT_SLURM_CPUS_ON_NODE) (`SLURM_CPUS_ON_NODE`, accessed 2026-12-28). [ours] Fall back to the single-node job count, then the per-task count for one task. Without scheduler counts, use the process affinity, then the host count. The per-task, affinity and host fallbacks are estimates. Outside Slurm, a cgroup CPU quota can be lower than either affinity or host size. The estimate ignores that quota and may overstate CPU-hours. Check `cpu_count_source` before using it for billing.
 - `tools/manifest.py cost` sums them by milestone and step into `ops/COSTS.md`. [ours] Count a run ID only once across live and archived records. If copies disagree on accounting, resolve the conflict before reporting totals.
 - **Budget** (`docs/SPEC.md` §9, RFC 0003 §9): ≈ 1 P1-week at M0, 0.5 at M1, 2–3 at M3, 2 at M4, 1 at M5, 0.5 at M6, i.e. ≈ 7–8.5 P1-weeks ≈ 9,400–11,400 GPU-hours, plus 25% contingency [est].
 - A milestone that reaches 80% of its GPU budget triggers a review before more runs. [ours] The table flags runs with unknown costs. Reconcile them against scheduler accounting before using these totals for a budget decision. Until then use the interval from start to confirmed stop times allocated GPUs as a conservative upper bound for an interrupted single allocation.

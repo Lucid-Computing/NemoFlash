@@ -116,7 +116,8 @@ def make_record(a) -> dict:
     p = rate(batches, tokens, a.length_key, a.gpus)
     proof = [Path(f).stat().st_size for f in a.proof_files] if a.proof_files else [b["bytes"] for b in batches]
     over = lambda base: None if base is None else base / p["rate_tok_s_gpu"]  # prover time / prefill time
-    hbm = None if manifest.HBM_GAP in (m.get("notes") or "") else m.get("peak_hbm_bytes")  # with a gap it is only a lower bound
+    rss = None if m.get("sampling_incomplete") else m.get("peak_rss_bytes")
+    hbm = None if m.get("sampling_incomplete") or manifest.HBM_GAP in m.get("notes", "") else m.get("peak_hbm_bytes")
     rec = {
         "run_id": m["run_id"], "manifest": str(a.manifest), "fork_commit": m["fork_commit"],
         "upstream_pin": m["upstream_pin"], "key": a.key, "key_pin": a.key_pin, "machine": m["hardware"]["machine"],
@@ -127,7 +128,7 @@ def make_record(a) -> dict:
         "baseline_A_tok_s_gpu": a.baseline_a, "baseline_B_tok_s_gpu": a.baseline_b,
         "overhead_A": over(a.baseline_a), "overhead_B": over(a.baseline_b),
         "peak_hbm_gb": [x / 1e9 for x in hbm] if hbm else [],
-        "peak_rss_gb": None if m.get("peak_rss_bytes") is None else m["peak_rss_bytes"] / 1e9,
+        "peak_rss_gb": None if rss is None else rss / 1e9,
     }
     return rec
 

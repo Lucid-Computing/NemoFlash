@@ -9,15 +9,18 @@ out/runs/<run-id>/MANIFEST.json, valid against schemas/manifest.schema.json:
   mkdir -p "$NEMOFLASH_OUT/logs"
   LOG="$NEMOFLASH_OUT/logs/$ID.log"
   python3 tools/manifest.py begin "$ID" --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command> && {
-    nohup sh -c 'sh -c "$1"; printf "\\nexit code %s\\n" "$?"' run '<command>' > "$LOG" 2>&1 &
+    nohup sh -c 'sh -c "$1"; code=$?
+      printf "\\nexit code %s\\n" "$code" && printf "%s %s\\n" "$2" "$code" > "$3"
+    ' run '<command>' "$ID" "$NEMOFLASH_OUT/runs/$ID/.exit" > "$LOG" 2>&1 &
     python3 tools/manifest.py watch "$ID" --pid $! &    # peak RSS of the tree and peak HBM per card
     echo "started $ID"
   }
 
+For a custom log, choose a fresh LOG and pass --log "$LOG" to begin before --.
 Only after it has said "started":
 
   tail -n 2 "$LOG"
-  python3 tools/manifest.py end "$ID"                # after the process has exited
+  python3 tools/manifest.py end "$ID"                # after the wrapper writes .exit
 
   python3 tools/manifest.py abandon $ID                   # only if the command never started
   python3 tools/manifest.py halt $ID --confirmed-stopped  # operator verified the job stopped without an exit marker
@@ -148,12 +151,19 @@ def validate(m, schema: dict | None = None) -> list[str]:
             errors += [f"$.env: {k} is not allow-listed" for k in m["env"] if k not in ENV_ALLOWED]
         if m.get("status") in ("done", "failed") and m.get("exit_code") is None:
             errors.append("$: a finished run has an exit code")
+        for field in ("wall_seconds", "gpu_hours", "cpu_core_hours"):
+            if isinstance(m.get(field), (int, float)) and m[field] < 0:
+                errors.append(f"$.{field}: cannot be negative")
         hw = m.get("hardware")
         if isinstance(hw, dict):
             if ("allocated_cpus" in hw) != ("cpu_count_source" in hw):
                 errors.append("$.hardware: record the CPU count and its source together")
-            if type(hw.get("allocated_cpus")) is int and hw["allocated_cpus"] <= 0:
-                errors.append("$.hardware.allocated_cpus: expected a positive count")
+            count, host = hw.get("allocated_cpus"), hw.get("cores")
+            if type(count) is int and (count <= 0 or type(host) is int and count > host):
+                errors.append("$.hardware.allocated_cpus: expected a positive count within the host size")
+            if count is None and isinstance(m.get("env"), dict) and "JOBS" in m["env"]:
+                if not re.fullmatch(r"[1-9][0-9]*", str(m["env"]["JOBS"])):
+                    errors.append("$.env.JOBS: expected a positive CPU count")
     return errors
 
 
@@ -246,6 +256,15 @@ def path_of(run_id: str) -> Path:
     return OUT / "runs" / run_id / "MANIFEST.json"
 
 
+def log_of(run_id: str, supplied=None) -> Path:
+    """Keep custom paths local to the tracker, out of the published manifest."""
+    bound = path_of(run_id).with_name(".log-path")
+    log = Path(bound.read_text()) if bound.exists() else OUT / "logs" / f"{run_id}.log"
+    if log.is_symlink() or supplied and Path(supplied).resolve() != log.resolve():
+        raise ValueError("use the log chosen at begin")
+    return log
+
+
 @contextmanager
 def locked():
     """Serialize admission and short read/modify/write operations, including sampler updates."""
@@ -299,25 +318,34 @@ def read(run_id: str) -> dict:
     return json.loads(path_of(run_id).read_text())
 
 
-def running_heavy(machine: str) -> list[str]:
+def running_heavy(machine: str, *, log: Path | None = None) -> list[str]:
+    """Check log reservations under the same lock as machine reservations."""
     out = []
     for p in sorted((OUT / "runs").glob("*/MANIFEST.json")):
         try:
             m = json.loads(p.read_text())
         except ValueError as exc:
             raise ValueError(f"cannot check active runs, invalid manifest {p}") from exc
-        if m.get("status") in ACTIVE and m.get("heavy") and m.get("hardware", {}).get("machine") == machine:
+        if m.get("status") not in ACTIVE:
+            continue
+        if log is not None and log_of(m["run_id"]).resolve() == log:
+            raise ValueError(f"{m['run_id']} already reserved that log")
+        if m.get("heavy") and m.get("hardware", {}).get("machine") == machine:
             out.append(m["run_id"])
     return out
 
 
 def begin(a) -> int:
-    if (log := OUT / "logs" / f"{a.run_id}.log").exists():  # so the default log can't be an older run's
-        print(f"manifest: {log} exists; a run takes a new id and a new log", file=sys.stderr)
+    directory = path_of(a.run_id).parent
+    if directory.exists():
+        print(f"manifest: {directory} exists; a resumed run takes a new id and --resumes", file=sys.stderr)
         return 1
-    if path_of(a.run_id).exists():
-        print(f"manifest: {path_of(a.run_id)} exists; a resumed run takes a new id and --resumes", file=sys.stderr)
-        return 1
+    default = OUT / "logs" / f"{a.run_id}.log"
+    for path in {default, a.log or default}:
+        if os.path.lexists(path):
+            print(f"manifest: {path} exists; a run takes a new id and a new log", file=sys.stderr)
+            return 1
+    log = (a.log or default).resolve()
     machine = a.run_id.split("-")[1] if a.run_id.count("-") else ""
     if a.machine and a.machine != machine:
         print(f"manifest: --machine {a.machine} disagrees with the run ID's {machine!r}", file=sys.stderr)
@@ -328,7 +356,8 @@ def begin(a) -> int:
     if a.heavy and not OUT.is_absolute():
         print("manifest: set NEMOFLASH_OUT to the machine's shared absolute tracker path", file=sys.stderr)
         return 1
-    if a.heavy and (busy := running_heavy(machine)):
+    busy = running_heavy(machine, log=log)
+    if a.heavy and busy:
         print(f"manifest: {machine} already runs {busy[0]}; one heavy run at a time", file=sys.stderr)
         return 1
     cwd = a.cwd.resolve(strict=True)
@@ -356,6 +385,9 @@ def begin(a) -> int:
     if errors := validate(m):
         print("manifest: refused:\n  " + "\n  ".join(errors), file=sys.stderr)
         return 1
+    directory.mkdir()
+    if a.log:
+        (directory / ".log-path").write_text(str(log))
     write(m)
     print(path_of(a.run_id))
     return 0
@@ -416,7 +448,7 @@ LAG = 0.02  # seconds: a file's time is taken from the kernel's last tick, so it
 
 def watch(a) -> int:
     with path_of(a.run_id).with_name(".sampler").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH)  # held until the last sample is written, see sampling()
+        fcntl.flock(lock, fcntl.LOCK_EX)  # only one sampler can certify the peaks
         return _watch(a)
 
 
@@ -436,11 +468,13 @@ def _watch(a) -> int:
         tmp = marker.with_name(".process.tmp")
         tmp.write_text(json.dumps(target))
         tmp.replace(marker)
-    incomplete = False
+        incomplete = m.get("sampling_incomplete", False)
+        m["sampling_incomplete"] = True  # a killed sampler cannot report its own gap
+        write(m)
     while process(a.pid) == target:
         rss = tree_rss(a.pid)
         try:
-            hbm = hbm_used()
+            hbm = hbm_used() if expected else None
         except (OSError, ValueError, subprocess.SubprocessError):
             hbm = None
             incomplete = True
@@ -452,13 +486,18 @@ def _watch(a) -> int:
             if m["status"] not in ACTIVE:
                 return int(incomplete)
             m["peak_rss_bytes"] = max(m["peak_rss_bytes"] or 0, rss)
-            if incomplete and HBM_GAP not in m.get("notes", ""):
+            if expected and hbm is None and HBM_GAP not in m.get("notes", ""):
                 m["notes"] = "; ".join(filter(None, [m.get("notes"), HBM_GAP]))
             if hbm is not None:
                 old = m["peak_hbm_bytes"] or [0] * len(hbm)
                 m["peak_hbm_bytes"] = [max(x, y) for x, y in zip(old, hbm)] if len(old) == len(hbm) else hbm
             write(m)
         time.sleep(a.every)
+    if not incomplete:
+        with locked():
+            m = read(a.run_id)
+            del m["sampling_incomplete"]
+            write(m)
     return int(incomplete)
 
 
@@ -471,12 +510,21 @@ def tail(log: Path) -> tuple[int | None, str | None]:
     return None, lines[-1] if lines else None
 
 
-def log_of(a) -> Path:
-    default = OUT / "logs" / f"{a.run_id}.log"
-    log = Path(a.log) if a.log else default
-    if default.exists() and (getattr(a, "no_log", False) or a.log and not default.samefile(log)):
-        raise ValueError("the default log exists, use that log")
-    return log
+def completion(m: dict, log: Path) -> tuple[int | None, str | None, str | None]:
+    """Only the wrapper writes .exit. Nested commands may print the same log footer."""
+    run_id = m["run_id"]
+    marker = path_of(run_id).with_name(".exit")
+    if log.is_file():
+        written = log.stat().st_mtime
+        if written + LAG < datetime.fromisoformat(m["started_at"].replace("Z", "+00:00")).timestamp():
+            return None, None, "log predates run"
+        if written > datetime.now(timezone.utc).timestamp() + LAG:
+            return None, None, "log time is in the future"
+        if marker.is_file() and not marker.is_symlink():
+            code, last = tail(log)
+            if code is not None and marker.read_bytes() == f"{run_id} {code}\n".encode():
+                return code, last, None
+    return None, None, "no complete exit marker"
 
 
 def finish(a, *, ended: datetime | None = None) -> tuple[int, dict | None]:
@@ -485,14 +533,14 @@ def finish(a, *, ended: datetime | None = None) -> tuple[int, dict | None]:
     if m["status"] not in ACTIVE:
         print(f"manifest: {a.run_id} already ended as {m['status']}", file=sys.stderr)
         return 1, None
-    log = log_of(a)
+    log = log_of(a.run_id, a.log)
     if watching(a.run_id) or sampling(a.run_id):
         print(f"manifest: {a.run_id} still has a live process or sampler", file=sys.stderr)
         return 3, None
-    code, last = tail(log) if log.exists() else (None, None)
-    if code is None:
-        print(f"manifest: {log} has no 'exit code' line yet; the run may still go on", file=sys.stderr)
-        return 3, None
+    code, last, problem = completion(m, log)
+    if problem:
+        print(f"manifest: {problem} for {a.run_id}", file=sys.stderr)
+        return (3 if problem == "no complete exit marker" else 1), None
     if last and PRIVATE.search(last):
         last = "withheld: the last line names a private folder"
     start = datetime.fromisoformat(m["started_at"].replace("Z", "+00:00"))
@@ -506,7 +554,9 @@ def finish(a, *, ended: datetime | None = None) -> tuple[int, dict | None]:
     wall = max(wall, 0)
     hours = wall / 3600
     # Earlier manifests recorded only host size and the optional JOBS override.
-    cores = int(m["hardware"].get("allocated_cpus") or m.get("env", {}).get("JOBS") or m["hardware"].get("cores") or 0)
+    cores = m["hardware"].get("allocated_cpus")
+    if cores is None:
+        cores = int(m.get("env", {}).get("JOBS", m["hardware"].get("cores", 0)))
     m |= {"ended_at": stamp(max(ended, start)), "wall_seconds": round(wall, 1),
           "exit_code": code, "last_line": last,
           "status": "done" if code == 0 else "failed", "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
@@ -542,8 +592,8 @@ def abandon(a) -> int:
     """Close a manifest whose command never started, so that it doesn't hold the machine."""
     m = read(a.run_id)
     if (m["status"] not in ACTIVE or m["peak_rss_bytes"] is not None
-            or any(path_of(a.run_id).with_name(name).exists() for name in (".process", ".capture"))
-            or (OUT / "logs" / f"{a.run_id}.log").exists()):
+            or any(path_of(a.run_id).with_name(name).exists() for name in (".process", ".capture", ".exit"))
+            or log_of(a.run_id).exists()):
         print(f"manifest: {a.run_id} started or has ended; use end", file=sys.stderr)
         return 1
     write(m | {"status": "abandoned", "ended_at": now()})
@@ -559,19 +609,21 @@ def halt(a) -> int:
     if m["status"] not in ACTIVE or watching(a.run_id) or sampling(a.run_id):
         print(f"manifest: {a.run_id} has already ended or its process or sampler is still alive", file=sys.stderr)
         return 1
-    log = log_of(a)
-    if not log.is_file() and not a.no_log:
-        print("manifest: missing log, supply --log FILE or explicitly confirm --no-log", file=sys.stderr)
+    log = log_of(a.run_id, a.log)
+    if a.no_log and log.exists():
+        print("manifest: the run has a log", file=sys.stderr)
         return 1
-    predates = log.exists() and log.stat().st_mtime + LAG < datetime.fromisoformat(m["started_at"].replace("Z", "+00:00")).timestamp()
-    if log.exists() and not predates and tail(log)[0] is not None:
-        print("manifest: log has an exit code, use end", file=sys.stderr)
+    if not log.is_file() and not a.no_log:
+        print("manifest: missing log, explicitly confirm --no-log", file=sys.stderr)
+        return 1
+    _, _, reason = completion(m, log)
+    if not reason:
+        print("manifest: the wrapper finished, use end", file=sys.stderr)
         return 1
     # A partial line can contain private material. Preserve the log in place.
     m.update(status="halted", ended_at=now(), exit_code=None, last_line=None, wall_seconds=None,
              cpu_core_hours=None, gpu_hours=None,
              log_sha256=hashlib.sha256(log.read_bytes()).hexdigest() if log.exists() else None)
-    reason = "log predates run" if predates else "no complete exit marker"
     m["notes"] = "; ".join(filter(None, [m.get("notes"), f"operator confirmed interruption ({reason})"]))
     if errors := validate(m):
         print("manifest: " + ", ".join(errors), file=sys.stderr)
@@ -672,6 +724,7 @@ def main(argv: list[str]) -> int:
     b.add_argument("--milestone", choices=[f"M{i}" for i in range(7)], help="SPEC §9; cost sums by it")
     b.add_argument("--resumes", help="the run ID this run continues in the same folder")
     b.add_argument("--cwd", type=Path, default=Path.cwd(), help="working directory of the recorded command")
+    b.add_argument("--log", type=Path, help="reserve this new log instead of the default")
     b.add_argument("--secret-log", action="store_true", help="the log may hold secret-weight or SITE/private data")
     b.add_argument("--notes")
     b.add_argument("command", nargs="+")
@@ -681,9 +734,9 @@ def main(argv: list[str]) -> int:
     w.add_argument("--pid", type=int, required=True)
     w.add_argument("--every", type=float, default=10.0)
 
-    e = sub.add_parser("end", help="finish a manifest from its log's last lines")
+    e = sub.add_parser("end", help="finish a manifest from the wrapper's .exit and log")
     e.add_argument("run_id")
-    e.add_argument("--log")
+    e.add_argument("--log", help="must match the log chosen at begin")
 
     n = sub.add_parser("abandon", help="close the manifest of a command that never started")
     n.add_argument("run_id")
@@ -691,7 +744,7 @@ def main(argv: list[str]) -> int:
     h = sub.add_parser("halt", help="record an interruption after independently confirming the entire job stopped")
     h.add_argument("run_id")
     location = h.add_mutually_exclusive_group()
-    location.add_argument("--log", help="the log passed to end, if different from the default")
+    location.add_argument("--log", help="must match the log chosen at begin")
     location.add_argument("--no-log", action="store_true", help="confirmed that no log exists")
     h.add_argument("--confirmed-stopped", action="store_true", help="the job and every child have stopped")
 

@@ -3,6 +3,7 @@
 
 Run in the operator's FlashProve checkout, with NEMOFLASH_OUT set as for manifest.py.
 Inside the allocation call manifest.py begin with the exact command, step and key per one_request.py.
+Pass --log D/STAGE.log to begin, or --log FILE for the private setup and prove logs.
 Run this helper in the same allocation in place of that command. It compares
 the recorded CPU count and its source and the manifest's allow-listed variables, so
 CUDA_VISIBLE_DEVICES and the like are up to you. For control and run it records the SHA-256 of the replies. For example
@@ -51,7 +52,12 @@ def measure(command, run_id, log, stderr, stamp=None):
         log.flush()
     before = datetime.now(timezone.utc).isoformat()
     start = time.monotonic_ns()
-    with subprocess.Popen(command, stdout=log, stderr=stderr) as child:
+    try:
+        child = subprocess.Popen(command, stdout=log, stderr=stderr)
+    except (OSError, ValueError):
+        manifest.write(manifest.read(run_id) | {"status": "abandoned", "ended_at": manifest.now()})
+        raise
+    with child:
         sampler = subprocess.Popen([sys.executable, manifest.__file__, "watch", run_id, "--pid", str(child.pid),
                                     "--every", "2"])
         code = child.wait()
@@ -63,6 +69,8 @@ def measure(command, run_id, log, stderr, stamp=None):
             log.write(b"\n")
     log.write(f"exit code {code}\n".encode())
     log.flush()
+    with manifest.path_of(run_id).with_name(".exit").open("x") as marker:
+        marker.write(f"{run_id} {code}\n")
     return dict(command=command, run_id=run_id, exit_code=code, started_at=before, ended_at=after,
                 start_ns=start, end_ns=end, log_sha256=audit.sha(Path(log.name))), sampler.wait()
 
@@ -96,6 +104,7 @@ def _capture(d, stage, run_id, command, private_log, trusted, rescaled, ultra_fi
     else:
         require(not private_log, "unexpected --private-log")
         log = d / f"{stage}.log"
+    manifest.log_of(run_id, log)
     if stage == "setup":
         _, pin = audit.pinned_setup(command, command[4], rescaled=rescaled, ultra_files=ultra_files)
         if rescaled or ultra_files:  # setup skips weights a site already has, whichever checkpoint they came from
@@ -123,6 +132,7 @@ def _capture(d, stage, run_id, command, private_log, trusted, rescaled, ultra_fi
     require(not failed, "manifest end failed")
     why = None
     if sampler:
+        completed["sampling_incomplete"] = True
         why = f"the sampler ended with {sampler}"
     elif interval["log_sha256"] != completed["log_sha256"] or interval["exit_code"] != completed["exit_code"]:
         why = "the log changed after the command ended"

@@ -367,7 +367,8 @@ const coldVsSteady = [
         <p class="figure-caption-text">
           <strong>Why 2.65× (24 Dec cold run) is not steady-state overhead:</strong> Writing the
           reply (<code>118.6 s</code>) and unproved control (<code>120.6 s</code>) each spent only
-          ~5.3–5.4 s generating and ~115 s on everything else, which includes cold-loading weights. Under steady load, 8-request batches
+          ~5.3–5.4 s generating and about 113–115 s on everything else, including loading weights
+          and the safeguard’s own pass. Under steady load, 8-request batches
           prove in <code>22.1 s</code> and 112-request batches prove in <code>207.2 s</code>. CPU
           verification takes <code>25.6 s</code> on 64 threads.
         </p>

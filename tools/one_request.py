@@ -25,19 +25,20 @@ any mismatch. Do not retry or select between replies. From the fork run
 Select a positive short limit before asking. A stop alone can pass but leaves no visible
 reply. Add --show-text to report only for local display of prompt and reply.
 Keep the original files locally. Capture writer stdout AND stderr in
-D/control.log and D/run.log respectively. Append "exit code N" with the
-actual status to each command log. Keep verifier stderr separate.
-Use manifest.py end ID --log FILE on the corresponding log files. Save copies of
-RFC 0016 manifests in D/{setup,control,run,take,prove,verify}.json (use
+D/control.log and D/run.log respectively. Choose each fresh log with
+manifest.py begin ID --log FILE. For a manual run append "exit code N"
+directly after the last output line, then write the wrapper's .exit file
+as in RFC 0016 §2 before manifest.py end ID. Keep verifier stderr separate.
+Save copies of RFC 0016 manifests in D/{setup,control,run,take,prove,verify}.json (use
 step other for control, run and take, otherwise the name, key ultra-bf16).
 Use the pinned setup from ops/RUNBOOKS.md or the pinned ./fp commit.
 The standard timing audit accepts --pinned, --log, --mark and --safeguards (alias --guard).
 Record the absolute pin path, kind "other" and its SHA-256 in the setup
 manifest's inputs. The capture helper time_stage.py does this automatically.
-Begin setup and prove with --heavy and --secret-log. If a capture is refused
-before its command starts, mend the cause and try again, or close the run with
-manifest.py abandon. time_stage.py also records
-each writer output's SHA-256. The report compares it, and says in
+Begin setup and prove with --heavy and --secret-log. If preflight refuses a
+capture, correct the inputs or use manifest.py abandon. If the command cannot
+launch, time_stage.py abandons the run. Use a fresh ID and log for another try.
+time_stage.py also records each writer output's SHA-256. The report compares it and says in
 writer_outputs_bound whether both captures had one.
 For RFC 0018 use --weights converted at manifest begin and --rescaled-ultra
 on all six time_stage.py calls and the report. Give setup the absolute
@@ -51,8 +52,8 @@ manifest. The report records the requested layout. The operator checks
 actual mounts and bytes separately.
 The verifier still needs independent commitments for the derived member.
 End each manifest promptly. Keep setup and prover logs private and outside D.
-Start the verify manifest after inputs. The inputs line binds the local
-snapshot to the check log.
+Start the verify manifest before inputs writes the first line of D/verify.log.
+That line binds the local snapshot to the check log.
 
 Use time_stage.py to capture a stage after manifest begin. It also handles
 the inputs stamp, sampler and manifest end. For manual timing, bracket the command
@@ -68,8 +69,9 @@ Save those four timestamps in D/STAGE.timing.json with run_id, command
 (result.args), exit_code (result.returncode) and log_sha256 of the final
 log including the exit line. Save before inputs except for verify. Only
 control, run and prove together give a process comparison. Without these
-files the manifest still gives the operation wall, including staging and
-sampler delays. Never substitute it for the subprocess interval.
+files the manifest still gives the operation wall from begin to the wrapper's
+last log write or the timed child's exit. It excludes sampler shutdown.
+Never substitute it for the subprocess interval.
 
 These are operator records. An offline reader cannot authenticate a
 fabricated capture. Only check.py verifies. Report exits 0 for a recorded
@@ -526,7 +528,8 @@ def report(d, trusted, show_text=False, *, rescaled=False, ultra_files=False):
         "receipt_score": dict(zip("GKE", receipt["score"])), "client": client, "bytes": sizes,
         "writers": writers, "writer_outputs_bound": bound, "operation_wall_seconds": operation, "process_wall_seconds": seconds,
         "process_comparison": comparison,
-        "timing_scope": ("Operation walls include staging and sampler delays. Monotonic process walls include load "
+        "timing_scope": ("Operation walls start at begin and end at the wrapper's last log write or child exit "
+                         "with time_stage.py. They include staging and exclude sampler shutdown. Monotonic process walls include load "
                          "and safeguard bits for both writers, trials and release for prove, client and Lean for CPU "
                          "verify. Only the writer loop isolates generation. Control runs first. Cache and order "
                          "effects can bias this one pair."),

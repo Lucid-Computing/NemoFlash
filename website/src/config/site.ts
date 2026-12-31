@@ -108,7 +108,7 @@ export const PROOFS = {
     writeSeconds: 118.569,
     controlSeconds: 120.632,
     setupSeconds: 13_820.782,
-    hidingMode: 'Zero-knowledge proof — secret random PRF key (hides weights; 27 patches)',
+    hidingMode: 'Weight-hiding mode, secret key',
     verifiedMachines:
       'Cross-host internal replay: Machine-B (64 CPU threads, Lean + proved verifier without fast/) and Machine-C (from-scratch Lean VK, with fast/)',
   },
@@ -269,7 +269,7 @@ export const ZKML_LANDSCAPE = [
     system: 'Attestable (commercial, Dec 4, 2026)',
     url: 'https://attestable.com/blog/provable-security-survive',
     model: 'Modified GLM-5.3 (int-quantized, 78 layers); Llama 4 Maverick (int)',
-    params: '754B-class / ~40B active (GLM-5.3); 400B / 17B (Maverick)',
+    params: 'Unreported for modified GLM-5.3 (754B original), 400B / 17B for Maverick',
     precision: 'Integer-quantized (120-bit PQ ZK)',
     scope: 'Full end-to-end (claimed; ≤1M ctx GLM-5.3, 1K Maverick)',
     publicArtifact: 'No (closed-source; no public code, verifier, or proof artifacts)',
@@ -340,7 +340,7 @@ export const PAPER = {
   title:
     'NemoFlash: Formally verified zero-knowledge and public-weight inference proofs for a 550B-parameter hybrid Mamba-2 and Mixture-of-Experts model in native BF16',
   shortTitle:
-    'NemoFlash: Verified ZK and Public-Weight Proofs for a 550B Hybrid MoE Model',
+    'NemoFlash: Verified Inference Proofs for a 550B Hybrid MoE Model',
   author: 'Lucid Computing',
   authorUrl: 'https://lucidcomputing.ai',
   date: '28 December 2026',

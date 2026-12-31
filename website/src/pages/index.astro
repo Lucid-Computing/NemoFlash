@@ -71,7 +71,7 @@ const researchNotes = getAllResearchNotes();
           </li>
           <li>
             <span class="receipt-label">Proof 1 (24 Dec)</span>
-            <span class="receipt-val">18,435,474 B · 1 reply · ZK (secret PRF)</span>
+            <span class="receipt-val">18,435,474 B · 1 reply · {PROOFS.oneReply.hidingMode}</span>
           </li>
           <li>
             <span class="receipt-label">Proof 2 (27 Dec)</span>
@@ -203,7 +203,7 @@ const researchNotes = getAllResearchNotes();
             </tr>
             <tr>
               <td><strong>Commitment mode</strong></td>
-              <td>Zero-knowledge — secret random PRF key (hides weights; 27 patches)</td>
+              <td>{PROOFS.oneReply.hidingMode} (27 patches)</td>
               <td>Public-weight validity — <code>--published</code> (27 patches + <code>verify/published.patch</code>; weights not hidden)</td>
             </tr>
             <tr>

@@ -206,7 +206,7 @@ def state(s: Step, ms: list[dict]) -> str:
     mine = [m for m in ms if m["run_id"].endswith(f"-{s.machine}-{s.name}")]
     if not mine:
         return "pending"
-    last = max(mine, key=lambda m: m.get("started_at", ""))
+    last = max(mine, key=lambda m: manifest.datetime.fromisoformat(m["started_at"].replace("Z", "+00:00")))
     st = last.get("status")
     if st == "done" and last.get("exit_code") == 0:
         return "done"
@@ -295,7 +295,6 @@ def cmd_run(a) -> int:
     cwd = cwd.resolve()
     run_id = f"{manifest.datetime.now(manifest.timezone.utc):%Y%m%dT%H%M%SZ}-{s.machine}-{s.name}"
     (OUT / "logs").mkdir(parents=True, exist_ok=True)
-    (OUT / "runs" / run_id).mkdir(parents=True, exist_ok=False)
     begin = ["begin", run_id, "--cwd", str(cwd), "--step", s.step, "--fork-commit", a.fork_commit, "--milestone", s.milestone,
              "--weights", s.weights] + (["--heavy"] if s.heavy else []) + (["--secret-log"] if s.secret_log else []) \
         + (["--key", s.key] if s.key else []) + (["--resumes", a.resumes] if a.resumes else []) + ["--", "sh", "-c", command]
@@ -303,8 +302,10 @@ def cmd_run(a) -> int:
         return rc
     log = OUT / "logs" / f"{run_id}.log"
     with open(log, "x") as f:  # "x": never overwrite a log
-        wrapper = 'sh -c "$1"; printf "\\nexit code %s\\n" "$?"'
-        p = subprocess.Popen(["nohup", "sh", "-c", wrapper, "pipeline", command], stdout=f, stderr=subprocess.STDOUT,
+        wrapper = ('sh -c "$1"; code=$?; printf "\\nexit code %s\\n" "$code" && '
+                   'printf "%s %s\\n" "$2" "$code" > "$3"')
+        marker = manifest.path_of(run_id).with_name(".exit").resolve()
+        p = subprocess.Popen(["nohup", "sh", "-c", wrapper, "pipeline", command, run_id, marker], stdout=f, stderr=subprocess.STDOUT,
                              cwd=cwd, start_new_session=True)
     w = subprocess.Popen([sys.executable, str(ROOT / "tools" / "manifest.py"), "watch", run_id, "--pid", str(p.pid)],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
@@ -312,10 +313,14 @@ def cmd_run(a) -> int:
     print(f"{run_id}: pid {p.pid}, sampler {w.pid}, log {log}")
     print(f"poll: tail -n 2 {log}    end: python3 tools/manifest.py end {run_id}")
     if a.wait:
-        p.wait()
+        wrapper_code = p.wait()
         sampler = w.wait()
-        # end reports whether the manifest closed. The wrapper's printf
-        # can succeed even when the command recorded in the log failed.
+        if sampler:
+            with manifest.locked():
+                manifest.write(manifest.read(run_id) | {"sampling_incomplete": True})
+        if wrapper_code:
+            print(f"pipeline: {run_id} wrapper exited with {wrapper_code}", file=sys.stderr)
+            return wrapper_code
         return manifest.main(["end", run_id]) or manifest.read(run_id)["exit_code"] or sampler
     return 0
 
@@ -332,13 +337,15 @@ def runbooks() -> str:
            "`{word}` is filled from a site file. Budgets are [est] unless tagged [up]. Check the run manifests for actual outcomes.", "",
            "Use one absolute `NEMOFLASH_OUT` directory per machine for all operators and checkouts. "
            "Begin and run the command inside the same allocation.", "",
-           "Every step runs under the long-command contract (RFC 0016 §2): `manifest.py begin`, `nohup …` with a final exit marker, "
+           "Every step runs under the long-command contract (RFC 0016 §2): `manifest.py begin`, `nohup …` with a log footer and a matching `.exit` file, "
            "`manifest.py watch --pid`, `manifest.py end`. One heavy run per machine. Never delete a run folder, never remove HALTED, "
            "never copy `SITE/private`. Report the call, its exit code and the full last line.", "",
-           "For a missing exit marker, first confirm that the job and its children have stopped. "
+           "Choose any custom log with `begin --log FILE` before the file exists. "
+           "For a missing wrapper file, first confirm that the job and its children have stopped. "
            "Then `python3 tools/manifest.py halt ID --confirmed-stopped` records an interruption with unknown cost. "
-           "Pass `--log FILE` for a non-default log or `--no-log` if no log exists. This releases the machine in the tracker only. "
-           "The pipeline refuses a halted step even with `--resumes`. Follow RFC 0016 §5–6 for manual recovery.", ""]
+           "Pass `--no-log` if no log exists. This releases the machine in the tracker only. "
+           "The pipeline refuses a halted step even with `--resumes`. Follow RFC 0016 §5–6 for manual recovery. "
+           "Change only the timestamp in the ID and keep the exact `-MACHINE-NAME` suffix.", ""]
     for target, ss in STEPS.items():
         out += [f"## Target {target}", "", "| # | Step | Runbook | Machine | Heavy | Needs | Issue |", "|---|---|---|---|---|---|---|"]
         out += [f"| {i} | `{s.name}` | {s.runbook} | {s.machine} | {'yes' if s.heavy else 'no'} | {', '.join(f'`{n}`' for n in s.needs) or '-'} | #{s.issue} |"

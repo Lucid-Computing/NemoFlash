@@ -84,6 +84,14 @@ class Status(unittest.TestCase):
         st = {pipeline.ident(s): x for s, x in pipeline.statuses("m3", ms)}
         self.assertEqual(st["P1:r0-check"], "done")
 
+    def test_resume_uses_instant_not_timestamp_spelling(self):
+        halted = fake("20270115T081500Z-P1-r0-check", "halted", None)
+        resumed = fake("20270115T081501Z-P1-r0-check", started="2027-01-15T08:15:00.500Z")
+        step = pipeline.find("m3", "P1:r0-check")
+        self.assertEqual(pipeline.state(step, [halted, resumed]), "done")
+        halted["started_at"] = "2027-01-15T09:15:00+01:00"
+        self.assertEqual(pipeline.state(step, [resumed, halted]), "done")
+
     def test_done_needs_exit_zero(self):
         st = {pipeline.ident(s): x for s, x in pipeline.statuses("m3", [fake("20270115T081500Z-P1-r0-check", "done", 3)])}
         self.assertEqual(st["P1:r0-check"], "failed")
@@ -161,6 +169,38 @@ class Run(unittest.TestCase):
             self.assertEqual(pipeline.cmd_run(a), 1)        # heavy without --confirm
         self.assertIn("--confirm P3:big", err.getvalue())
         self.assertEqual(list((self.out / "runs").glob("*-P3-big")), [])
+
+    def test_refused_begin_leaves_no_run_folder(self):
+        with mock.patch.object(manifest, "hardware", return_value={}):
+            self.assertEqual(run("run", "echo", "--target", "selftest", "--site", self.site(),
+                                 "--fork-commit", "invalid")[0], 1)
+        self.assertEqual(list((self.out / "runs").glob("*-P3-echo")), [])
+
+    def test_wait_checks_wrapper_and_sampler_before_end(self):
+        hw = dict(machine="P3", cpu="test", cores=2, host_ram_bytes=1000, gpus=[])
+        real = subprocess.Popen
+
+        def launch(argv, **kwargs):
+            if "watch" in argv:
+                return mock.Mock(pid=42, wait=lambda: sampler)
+            p = real(argv, **kwargs)
+            wait = p.wait
+            p.wait = lambda: wait() or wrapper
+            return p
+
+        with mock.patch.object(manifest, "hardware", return_value=hw), mock.patch.object(subprocess, "Popen", launch):
+            for wrapper, sampler in ((9, 0), (0, 7)):
+                with self.subTest(wrapper=wrapper, sampler=sampler):
+                    pipeline.OUT = manifest.OUT = self.out / str(wrapper)
+                    rc, _, err = run("run", "echo", "--target", "selftest", "--site", self.site(),
+                                     "--fork-commit", "a" * 40, "--wait")
+                    self.assertEqual(rc, wrapper or sampler, err)
+                    m, = pipeline.manifests()
+                    if wrapper:
+                        self.assertNotEqual(m["status"], "done")
+                    else:
+                        self.assertTrue(m.get("sampling_incomplete"))
+                        self.assertEqual(m["exit_code"], 0)
 
     def test_missing_site_word_is_refused(self):
         a = type("A", (), dict(target="selftest", step="P3:echo", site=None, fork_commit="a" * 40,

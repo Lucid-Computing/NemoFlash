@@ -19,13 +19,13 @@ const abstractMd = `Cryptographic verifiable inference lets an untrusted provide
 
 Scaling clears three walls: (1) five formal bounds and a Hopper shared-memory cliff at 32 Mamba-2 heads/group, via two-pass modular \`addStates\` (44.0 vs. 116.0 KiB) and six Lean-touching patches replayed across 3,428 files and 121,409 theorems with zero \`sorry\`; (2) empty converter gain intervals in 3 of 48 Mixture-of-Experts layers, via shard-reversible squared-ReLU rescaling on 0.27% of routed neurons with exact stride-4 mid-range homogeneity, deterministic clamp exclusion, and pre-square floor error below $2^{-32}$; and (3) a 2.162 TB page-cache walk, cut by 1.061 TB via 949 direct BF16 views.
 
-We archive and verify on Lucid hosts two 18.4 MB exact-score, 8-slot, 1K-context, single-token greedy proofs (~25 s CPU after ~5 to 6 h setup): one zero-knowledge proof (1 reply, 7 fillers) and one public-weight proof (\`--published\`, 8 replies). Both use an unlisted key and stand-in safeguard; mixed-precision checks covered one block-1 prompt, surrogate calibration is unrun, and 112-slot (541.2 tok/s, 32.8x) and 8-slot (362.6 tok/s, 48.9x) timings are unverified lower bounds against eager, NVLS-off BF16 vLLM.`;
+We archive and verify on Lucid hosts two 18.4 MB exact-score, 8-slot, 1K-context, single-token greedy proofs (~25 s CPU after ~5 to 6 h setup). The first run used FlashProve’s weight-hiding mode with a secret key (1 reply, 7 fillers). The hiding theorem covers the prover defined in Lean. It does not show that the GPU code hid the weights. The second run used a published weight key (\`--published\`, 8 replies). Both use an unlisted key and stand-in safeguard; mixed-precision checks covered one block-1 prompt, surrogate calibration is unrun, and 112-slot (541.2 tok/s, 32.8x) and 8-slot (362.6 tok/s, 48.9x) timings are unverified lower bounds against eager, NVLS-off BF16 vLLM.`;
 
 const formalItemsRaw = [
   {
     id: 'Definition 1 · §3',
     title: 'Graded verifiable-inference NP relation & anchored BCS ROM soundness',
-    body: String.raw`Formalizes $\mathcal{R}_{\text{FP}}(\mathsf{vk}, \mathsf{mode})$ separating secret-PRF weight-hiding zero-knowledge (\`one-reply\`, 27 patches) from public-weight succinct validity (\`eight-replies\`, \`--published\` via \`verify/published.patch\`, 27+1 patches). Reconciles the 0.30-bit gap between Lean \`klv keep\` ($2^{-121.23}$) and Python \`plan/audit\` ($2^{-120.93}$ worked / $2^{-101.72}$ unworked; \`19.21\`-bit net gain under \`work = 23\`), and evaluates concrete ROM security using Lean's exact $\mathrm{collisionError}(n) = 8(n+1)(n+2)/2^{256}$ (\`TreeExtractor.lean:59\`): at $Q = 2^{64}$, $Q/2^{128} = 2^{-64}$, $17{,}000 \cdot 2^{-121.23} \approx 2^{-107.18}$, and $2\cdot\mathrm{collisionError}(2^{64}+2^{55}) \approx 2^{-123.99}$; weight-hiding leakage is $\le 2^{-148}$ (ROM PRF hybrid) and $\le 2^{-187.0}$ (statistical distance over random 126-bit prime $q'$).`,
+    body: String.raw`Formalizes $\mathcal{R}_{\text{FP}}(\mathsf{vk}, \mathsf{mode})$ distinguishing FlashProve’s weight-hiding mode with a secret key (\`one-reply\`, 27 patches) from public-weight succinct validity (\`eight-replies\`, \`--published\` via \`verify/published.patch\`, 27+1 patches). Reconciles the 0.30-bit gap between Lean \`klv keep\` ($2^{-121.23}$) and Python \`plan/audit\` ($2^{-120.93}$ worked / $2^{-101.72}$ unworked; \`19.21\`-bit net gain under \`work = 23\`), and evaluates concrete ROM security using Lean's exact $\mathrm{collisionError}(n) = 8(n+1)(n+2)/2^{256}$ (\`TreeExtractor.lean:59\`): at $Q = 2^{64}$, $Q/2^{128} = 2^{-64}$, $17{,}000 \cdot 2^{-121.23} \approx 2^{-107.18}$, and $2\cdot\mathrm{collisionError}(2^{64}+2^{55}) \approx 2^{-123.99}$. For the prover defined in Lean, the paper gives hiding bounds of $\le 2^{-148}$ (ROM PRF hybrid) and $\le 2^{-187.0}$ (statistical distance over random 126-bit prime $q'$).`,
   },
   {
     id: 'Proposition 1 · §4 (B3)',
@@ -268,15 +268,15 @@ uv run --with matplotlib --with numpy python3 paper/scripts/generate_figures.py 
         <div class="callout callout-warn">
           <div class="callout-title">
             <Icons name="alert" size={15} />
-            <span>Explicit claim boundary carried verbatim from Section 1 &amp; Table 1</span>
+            <span>Scope of the results in Section 1 &amp; Table 1</span>
           </div>
           <p style="margin: 0 0 0.65rem;">
             <strong>Verified deliverables:</strong> Two archived 8-slot, 1K-context, single-token
-            greedy (<code>limit = 1, temp = 0</code>) proofs in{' '}
+            greedy (<code>limit = 1, temp = 0</code>) proofs are public in{' '}
             <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
               Discussion #{SITE_CONFIG.discussionsNumber}
             </a>{' '}
-            — <code>one-reply</code> (secret-PRF weight-hiding ZK, 18.44 MB, 1 real reply + 7
+            — <code>one-reply</code> ({PROOFS.oneReply.hidingMode}, 18.44 MB, 1 real reply + 7
             fillers) and <code>eight-replies</code> (<code>--published</code> public-weight validity
             via <code>verify/published.patch</code>, 18.43 MB, 8 real replies) — verified on Lucid
             Computing hosts with Lean <code>klv</code> and Rust <code>fv</code> (~25 s CPU after ~5
@@ -298,13 +298,11 @@ uv run --with matplotlib --with numpy python3 paper/scripts/generate_figures.py 
         <h2 id="artifacts">Paper artifacts, figures &amp; SHA-256 digests</h2>
         <p>
           The compiled 26-page PDF is served directly from this documentation site at{' '}
-          <a href={withBase(PAPER.urls.sitePdf)}><code>{withBase(PAPER.urls.sitePdf)}</code></a> so
-          it opens in one click in any browser regardless of GitHub repository visibility. Source
-          files, figures, and audit logs live under <code>paper/</code> in{' '}
+          <a href={withBase(PAPER.urls.sitePdf)}><code>{withBase(PAPER.urls.sitePdf)}</code></a>.
+          Source files, figures and audit logs are public under <code>paper/</code> in{' '}
           <a href={SITE_CONFIG.repoUrl} target="_blank" rel="noopener noreferrer">
             <code>Lucid-Computing/NemoFlash</code>
-          </a>
-          :
+          </a>.
         </p>
 
         <div class="table-scroll">

@@ -172,6 +172,8 @@ class OneRequest(unittest.TestCase):
         self.assertEqual(r["process_comparison"], dict(run_plus_prove_seconds=12, added_seconds=7,
                                                       added_fraction=1.4, run_plus_prove_over_control=2.4))
         self.assertIn("Cache and order", r["timing_scope"])
+        self.assertIn("child exit", r["timing_scope"])
+        self.assertIn("exclude sampler shutdown", r["timing_scope"])
         self.assertEqual(r["inputs_sha256"], self.cli(0, "inputs").split()[-1])
         self.assertEqual(r["verify_log_sha256"], one.sha(self.d / "verify.log"))
         self.assertIsNone(r["inner_prover_seconds"])

@@ -262,6 +262,9 @@
         "null"
       ]
     },
+    "sampling_incomplete": {
+      "type": "boolean"
+    },
     "peak_hbm_bytes": {
       "type": [
         "array",

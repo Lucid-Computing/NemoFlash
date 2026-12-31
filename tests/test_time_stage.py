@@ -42,6 +42,8 @@ class Stage(unittest.TestCase):
                  env=audit.manifest.environment(), wall_seconds=None, ended_at=None, log_sha256=None,
                  peak_rss_bytes=None, peak_hbm_bytes=None)
         self.live.write_text(json.dumps(m))
+        log = (self.base if step in ("setup", "prove") else self.d) / f"{self.stage}.log"
+        self.live.with_name(".log-path").write_text(str(log))
 
     def capture(self, code, *options):
         cli = [sys.executable, str(ROOT / "tools/time_stage.py"), str(self.d), self.stage, self.ident,
@@ -61,7 +63,24 @@ class Stage(unittest.TestCase):
                                             audit.timestamp(m, "ended_at"))
         self.assertGreater(end, start)
         self.assertEqual(m["exit_code"], 0)
+        self.assertEqual(self.live.with_name(".exit").read_text(), f"{self.ident} 0\n")
         self.assertLessEqual((end - start) / 1e9, m["wall_seconds"] + 0.05)
+
+    def test_missing_executable_abandons_reservation(self):
+        self.cmd = [str(self.base / "missing")]
+        self.begin()
+        self.capture(3)
+        m = audit.read(self.live)
+        self.assertEqual((m["status"], m["exit_code"], audit.manifest.validate(m)), ("abandoned", None, []))
+        self.assertIsNotNone(m["ended_at"])
+        self.assertFalse(self.live.with_name(".exit").exists())
+
+    def test_capture_requires_the_bound_log_before_launch(self):
+        self.begin()
+        self.live.with_name(".log-path").write_text(str(self.d / "other.log"))
+        self.capture(3)
+        self.assertFalse(any(self.d.iterdir()))
+        self.assertEqual(audit.read(self.live)["status"], "running")
 
     def test_cpu_command_survives_a_sampler_tick(self):
         # Hold the child open until the sampler has actually observed it.
@@ -101,6 +120,7 @@ else:
         m = audit.read(self.live)
         self.assertEqual((m["status"], m["exit_code"], audit.manifest.validate(m)), ("halted", 0, []))
         self.assertIn("the sampler ended with 1", m["notes"])
+        self.assertTrue(m["sampling_incomplete"])
         self.assertEqual(audit.read(self.d / "control.json"), m)
         self.assertEqual(audit.read(self.d / "control.timing.json")["exit_code"], 0)
 

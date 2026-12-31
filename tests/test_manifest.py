@@ -111,6 +111,17 @@ class Schema(unittest.TestCase):
     def test_validator_refuses_unknown_keywords(self):
         self.assertTrue(manifest.check_schema(1, {"type": "integer", "maximum": 3}, {}))
 
+    def test_invalid_cost_inputs(self):
+        for field in ("gpu_hours", "cpu_core_hours", "wall_seconds"):
+            with self.subTest(field=field):
+                self.assertTrue(manifest.validate(good() | {field: -0.01}))
+        for jobs in ("0", "-1", "two"):
+            with self.subTest(jobs=jobs):
+                self.assertTrue(manifest.validate(good() | {"env": {"JOBS": jobs}}))
+        m = good()
+        m["hardware"].update(allocated_cpus=193, cpu_count_source="SLURM_CPUS_ON_NODE")
+        self.assertTrue(manifest.validate(m))
+
     def test_archived_manifests(self):
         files = sorted((ROOT / "runs").glob("*.json")) if (ROOT / "runs").exists() else []
         for f in files:
@@ -148,9 +159,11 @@ class Life(unittest.TestCase):
     def begin(self, run_id, *extra):
         return quiet(manifest.main, ["begin", run_id, "--step", "test", "--fork-commit", self.fork, *extra, "--", "true"])
 
-    def log(self, run_id, text):
+    def log(self, run_id, text, code=None):
         (manifest.OUT / "logs").mkdir(exist_ok=True)
         (manifest.OUT / "logs" / f"{run_id}.log").write_text(text)
+        if code is not None:
+            manifest.path_of(run_id).with_name(".exit").write_text(f"{run_id} {code}\n")
 
     def test_life(self):
         run_id = "20261220T120000Z-P2-test-unit"
@@ -168,7 +181,7 @@ class Life(unittest.TestCase):
 
         self.log(run_id, "building\nstill going\n")
         self.assertEqual(quiet(manifest.main, ["end", run_id]), 3)  # no exit code yet: not finished
-        self.log(run_id, "step one\n\nAS EXPECTED (toys allowed)\n\nexit code 0\n")
+        self.log(run_id, "step one\n\nAS EXPECTED (toys allowed)\n\nexit code 0\n", 0)
         self.assertEqual(quiet(manifest.main, ["end", run_id]), 0)
         m = manifest.read(run_id)
         self.assertEqual((m["status"], m["exit_code"], m["last_line"]), ("done", 0, "AS EXPECTED (toys allowed)"))
@@ -177,7 +190,7 @@ class Life(unittest.TestCase):
     def test_failed_run(self):
         run_id = "20261220T120001Z-P3-test-unit"
         self.begin(run_id)
-        self.log(run_id, "NO: the proof of batch 3 is refused\nexit code 1\n")
+        self.log(run_id, "NO: the proof of batch 3 is refused\nexit code 1\n", 1)
         quiet(manifest.main, ["end", run_id])
         m = manifest.read(run_id)
         self.assertEqual((m["status"], m["exit_code"]), ("failed", 1))
@@ -197,7 +210,7 @@ class Life(unittest.TestCase):
     def test_a_private_last_line_is_withheld(self):
         run_id = "20261220T120012Z-P1-test-a"
         self.assertEqual(self.begin(run_id), 0)
-        self.log(run_id, "refused: out/sites/ultra-bf16/private/HALTED\nexit code 1\n")
+        self.log(run_id, "refused: out/sites/ultra-bf16/private/HALTED\nexit code 1\n", 1)
         self.assertEqual(quiet(manifest.main, ["end", run_id]), 0)
         m = manifest.read(run_id)
         self.assertEqual((m["status"], m["last_line"]), ("failed", "withheld: the last line names a private folder"))
@@ -223,7 +236,7 @@ class Life(unittest.TestCase):
     def test_a_closed_pipe_does_not_cost_the_record(self):
         run_id = "20261220T120013Z-P1-test-a"
         self.assertEqual(self.begin(run_id), 0)
-        self.log(run_id, "ok\nexit code 0\n")
+        self.log(run_id, "ok\nexit code 0\n", 0)
         with mock.patch("builtins.print", side_effect=BrokenPipeError), self.assertRaises(BrokenPipeError):
             manifest.main(["end", run_id])
         self.assertEqual(manifest.read(run_id)["status"], "done")
@@ -315,11 +328,61 @@ class Life(unittest.TestCase):
         self.assertEqual((m["peak_rss_bytes"], m["peak_hbm_bytes"]), (999, [123]))
         self.assertIn("HBM sampling incomplete", m["notes"])
 
+    def test_dead_sampler_leaves_partial_peaks_marked(self):
+        run = "20261220T120038Z-P1-test-gap"
+        with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
+            self.assertEqual(self.begin(run), 0)
+        target = {"pid": 42}
+        with mock.patch.object(manifest, "process", return_value=target), \
+                mock.patch.object(manifest, "tree_rss", side_effect=[100, OSError("sampler stopped")]), \
+                mock.patch.object(manifest, "hbm_used", return_value=[123]):
+            self.assertEqual(quiet(manifest.main, ["watch", run, "--pid", "42", "--every", "0"]), 1)
+        self.log(run, "done\nexit code 0\n", 0)
+        with mock.patch.object(manifest, "process", return_value=None):
+            self.assertEqual(quiet(manifest.main, ["end", run]), 0)
+        m = manifest.read(run)
+        self.assertEqual((m["peak_rss_bytes"], m["peak_hbm_bytes"]), (100, [123]))
+        self.assertTrue(m.get("sampling_incomplete"))
+
+    def test_failed_gap_write_keeps_incomplete_mark(self):
+        run = "20261220T120039Z-P1-test-gap"
+        with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
+            self.assertEqual(self.begin(run), 0)
+        write = manifest.write
+
+        def fail_on_gap(m):
+            if manifest.HBM_GAP in m.get("notes", ""):
+                raise OSError("cannot write gap")
+            write(m)
+
+        with mock.patch.object(manifest, "process", return_value={"pid": 42}), \
+                mock.patch.object(manifest, "tree_rss", return_value=100), \
+                mock.patch.object(manifest, "hbm_used", side_effect=[[123], OSError("query failed")]), \
+                mock.patch.object(manifest, "write", fail_on_gap):
+            self.assertEqual(quiet(manifest.main, ["watch", run, "--pid", "42", "--every", "0"]), 1)
+        self.assertTrue(manifest.read(run).get("sampling_incomplete"))
+
+    def test_cpu_sampler_skips_broken_driver(self):
+        run = "20261220T120040Z-P1-test-cpu"
+        hw = good()["hardware"] | {"gpus": []}
+        with mock.patch.object(manifest, "hardware", return_value=hw):
+            self.assertEqual(self.begin(run), 0)
+        target = {"pid": 42}
+        with mock.patch.object(manifest, "process", side_effect=[target, target, None]), \
+                mock.patch.object(manifest, "tree_rss", return_value=100), \
+                mock.patch.object(manifest, "hbm_used", side_effect=OSError("broken driver")) as query:
+            self.assertEqual(quiet(manifest.main, ["watch", run, "--pid", "42", "--every", "0"]), 0)
+        query.assert_not_called()
+        m = manifest.read(run)
+        self.assertEqual(m["peak_rss_bytes"], 100)
+        self.assertFalse(m.get("sampling_incomplete"))
+        self.assertNotIn(manifest.HBM_GAP, m.get("notes", ""))
+
     def test_end_waits_for_a_late_gap(self):
         run = "20261220T120026Z-P2-test-late"
         with mock.patch.object(manifest, "gpus", return_value=good()["hardware"]["gpus"][:1]):
             self.assertEqual(self.begin(run), 0)
-        self.log(run, "exit code 0\n")
+        self.log(run, "exit code 0\n", 0)
         p = manifest.process(os.getpid())
         asked, answer, alive = threading.Event(), threading.Event(), [p]
 
@@ -346,7 +409,7 @@ class Life(unittest.TestCase):
     def test_end_refuses_when_the_process_ends_between_two_looks(self):
         run = "20261220T120027Z-P2-test-between"
         self.assertEqual(self.begin(run), 0)
-        self.log(run, "exit code 0\n")
+        self.log(run, "exit code 0\n", 0)
         for cmd in (["end", run], ["halt", run, "--confirmed-stopped"]):
             with mock.patch.object(manifest, "sampling", return_value=True), \
                     mock.patch.object(manifest, "watching", side_effect=[True, False]):
@@ -370,7 +433,7 @@ class Life(unittest.TestCase):
         self.assertIsNone(manifest.read(run)["peak_rss_bytes"])
         self.assertEqual(quiet(manifest.main, ["abandon", run]), 1)
         self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped"]), 1)
-        self.log(run, "exit code 0\n")
+        self.log(run, "exit code 0\n", 0)
         self.assertEqual(quiet(manifest.main, ["end", run]), 3)
         self.assertEqual(manifest.running_heavy("P2"), [run])
 
@@ -389,16 +452,81 @@ class Life(unittest.TestCase):
 
     def test_custom_interrupted_log(self):
         run = "20261220T120024Z-P1-test-other"
-        self.assertEqual(self.begin(run), 0)
         log = manifest.OUT / "alternate.log"
+        self.assertEqual(self.begin(run, "--log", str(log)), 0)
         log.write_bytes(b"partial output")
         self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--log", str(log)]), 0)
         self.assertEqual(manifest.read(run)["log_sha256"], hashlib.sha256(log.read_bytes()).hexdigest())
 
+    def test_inner_exit_line_cannot_finish_a_run(self):
+        run = "20261220T120033Z-P1-test-inner"
+        with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
+            self.assertEqual(self.begin(run, "--heavy"), 0)
+        self.log(run, "inner step\nexit code 0\n")
+        for marker in (None, "another-run 0\n", f"{run} 0", f"{run} 1\n"):
+            with self.subTest(marker=marker):
+                if marker:
+                    manifest.path_of(run).with_name(".exit").write_text(marker)
+                self.assertEqual(quiet(manifest.main, ["end", run]), 3)
+                self.assertEqual(manifest.running_heavy("P1"), [run])
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped"]), 0)
+        self.assertIsNone(manifest.read(run)["exit_code"])
+
+    def test_only_the_new_log_bound_at_begin_can_finish(self):
+        run = "20261220T120034Z-P1-test-custom"
+        other = manifest.OUT / "other.log"
+        custom = manifest.OUT / "custom.log"
+        other.write_text("unrelated\nexit code 0\n")
+        with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
+            self.assertEqual(self.begin(run, "--log", str(other)), 1)
+            self.assertEqual(self.begin(run, "--log", str(custom)), 0)
+            self.assertEqual(self.begin("20261220T120041Z-P1-test-other", "--log", str(custom)), 1)
+        manifest.path_of(run).with_name(".exit").write_text(f"{run} 0\n")
+        other.touch()
+        self.assertEqual(quiet(manifest.main, ["end", run, "--log", str(other)]), 1)
+        custom.write_text("ours\nexit code 0\n")
+        self.assertEqual(quiet(manifest.main, ["abandon", run]), 1)
+        self.assertEqual(quiet(manifest.main, ["end", run, "--log", str(custom)]), 0)
+        self.assertEqual(manifest.read(run)["last_line"], "ours")
+        self.assertNotIn(str(custom), json.dumps(manifest.read(run)))
+
+    def test_no_default_log_does_not_allow_another_runs_log(self):
+        run = "20261220T120035Z-P1-test-default"
+        with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
+            self.assertEqual(self.begin(run), 0)
+        manifest.path_of(run).with_name(".exit").write_text(f"{run} 0\n")
+        other = manifest.OUT / "other.log"
+        other.write_text("unrelated\nexit code 0\n")
+        self.assertEqual(quiet(manifest.main, ["end", run, "--log", str(other)]), 1)
+        self.assertEqual(manifest.read(run)["status"], "running")
+
+    def test_future_log_cannot_charge_hours(self):
+        run = "20261220T120036Z-P1-test-future"
+        with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
+            self.assertEqual(self.begin(run), 0)
+        self.log(run, "done\nexit code 0\n", 0)
+        end = (datetime.now() + timedelta(hours=5)).timestamp()
+        os.utime(manifest.OUT / "logs" / f"{run}.log", (end, end))
+        self.assertEqual(quiet(manifest.main, ["end", run]), 1)
+        self.assertEqual(manifest.read(run)["status"], "running")
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped"]), 0)
+
+    def test_bad_legacy_jobs_cannot_charge_hours(self):
+        run = "20261220T120037Z-P1-test-jobs"
+        with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
+            self.assertEqual(self.begin(run), 0)
+        self.log(run, "done\nexit code 0\n", 0)
+        m = manifest.read(run)
+        for jobs in ("0", "-1", "two"):
+            with self.subTest(jobs=jobs):
+                manifest.write(m | {"env": {"JOBS": jobs}})
+                self.assertEqual(quiet(manifest.main, ["end", run]), 1)
+                self.assertEqual(manifest.read(run)["status"], "running")
+
     def test_complete_log_must_use_end(self):
         run = "20261220T120019Z-P2-test-complete"
         self.assertEqual(self.begin(run, "--heavy"), 0)
-        self.log(run, "actual failure\nexit code 1\n")
+        self.log(run, "actual failure\nexit code 1\n", 1)
         self.assertEqual(quiet(manifest.main, ["abandon", run]), 1)
         self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped"]), 1)
         self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--no-log"]), 1)
@@ -420,7 +548,7 @@ class Life(unittest.TestCase):
     def test_a_log_from_the_kernels_last_tick_counts(self):
         run = "20261220T120030Z-P2-test-tick"
         self.assertEqual(self.begin(run), 0)
-        self.log(run, "exit code 0\n")
+        self.log(run, "exit code 0\n", 0)
         begun = datetime.fromisoformat(manifest.read(run)["started_at"].replace("Z", "+00:00")).timestamp()
         os.utime(manifest.OUT / "logs" / f"{run}.log", (begun - 0.004,) * 2)
         self.assertEqual(quiet(manifest.main, ["end", run]), 0)
@@ -430,7 +558,7 @@ class Life(unittest.TestCase):
     def test_a_stuck_sampler_is_refused_in_time(self):
         run = "20261220T120031Z-P2-test-stuck"
         self.assertEqual(self.begin(run), 0)
-        self.log(run, "exit code 0\n")
+        self.log(run, "exit code 0\n", 0)
         with mock.patch.object(manifest, "PATIENCE", 0.2), mock.patch.object(manifest, "sampling", return_value=True):
             self.assertEqual(quiet(manifest.main, ["end", run]), 3)
         self.assertEqual(manifest.read(run)["status"], "running")
@@ -449,10 +577,27 @@ class Life(unittest.TestCase):
         self.assertEqual((manifest.OUT / "logs" / f"{run}.log").read_text(), "OLD\nexit code 0\n")
         self.assertFalse(manifest.path_of(run).exists())
 
+    def test_documented_wrappers_record_the_outer_code(self):
+        rfc = (ROOT / "rfcs/0016-operations-and-provenance.md").read_text()
+        for i, text in enumerate((rfc, manifest.__doc__)):
+            run = f"20261220T12005{i}Z-P1-test-wrapper"
+            with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
+                self.assertEqual(self.begin(run), 0)
+            wrapper = text[text.index("nohup sh -c"):].split("2>&1 &")[0] + "2>&1"
+            wrapper = wrapper.replace("<command>", "echo exit code 0; exit 17")
+            log = manifest.OUT / "logs" / f"{run}.log"
+            log.parent.mkdir(exist_ok=True)
+            subprocess.run(["sh", "-c", wrapper], check=True,
+                           env=dict(os.environ, NEMOFLASH_OUT=str(manifest.OUT), LOG=str(log), ID=run))
+            self.assertEqual(manifest.path_of(run).with_name(".exit").read_text(), f"{run} 17\n")
+            self.assertEqual(quiet(manifest.main, ["end", run]), 0)
+            m = manifest.read(run)
+            self.assertEqual((m["status"], m["exit_code"], m["last_line"]), ("failed", 17, "exit code 0"))
+
     def test_log_predating_run_cannot_complete_it_or_block_recovery(self):
         run = "20261220T120025Z-P2-test-stale"
         self.assertEqual(self.begin(run, "--heavy"), 0)
-        self.log(run, "stale result\nexit code 0\n")
+        self.log(run, "stale result\nexit code 0\n", 0)
         begun = datetime.fromisoformat(manifest.read(run)["started_at"].replace("Z", "+00:00")).timestamp()
         for before in (begun - 0.1, 1):
             os.utime(manifest.OUT / "logs" / f"{run}.log", (before, before))
@@ -466,7 +611,7 @@ class Life(unittest.TestCase):
         env = dict(SLURM_CPUS_ON_NODE="64", SLURM_CPUS_PER_TASK="8", JOBS="12")
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(os, "cpu_count", return_value=192):
             self.assertEqual(self.begin(run), 0)
-        self.log(run, "real status\nexit code 0\n")
+        self.log(run, "real status\nexit code 0\n", 0)
         start = datetime.fromisoformat(manifest.read(run)["started_at"].replace("Z", "+00:00"))
         end = (start + timedelta(seconds=28)).timestamp()
         os.utime(manifest.OUT / "logs" / f"{run}.log", (end, end))

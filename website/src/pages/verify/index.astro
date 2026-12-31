@@ -230,8 +230,8 @@ const pinRows = [
             These commands replace the full check in <code>START-HERE.md</code> and Discussion #71.
             The three source digests must match for each proof before the build.
             <code>run/ultra_build.sh</code> requires a clean checkout and runs the Lean replay itself.
-            Building Lean’s programs took about three hours on 46 cores. Deriving the verifier key
-            took 1 h 57 m 14 s on 96 threads. Machine-C then spent 23 seconds checking the two proofs
+            FlashProve reports about three hours on 46 cores to build Lean’s programs. Our verifier key
+            derivation took 1 h 57 m 14 s on 96 threads. Machine-C then spent 23 seconds checking the two proofs
             and four changed copies together. Its verifier used <code>fast/</code>.
           </p>
 
@@ -370,8 +370,9 @@ const pinRows = [
         <h2 id="trust-boundaries">5. What verification proves — and what it leaves out</h2>
         <ul>
           <li>
-            <strong>Full check with Lean.</strong> One fixed set of weights lies behind the
-            <code>model</code> commitment. For these tokenized requests, the replies are exact first
+            <strong>Full check with Lean.</strong> Each proof binds its replies to its own
+            <code>model</code> commitment. The commitments differ. Verifying both proofs does not
+            show that the underlying weights are the same. For these tokenized requests, the replies are exact first
             choices (score <code>G = 0</code>) under the BF16 function specified by verifier key
             <code>fbb40e66…</code>. Check the requests and tokenizer separately.
           </li>

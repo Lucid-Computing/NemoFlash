@@ -91,13 +91,20 @@ def proving(text, slots):
     need(len(last) == len(times) and all(float(x) <= b["ms"] for x, b in zip(last, times)),
          "a batch is shorter than its own last part")
 
-    releases = re.findall(r"^(.+)/(\d+) is released: YES: (\d+) bytes, 4 checks, (\d+) requests, ([\d.]+) s$", text, re.M)
-    need(text.count("is released") == len(releases) == count and len({path for path, *_ in releases}) == 1
-         and all(float(took) <= clock for *_, took in releases), "expected one release per proof from one run")
+    releases = re.findall(r"^(.+)/(\d+) is released: YES: (\d+) bytes, 4 checks, (\d+) requests, [\d.]+ s$", text, re.M)
+    need(text.count("is released") == len(releases) == count and len({path for path, *_ in releases}) == 1,
+         "expected one release per proof from one run")
     expected = {(str(i), str(times[i]["bytes"]), str(slots)) for i in range(count)}
-    need({(i, size, n) for _, i, size, n, _ in releases} == expected, "wrong or repeated proof")
-    need(re.findall(r"/(start\d+/\d+): a trial gave the expected proof$", text, re.M) == [f"start0/{count}"],
-         "expected one closing trial")
+    need({(i, size, n) for _, i, size, n in releases} == expected, "wrong or repeated proof")
+    trial = [i for i, line in enumerate(lines) if line.endswith(": a trial gave the expected proof")]
+    need(len(trial) == 1 and lines[trial[0]].endswith(f"/start0/{count}: a trial gave the expected proof")
+         and batch[-1] < trial[0] < end, "expected one closing trial")
+    # Each check starts after its batch, so it has to come later in the log and fit into what is left of the run.
+    for i, line in enumerate(lines):
+        if m := re.search(r"/(\d+) is released: YES: .* ([\d.]+) s$", line):
+            n = int(m[1])
+            need(batch[count + n] < i < end and pinned + sum(seconds[1:n + 1]) + float(m[2]) <= clock + 1,
+                 "a proof was released outside the run")
 
     result = perf.rate(times, tokens)
     seconds = result["seconds_per_batch"]

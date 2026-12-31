@@ -282,6 +282,7 @@ class Overhead(unittest.TestCase):
             ("7.6 ms after the last line", "7.6 ms after"), ("ISN'T ASKED", "is asked"), ("4 checks", "0 checks"),
             ("batch 15: 50000.000 ms, 18435474", "batch 15: 50000.000 ms, 1"), ("batch 5: 20000", "batch 5: 920000"),
             ("batch 5: 20000.000", "batch 5: 1.000"), ("8 requests, 0.3 s", "8 requests, 5000.0 s"),
+            ("began 1.0", "/x/proofs/14 is released: YES: 18435474 bytes, 4 checks, 8 requests, 0.3 s\nbegan 1.0"),
             (middle, "/x/start1/3: a trial gave the expected proof\n" + middle),
             ("whole command 700 s", "whole command 0 s"), ("whole command 700 s", "whole command 700 s\nexit code 1"),
         ):
@@ -293,6 +294,15 @@ class Overhead(unittest.TestCase):
                               ("pinned after 102.1", "pinned after 700.0"), ("8 requests, 0.3 s", "8 requests, ")):
             with self.subTest(before=before, after=after), self.assertRaises(SystemExit):
                 report.proving(log.replace(before, after, 1), 8)
+        early = [line for line in log.splitlines() if " is released: " in line or ": a trial " in line]
+        rest = [line for line in log.splitlines() if line not in early]
+        with self.assertRaisesRegex(SystemExit, "closing trial"):
+            report.proving("\n".join(early + rest), 8)
+        with self.assertRaisesRegex(SystemExit, "outside the run"):
+            report.proving("\n".join(early[:-1] + rest[:-2] + early[-1:] + rest[-2:]), 8)
+        with self.assertRaisesRegex(SystemExit, "outside the run"):
+            report.proving(log.replace("/x/proofs/14 is released: YES: 18435474 bytes, 4 checks, 8 requests, 0.3 s",
+                                       "/x/proofs/14 is released: YES: 18435474 bytes, 4 checks, 8 requests, 400.0 s"), 8)
         pin = "all is pinned after 102.1 s\n"
         with self.assertRaisesRegex(SystemExit, "pinned"):
             report.proving(log.replace(pin, "").replace("batch 2: 20000", pin + "batch 2: 20000"), 8)
@@ -378,13 +388,13 @@ class Overhead(unittest.TestCase):
     def test_every_round_is_in_every_trace(self):
         line = ("NCCL INFO AllReduce: opCount 1a sendbuff 0x1 recvbuff 0x2 acc (nil) count 4096 datatype 9 "
                 "op 0 root 0 comm 0x3 [nranks=8] stream 0x4 task 0 globalrank 0\n")
-        for traced, fine in ((4, True), (2, False)):
+        for traced, fine in (([1] * 4, True), ([1, 1, 0, 0], False), ([2, 2, 2, 1], False)):
             with self.subTest(traced=traced), tempfile.TemporaryDirectory() as notes:
                 def rounds(*_):
                     for i in range(4):
                         for rank in range(8):
                             with Path(notes, f"trace.{rank}").open("a") as f:
-                                f.write(line * (i < traced))
+                                f.write(line * traced[i])
                         yield dict(tokens=131072)
 
                 with mock.patch.dict(sys.modules, prefill=mock.Mock(rounds=rounds)), mock.patch.object(traffic.time, "sleep"):
@@ -392,7 +402,7 @@ class Overhead(unittest.TestCase):
                         self.assertEqual(traffic.read("model", "requests", "8192", notes),
                                          dict(tokens=393216, calls=[["AllReduce", 8192, 3]]))
                     else:
-                        with self.assertRaisesRegex(SystemExit, "every round"):
+                        with self.assertRaisesRegex(SystemExit, "round"):
                             traffic.read("model", "requests", "8192", notes)
 
     def test_calls_are_counted_by_size(self):

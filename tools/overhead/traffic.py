@@ -39,7 +39,7 @@ def read(model, requests, steps, notes):
     run = rounds(model, requests, int(steps), True)
     next(run)  # Warm up before counting calls.
     time.sleep(2)
-    tokens, total = 0, Counter()
+    tokens, total, summed = 0, Counter(), set()
     for _ in range(3):  # Each round has to show up in the trace of every rank.
         offsets = {p: p.stat().st_size for p in Path(notes).iterdir()}
         tokens += next(run)["tokens"]
@@ -49,6 +49,9 @@ def read(model, requests, steps, notes):
         if len(each) != 8 or any(x != each[0] for x in each):
             raise SystemExit("NO ESTIMATE: need matching traces from eight ranks in every round")
         total += each[0]
+        summed.add(sum(size * n for (kind, size), n in each[0].items() if kind == "AllReduce"))
+    if len(summed) != 1:  # The rounds are equally long, so they add up equally much.
+        raise SystemExit("NO ESTIMATE: a round is missing from a part of the traces")
     return dict(tokens=tokens, calls=[[*k, v] for k, v in sorted(total.items())])
 
 

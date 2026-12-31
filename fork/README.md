@@ -24,7 +24,7 @@ The series written so far (`NEMOFLASH.md` in the queue has a row for each, with 
 | 0025 | 11 `[rfc0011 1/1]` | Bind the lowerer to the two changed KL fingerprints and check the branch's FV source identity and build products. This changes the tag of the proved verifier's sources, so the fork refuses upstream's bundled verifier programs (RFC 0002, risk 6) |
 | 0026 | 12 `[rfc0018 1/1]` | Derive the reversible Ultra BF16 representation and run the unmodified native filler with a separate 1K, eight-slot profile |
 | 0027 | 13 `[rfc0019 1/1]` | Store the 949 direct BF16 views as full files, so that the weight files that must fit in the host's memory before proving take 1.101 TB instead of 2.162 TB, measured in CPU jobs |
-| 0028 | 14 `[rfc0020 1/1]` | `--ultra-files` accepts `--published` on request. With the same converted files and prover key, a second setup should reproduce the model commitment. This remains untested for Ultra. The option gives up weight hiding and refuses linked plans or a site begun with the other key. |
+| 0028 | 14 `[rfc0020 1/1]` | `--ultra-files` accepts `--published` on request. With the same converted files and prover key, a second setup should reproduce the model commitment. This remains untested for Ultra. The option gives up weight hiding, and no upstream theorem then says that the safeguard or clients' requests stay hidden. It refuses linked plans or a site begun with the other key. |
 
 ## Checks on the queue
 

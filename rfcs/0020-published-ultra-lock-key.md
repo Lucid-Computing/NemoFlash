@@ -4,7 +4,7 @@ title: Commit to Ultra under the published key
 status: draft
 authors: [NemoFlash maintainers]
 created: 2026-12-28
-updated: 2026-12-28
+updated: 2026-12-31
 depends-on: [0011, 0018, 0019]
 supersedes: []
 milestone: M3
@@ -15,7 +15,7 @@ upstream-pin: c0b901329435f3060a9b98720529ef1d5575ae69
 
 ## Summary
 
-[ours] Let the full-file layout of [RFC 0019](0019-ultra-weight-files.md) take upstream's `--published`. The weights are then committed under a key that everybody knows, so anyone with the same converted files and prover key should get the same commitment. It is off unless asked for. The price is that the weights aren't hidden, and that no upstream theorem then says that clients' texts are.
+[ours] Let the full-file layout of [RFC 0019](0019-ultra-weight-files.md) take upstream's `--published`. The weights are then committed under a key that everybody knows, so anyone with the same converted files and prover key should get the same model commitment. It is off unless asked for. The price is that the weights aren't hidden, and that upstream's theorems then cover soundness only. None says that the safeguard or clients' texts stay hidden.
 
 ## Motivation
 
@@ -40,16 +40,17 @@ python3 run/setup.py /source/derived/checkpoint /operator/keys/prover /site/ultr
 ```
 
 [ours] Two cases are refused:
-- **A linked plan** (`0/twin.jsonl`). There setup gives the public key to the root and keeps a secret one for the model's own commitment (`upstream:run/setup.py:794–798`), so the model's couldn't be made again.
-- **A site that was begun with the other key.** Upstream refuses it too, but only after it has changed the site's marks and logs. With `--ultra-files` it is now refused before that.
+- **A linked plan** (`0/twin.jsonl`). There setup gives the public key to the root and keeps a secret one for the model's own commitment (`upstream:run/setup.py:793–795,966`), so the model's couldn't be made again.
+- **A site that was begun with the other key.** Upstream refuses it too, but only after it may have changed the site's marks and logs. With `--ultra-files` it is now refused before that. This also holds when a site that was begun with `--published` is called again without it.
 
-[ours] The audit of one request (`tools/one_request.py`) still expects RFC 0019's command without this flag.
+[ours] The audit of one request (`tools/one_request.py`) and the timing of one stage (`tools/time_stage.py`) still expect RFC 0019's command, and refuse this flag.
 
 ## Soundness, hiding and trust impact
 
 - **Hiding, weights:** [up] gone. "The commit proof and links then show the weights and the model's kind" (`upstream:guide/model.md:33`). [ours] Ultra's weights and our rescaling are public. Upstream's rule stands: "Never use --published on secret weights" (`upstream:guide/provider.md:16`).
-- **Hiding, clients' texts:** [up] "The safeguard, copies and batches keep secret PRF keys for the clients' texts, but no theorem has this case" (`upstream:guide/model.md:33`). [ours] The advice there is plain: "Never use `--published`: it hides no weights, and no theorem hides the safeguard or clients' requests under it" (`upstream:guide/weight-hiding.md:60`) [up]. So whoever needs a proved statement that prompts and replies stay hidden must not use this flag. We have only sent public prompts through it.
-- **Soundness and binding:** [ours] no change. The programs, the verifier key and what the verifier checks are the same. Lean's statement holds for every committer and prover, and doesn't assume a secret key (`upstream:lean/KL/RequestGame.lean:32–41`) [up]. No theorem has to be redone.
+- **Hiding, safeguard and clients' texts:** [up] "The safeguard, copies and batches keep secret PRF keys for the clients' texts, but no theorem has this case" (`upstream:guide/model.md:33`). [ours] The advice there is plain: "Never use `--published`: it hides no weights, and no theorem hides the safeguard or clients' requests under it" (`upstream:guide/weight-hiding.md:60`) [up]. [ours] So whoever needs a proved statement that prompts, replies or the safeguard stay hidden must not use this flag. The secret key doesn't give one for our proofs either: upstream's theorem is about a prover defined in Lean, and real BF16 provers follow a plan "which isn't shown to hide" (`upstream:guide/what-is-proved.md:149`) [up]. We have only sent public prompts through it.
+- **Completeness:** [up] upstream's theorem speaks "of a provider's own commitment under secret PRF keys, so for the published ones only soundness holds" (`upstream:guide/what-is-proved.md:51`).
+- **Soundness and binding:** [ours] no change. The programs, the verifier key and what the verifier checks in a proof are the same. Lean's definition ranges over every committer and prover, and doesn't assume a secret key (`upstream:lean/KL/RequestGame.lean:32–40`). The theorem is `upstream:lean/KL/FinalTop.lean:341` [up]. What [RFC 0018](0018-reversible-ultra-ingest.md) says about our key still holds: it isn't listed, so upstream's theorem for the Rust verifier isn't claimed for it.
 - **Trust:** [ours] the aim is that a commitment made again replaces our word. That holds only once somebody has made it again. The safeguard's commitment, the verifier key and the digest of the text aren't covered, and a client still needs them from a source it trusts.
 
 ## Resource impact
@@ -58,9 +59,9 @@ python3 run/setup.py /source/derived/checkpoint /operator/keys/prover /site/ultr
 
 ## Test and acceptance plan
 
-1. [ours] In the fork, `python3 -I -B tests/ultra_files.py` on Linux. Three tests fail on the queue through 0027.
+1. [ours] In the fork, `python3 -I -B tests/ultra_files.py` on Linux. With the code of the queue through 0027, three of these tests fail.
 2. [ours] `python3 tools/fork.py check` and `python3 tools/check_docs.py`.
-3. [ours] Done means that a second setup, on another machine and from NVIDIA's files, gives the same model commitment.
+3. [ours] Done means that a second setup on another machine gives the same model commitment, starting from NVIDIA's files: the rescaling of RFC 0018, the conversion, and the same prover key. [up] Conversion on other cards, libraries or hosts "may give other files" (`upstream:guide/model.md:40`).
 
 ## Alternatives considered
 
@@ -76,7 +77,7 @@ python3 run/setup.py /source/derived/checkpoint /operator/keys/prover /site/ultr
 
 [ours] Written as patch 0028. The 20 tests of `tests/ultra_files.py` pass on Linux with Python 3.12 and torch 2.9.1 for CPUs, and three of them fail without the change. The patch as it stands hasn't run on cards.
 
-[ours] The flag itself has run at full size, on 2026-12-27 on eight H200s, before it was a patch: fork commit `23533063368f5e9a627ba44c50f2dce65a63660d` with only the list of admitted options changed, and without the two refusals. The setup finished. One proof of eight requests with public texts then passed the client's full check with Lean, all eight exact, with the verdict "PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)". The model commitment was `49179085a94e097b3df0190eb04613770d2c122b2c2561690ede80a385595b5a`. The run has logs in the private archive but no RFC 0016 manifest, so it isn't tagged as measured. It made the commitment once.
+[ours] The flag itself has run at full size, on 2026-12-27 on eight H200s, before it was a patch: fork commit `23533063368f5e9a627ba44c50f2dce65a63660d` with only the list of admitted options changed, and without the two refusals. The setup finished. It started from weights that were already converted. One proof of eight requests with public texts then passed the client's full check with Lean, all eight exact, with the verdict "PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)". The model commitment was `49179085a94e097b3df0190eb04613770d2c122b2c2561690ede80a385595b5a`. The run's logs are in the public proof archive ([Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71), `records/eight-replies/`), but it has no RFC 0016 manifest, so it isn't tagged as measured. It made the commitment once.
 
 ## References
 

@@ -141,14 +141,15 @@ Each key had one start on eight H200s. The mean covers batches 1 to 9 of 15. Wor
 Setup, loading, writing replies and client checks took place outside the timings.
 Each request had 501 prompt tokens and 500 given reply tokens. The stand-in safeguard used 23 more positions.
 Counting all 1,024 positions would lower the factor by 2.2%.
-The prover used rescaled weights. vLLM 0.35.0 read NVIDIA's BF16 files.
+The prover used rescaled weights. vLLM 0.35.0 read NVIDIA's BF16 files, in prompts of 1,024 tokens.
+It ran in eager mode, without torch.compile and CUDA graphs, with one layout across the cards. We timed no other.
 Only the weight commitment used the published PRF key. It leaves the weights visible.
 The safeguard, copies and batches still use secret keys. FlashProve has no hiding theorem for this combination.
 Each successful attempt had one warm-up and three timed rounds.
 Anthropic's comparison used FP8 experts on H100s with a different model.
 Only the prover's own unproved tool checked the timed proofs. No client verifier checked a proof of 112.
 In a separate proof the full client check with Lean passed for eight real next tokens of cut-off text.
-The verifier key was unlisted. The fast verifier programs and the Lean build were our own.
+The verifier key was unlisted. We built the proved verifier (fv, without fast/) and Lean's programs ourselves.
 Neither build was on FlashProve's lists. The client returned this verdict.
 PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)
 NVLS was disabled after runs with it failed. With it vLLM may read faster, raising the factor at the same proving speed."""

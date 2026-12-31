@@ -106,6 +106,7 @@ class Overhead(unittest.TestCase):
             ("(EngineCore pid=1) ValueError: No available memory for the cache blocks." + wrap, False),
             ("MemoryError", True), ("MemoryError\n" + card, True), ("Killed: out of memory", True), (wrap, True),
             (card + "\nFileNotFoundError: [Errno 2] No such file" + wrap, True), (card + "\nROW []", True),
+            (card + "\nFatal Python error: Aborted", True), (card + "\nworker 3 died from SIGKILL", True),
             (card + "\nKeyboardInterrupt", True), (card + "\nincomplete vLLM output", True),
         ):
             with self.subTest(text=text), mock.patch.object(prefill.subprocess, "run") as worker:
@@ -146,6 +147,13 @@ class Overhead(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(SystemExit, "eight free H200s"):
                         cards.check(200)
+
+    def test_all_cards_count_when_none_are_named(self):
+        smi = "\n".join(f"{i}, GPU-{i}{i}, NVIDIA H200, 0" for i in range(8))
+        with mock.patch.dict(os.environ), mock.patch.object(cards.subprocess, "check_output", return_value=smi), \
+                mock.patch.object(cards.Path, "read_text", return_value="MemAvailable: 999999999 kB\n"):
+            os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+            cards.check(200)
 
     def test_other_inputs_do_not_inherit_the_run_notes(self):
         args = [str(report.DATA / "prefill-2-1227T0124.jsonl"), f"8={report.DATA}/m8-1227T1508.log"]
@@ -361,7 +369,7 @@ class Overhead(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, fake), contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch.dict(os.environ, dict.fromkeys(prefill.TRACE, "old")), mock.patch.object(traffic, "repeat", repeat), \
                 mock.patch.object(traffic.subprocess, "run", run):
-            traffic.main(first, "model", "requests", Path(tmp, "out"))
+            traffic.main(f"{first},{report.DATA}/prefill-1227T1615.jsonl", "model", "requests", Path(tmp, "out"))
         self.assertEqual([list(s.values())[:2] for s in seen], [[None, None], ["INFO", "COLL"], [None, None]])
 
     def test_calls_are_counted_by_size(self):

@@ -1,6 +1,7 @@
 """Build requests from the fork's sample texts. Run from the FlashProve root.
+TOOLS is this folder.
 
-    python3 texts.py SITE PROGRAM BATCHES SLOTS OUT ASKS
+    python3 TOOLS/texts.py SITE PROGRAM BATCHES SLOTS OUT ASKS
 
 OUT holds full requests with given replies. ASKS holds eight cut-off
 texts for a separate next-token check with fp request ask --raw --limit 1.

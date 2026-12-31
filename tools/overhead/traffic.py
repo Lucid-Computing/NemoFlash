@@ -1,6 +1,6 @@
 """Estimate time spent on communication during BF16 prefill, without NVLS.
 
-    python3 traffic.py PREFILL.jsonl MODEL REQUESTS OUT.json
+    python3 traffic.py PREFILL.jsonl[,MORE.jsonl] MODEL REQUESTS OUT.json
 
 Trace three rounds using plain communication. Replay the same sizes on
 idle cards. Calls in the model can overlap work or take longer.
@@ -89,8 +89,7 @@ def repeat(kinds):
 def main(prefill, model, requests, out):
     from cards import check
     from prefill import ENV, PLAIN, TRACE, reading
-    with open(prefill) as f:
-        base = reading(f)
+    base = reading(*(Path(name).read_text().splitlines() for name in prefill.split(",")))
     if not base["plain"]:
         raise SystemExit("NO ESTIMATE: no plain run at the winning step size")
     check(200)

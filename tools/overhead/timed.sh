@@ -1,6 +1,6 @@
 #!/bin/bash
-# Run from the FlashProve root against a prepared test site.
-# bash timed.sh SITE PROGRAM INDEX WEIGHTS OUT SLOTS MARK [FIT]
+# Run from the FlashProve root against a prepared test site. TOOLS is this folder.
+# bash TOOLS/timed.sh SITE PROGRAM INDEX WEIGHTS OUT SLOTS MARK [FIT]
 #
 # The 112-slot run reused the eight-slot site's commitments. Before starting it:
 # 1. Run python3 path/to/same.py PLAN8 PLAN112 from the fork root. Both plans

@@ -239,13 +239,15 @@ The runs lack RFC 0016 manifests and `nvidia-smi` clock records. They do not qua
 Three of eleven attempts ran out of memory.
 Each successful attempt had one warm-up and three timed rounds of 128 prompts. We took the best median.
 It used 8,192 tokens per step with vLLM's own shared memory between cards off.
+vLLM ran in eager mode, without `torch.compile` and CUDA graphs, with one layout across the cards. We timed no other, so how much faster it could be isn't known.
 We used NVIDIA's BF16 files. Section 3 calls for vLLM 0.32 with FP8 experts and a separate layout search.
 These factors are outside P3 and P4. Anthropic's FP8 comparison in §1 used a different model on H100s.
 
 [ours] We disabled NVLS after runs with it failed. Faster reading with NVLS would raise the factor at the same proving speed.
 [est] Subtracting all the time in the [traffic replay](../perf/overhead/traffic-1227T0352.json) gives about
 21,314 tokens/s **(1.20×)**. This assumes every call took as long as on idle cards and none overlapped work.
-It gives neither a bound nor a measured NVLS speedup.
+It gives neither a bound nor a measured NVLS speedup, and it leaves eager mode as it was.
+The factors would then be about 39 and 59.
 
 [ours] The prover used the [rescaled BF16 weights](0018-reversible-ultra-ingest.md).
 The run used the published-key patch, a separate change. It lets `--ultra-files` take `--published`.
@@ -262,12 +264,12 @@ Batch work overlaps. The times describe sustained throughput and exclude setup, 
 [ours] Only the prover's own unproved tool checked the 30 timed proofs. No client verifier checked a proof of 112.
 The [request generator](../tools/overhead/texts.py) also cuts off eight sample texts.
 The run notes report that one separate proof of eight real next tokens, one per text, passed the full client check with Lean.
-The verifier key was unlisted. The fast verifier programs and the Lean build were our own.
+The verifier key was unlisted. We built the proved verifier (`fv`, without `fast/`) and Lean's programs ourselves.
 Neither build was on FlashProve's lists. The client returned this verdict.
 
 > PASSED (an unlisted verifier key, the safeguard on trust, state space drops old tokens, and floors and clamps go untold, with Lean, with the proved verifier on all proofs, one by one)
 
-[ours] The run notes and the client log are in the private run archive. The log contains the requests.
+[ours] The client's log is public: `records/eight-replies/ask-write-prove-verify.log` in the archive in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71). It contains the requests.
 
 [ours] The logs retain the program digest, load, batch lines, pinning, releases, closing trial, verifier warning and start and end lines.
 We replaced local paths with `proofs/` and `trial/start0/`. The two prefill files and traffic JSON are unchanged.

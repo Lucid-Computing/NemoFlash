@@ -4,8 +4,9 @@
 
 Use the local NVIDIA checkpoint and at least 512 requests from texts.py.
 The second pass (--more) tries plain communication at six step sizes.
-Timed workers exclude inherited traffic tracing and reset the three plain
-communication switches before applying each setting. Use traffic.py for tracing.
+vLLM runs in eager mode, without torch.compile and CUDA graphs.
+Timed workers exclude inherited traffic tracing and reset the switches for plain
+communication before applying each setting. Use traffic.py for tracing.
 """
 import json
 import math
@@ -26,7 +27,7 @@ ENV = dict(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", VLLM_NO_USAGE_STATS="1"
            VLLM_WORKER_MULTIPROC_METHOD="spawn", VLLM_ENGINE_READY_TIMEOUT_S="10800",
            VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS="360")
 PLAIN = dict(VLLM_ALLREDUCE_USE_SYMM_MEM="0", VLLM_ALLREDUCE_USE_FLASHINFER="0",
-             VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC="0")
+             VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC="0", VLLM_USE_NCCL_SYMM_MEM="0")
 
 TRACE = ("NCCL_DEBUG", "NCCL_DEBUG_SUBSYS", "NCCL_DEBUG_FILE")
 
@@ -120,7 +121,7 @@ def rounds(model, requests, steps, safe):
 def card_memory(text):
     """Did a card run out of memory, and nothing else go wrong? vLLM adds an error of its own after the cause."""
     oom = ("cuda out of memory", "no available memory for the cache blocks", "larger than the available kv cache")
-    if re.search("KeyboardInterrupt|incomplete vLLM output", text):
+    if re.search("KeyboardInterrupt|SystemExit|Fatal Python error|SIG(?:KILL|ABRT|SEGV)|incomplete vLLM output", text):
         return False
     errors = [m.lower() for m in re.findall(r"\b\w*(?:Error|Exception)(?:: (.+)|$)", text, re.M)]
     causes = [m for m in errors if not m.startswith("engine core initialization failed")]

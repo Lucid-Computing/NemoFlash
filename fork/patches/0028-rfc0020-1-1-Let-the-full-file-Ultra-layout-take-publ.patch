@@ -15,7 +15,7 @@ that plan is refused. So is a site that was begun with the other key,
 before its marks and logs change.
 
 Touches: run/ultra_files.py, tests/ultra_files.py and NEMOFLASH.md.
-Without the flag nothing changes.
+Without the flag only that earlier refusal is new.
 
 Tests: python3 -I -B tests/ultra_files.py, 20 CPU tests on Linux. Three
 of them fail without the change.

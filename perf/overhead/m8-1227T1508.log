@@ -1,0 +1,55 @@
+REQUESTS 120 in 15 batches of 8, 120120 tokens
+PROGRAM 1da90436224d9f660c17bcbbb1d3fde2d95e4fddbcf0c339c0a8374947b72393
+batch 0: 8 requests, 8008 tokens in 8192 positions
+batch 1: 8 requests, 8008 tokens in 8192 positions
+batch 2: 8 requests, 8008 tokens in 8192 positions
+batch 3: 8 requests, 8008 tokens in 8192 positions
+batch 4: 8 requests, 8008 tokens in 8192 positions
+batch 5: 8 requests, 8008 tokens in 8192 positions
+batch 6: 8 requests, 8008 tokens in 8192 positions
+batch 7: 8 requests, 8008 tokens in 8192 positions
+batch 8: 8 requests, 8008 tokens in 8192 positions
+batch 9: 8 requests, 8008 tokens in 8192 positions
+batch 10: 8 requests, 8008 tokens in 8192 positions
+batch 11: 8 requests, 8008 tokens in 8192 positions
+batch 12: 8 requests, 8008 tokens in 8192 positions
+batch 13: 8 requests, 8008 tokens in 8192 positions
+batch 14: 8 requests, 8008 tokens in 8192 positions
+The clients' verifier ISN'T ASKED here, only the unproved tool.
+began 1798384162.0623949
+loaded in 72.0 s
+batch 0: 21822.576 ms, 18436210 bytes (11.5 ms after the last line; the cards' threads lost their CPUs for 13.5 ms)
+all is pinned after 93.9 s
+batch 1: 22043.625 ms, 18432466 bytes (11.5 ms after the last line; the cards' threads lost their CPUs for 15.1 ms)
+batch 2: 21881.305 ms, 18430866 bytes (11.3 ms after the last line; the cards' threads lost their CPUs for 15.9 ms)
+batch 3: 21852.015 ms, 18433570 bytes (11.2 ms after the last line; the cards' threads lost their CPUs for 13.9 ms)
+proofs/0 is released: YES: 18436210 bytes, 4 checks, 8 requests, 0.5 s
+batch 4: 21986.455 ms, 18435378 bytes (11.5 ms after the last line; the cards' threads lost their CPUs for 20.6 ms)
+proofs/1 is released: YES: 18432466 bytes, 4 checks, 8 requests, 0.5 s
+batch 5: 22165.409 ms, 18425554 bytes (11.1 ms after the last line; the cards' threads lost their CPUs for 18.1 ms)
+proofs/2 is released: YES: 18430866 bytes, 4 checks, 8 requests, 0.5 s
+batch 6: 22076.202 ms, 18435666 bytes (11.1 ms after the last line; the cards' threads lost their CPUs for 16.6 ms)
+proofs/3 is released: YES: 18433570 bytes, 4 checks, 8 requests, 0.6 s
+batch 7: 22225.046 ms, 18428818 bytes (11.3 ms after the last line; the cards' threads lost their CPUs for 23.9 ms)
+proofs/4 is released: YES: 18435378 bytes, 4 checks, 8 requests, 0.5 s
+batch 8: 22307.064 ms, 18436226 bytes (11.2 ms after the last line; the cards' threads lost their CPUs for 20.2 ms)
+proofs/5 is released: YES: 18425554 bytes, 4 checks, 8 requests, 0.5 s
+batch 9: 22227.417 ms, 18432290 bytes (11.3 ms after the last line; the cards' threads lost their CPUs for 15.5 ms)
+proofs/6 is released: YES: 18435666 bytes, 4 checks, 8 requests, 0.6 s
+batch 10: 22201.887 ms, 18429586 bytes (11.7 ms after the last line; the cards' threads lost their CPUs for 17.6 ms)
+proofs/7 is released: YES: 18428818 bytes, 4 checks, 8 requests, 0.6 s
+batch 11: 22218.199 ms, 18422034 bytes (11.2 ms after the last line; the cards' threads lost their CPUs for 20.6 ms)
+proofs/8 is released: YES: 18436226 bytes, 4 checks, 8 requests, 0.5 s
+batch 12: 21994.086 ms, 18436850 bytes (11.5 ms after the last line; the cards' threads lost their CPUs for 17.0 ms)
+proofs/9 is released: YES: 18432290 bytes, 4 checks, 8 requests, 0.5 s
+batch 13: 21938.612 ms, 18433106 bytes (11.5 ms after the last line; the cards' threads lost their CPUs for 19.9 ms)
+proofs/10 is released: YES: 18429586 bytes, 4 checks, 8 requests, 0.5 s
+batch 14: 22047.516 ms, 18438354 bytes (11.7 ms after the last line; the cards' threads lost their CPUs for 16.7 ms)
+proofs/11 is released: YES: 18422034 bytes, 4 checks, 8 requests, 0.5 s
+batch 15: 28694.531 ms, 18438354 bytes (1220.3 ms after the last line; the cards' threads lost their CPUs for 16.7 ms)
+proofs/12 is released: YES: 18436850 bytes, 4 checks, 8 requests, 0.5 s
+trial/start0/15: a trial gave the expected proof
+proofs/13 is released: YES: 18433106 bytes, 4 checks, 8 requests, 0.5 s
+proofs/14 is released: YES: 18438354 bytes, 4 checks, 8 requests, 0.5 s
+ended 1798384622.6427984 0
+whole command 473 s

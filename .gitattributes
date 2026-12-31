@@ -1,0 +1,2 @@
+# tools/overhead/report.py checks these files' digests.
+perf/overhead/* text eol=lf

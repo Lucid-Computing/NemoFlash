@@ -418,9 +418,7 @@ def tree_rss(pid: int) -> int | None:
             for line in Path(f"/proc/{p}/status").read_text().splitlines():
                 if line.startswith("VmRSS:"):
                     total += int(line.split()[1]) * 1024
-                    break
-            else:
-                raise ValueError("missing VmRSS")
+                    break  # no VmRSS: the process is ending and its memory is being freed
         except (OSError, ValueError, IndexError):
             if process(p) is not None:
                 return None

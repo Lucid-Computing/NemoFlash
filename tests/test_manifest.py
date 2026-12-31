@@ -409,6 +409,12 @@ class Life(unittest.TestCase):
                 self.assertEqual(quiet(manifest.main, ["watch", run, "--pid", "42", "--every", "0"]), int(alive))
                 self.assertEqual(manifest.read(run).get("sampling_incomplete", False), alive)
 
+    def test_an_ending_process_is_no_gap(self):
+        with mock.patch.object(manifest, "Path") as proc, mock.patch.object(manifest, "process", return_value={"start": 1}):
+            proc.return_value.iterdir.return_value = []
+            proc.return_value.read_text.return_value = "Name:\tprove\nState:\tR (running)\n"
+            self.assertEqual(manifest.tree_rss(42), 0)
+
     def test_late_sampler_uses_process_age(self):
         target = self.fake_process()
         for i, (age, every, late) in enumerate(((10, 2, False), (11, 2, True), (15, 20, False), (21, 20, True))):

@@ -36,6 +36,7 @@ An RFC says **how** NemoFlash implements one part of [the spec](../docs/SPEC.md)
 | [0017](0017-beyond-phase-one.md) | Beyond phase 1: classes, integers, Blackwell, multi-node and Kimi K3 | draft | M6 | 0001 |
 | [0018](0018-reversible-ultra-ingest.md) | Ingest a reversible representation of Ultra experts | draft | M3 | 0004, 0008, 0010, 0011 |
 | [0019](0019-ultra-weight-files.md) | Store direct Ultra BF16 views as full files | draft | M3 | 0003, 0010, 0011, 0018 |
+| [0020](0020-published-ultra-lock-key.md) | Commit to Ultra under the published key | draft | M3 | 0011, 0018, 0019 |
 
 ## Dependency graph
 
@@ -50,6 +51,10 @@ An RFC says **how** NemoFlash implements one part of [the spec](../docs/SPEC.md)
       │        ├─ 0012
       │        └─ 0016
       └─ 0017
+
+0004, 0008, 0010, 0011 ── 0018
+0003, 0010, 0011, 0018 ── 0019
+      0011, 0018, 0019 ── 0020
 ```
 
 The critical path is **0004 → 0005/0006 (Lean re-proofs) → 0010 → first light**.

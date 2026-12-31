@@ -107,6 +107,7 @@ class Overhead(unittest.TestCase):
             ("MemoryError", True), ("MemoryError\n" + card, True), ("Killed: out of memory", True), (wrap, True),
             (card + "\nFileNotFoundError: [Errno 2] No such file" + wrap, True), (card + "\nROW []", True),
             (card + "\nFatal Python error: Aborted", True), (card + "\nworker 3 died from SIGKILL", True),
+            (card + "\nRuntimeError: Engine core initialization failed. Failed core proc(s): {'EngineCore': -9}", True),
             (card + "\nKeyboardInterrupt", True), (card + "\nincomplete vLLM output", True),
         ):
             with self.subTest(text=text), mock.patch.object(prefill.subprocess, "run") as worker:
@@ -280,6 +281,8 @@ class Overhead(unittest.TestCase):
             ("YES: 18435474 bytes", "YES: 1 bytes"), ("batch 15: 50000.000 ms", ""),
             ("7.6 ms after the last line", "7.6 ms after"), ("ISN'T ASKED", "is asked"), ("4 checks", "0 checks"),
             ("batch 15: 50000.000 ms, 18435474", "batch 15: 50000.000 ms, 1"), ("batch 5: 20000", "batch 5: 920000"),
+            ("batch 5: 20000.000", "batch 5: 1.000"), ("8 requests, 0.3 s", "8 requests, 5000.0 s"),
+            (middle, "/x/start1/3: a trial gave the expected proof\n" + middle),
             ("whole command 700 s", "whole command 0 s"), ("whole command 700 s", "whole command 700 s\nexit code 1"),
         ):
             self.assertIn(before, log)
@@ -371,6 +374,26 @@ class Overhead(unittest.TestCase):
                 mock.patch.object(traffic.subprocess, "run", run):
             traffic.main(f"{first},{report.DATA}/prefill-1227T1615.jsonl", "model", "requests", Path(tmp, "out"))
         self.assertEqual([list(s.values())[:2] for s in seen], [[None, None], ["INFO", "COLL"], [None, None]])
+
+    def test_every_round_is_in_every_trace(self):
+        line = ("NCCL INFO AllReduce: opCount 1a sendbuff 0x1 recvbuff 0x2 acc (nil) count 4096 datatype 9 "
+                "op 0 root 0 comm 0x3 [nranks=8] stream 0x4 task 0 globalrank 0\n")
+        for traced, fine in ((4, True), (2, False)):
+            with self.subTest(traced=traced), tempfile.TemporaryDirectory() as notes:
+                def rounds(*_):
+                    for i in range(4):
+                        for rank in range(8):
+                            with Path(notes, f"trace.{rank}").open("a") as f:
+                                f.write(line * (i < traced))
+                        yield dict(tokens=131072)
+
+                with mock.patch.dict(sys.modules, prefill=mock.Mock(rounds=rounds)), mock.patch.object(traffic.time, "sleep"):
+                    if fine:
+                        self.assertEqual(traffic.read("model", "requests", "8192", notes),
+                                         dict(tokens=393216, calls=[["AllReduce", 8192, 3]]))
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "every round"):
+                            traffic.read("model", "requests", "8192", notes)
 
     def test_calls_are_counted_by_size(self):
         line = ("NCCL INFO {}: opCount {} sendbuff 0x1 recvbuff 0x2 acc (nil) count {} datatype 9 "

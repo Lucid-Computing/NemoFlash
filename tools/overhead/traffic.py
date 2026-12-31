@@ -39,14 +39,17 @@ def read(model, requests, steps, notes):
     run = rounds(model, requests, int(steps), True)
     next(run)  # Warm up before counting calls.
     time.sleep(2)
-    offsets = {p: p.stat().st_size for p in Path(notes).iterdir()}
-    tokens = sum(next(run)["tokens"] for _ in range(3))  # Keep the engine alive until the trace is read.
-    time.sleep(2)
-    each = [calls(p.read_bytes()[offsets.get(p, 0):].decode(errors="replace")) for p in Path(notes).iterdir()]
-    each = [x for x in each if x]
-    if len(each) != 8 or any(x != each[0] for x in each):
-        raise SystemExit("NO ESTIMATE: need matching traces from eight ranks")
-    return dict(tokens=tokens, calls=[[*k, v] for k, v in sorted(each[0].items())])
+    tokens, total = 0, Counter()
+    for _ in range(3):  # Each round has to show up in the trace of every rank.
+        offsets = {p: p.stat().st_size for p in Path(notes).iterdir()}
+        tokens += next(run)["tokens"]
+        time.sleep(2)
+        each = [calls(p.read_bytes()[offsets.get(p, 0):].decode(errors="replace")) for p in Path(notes).iterdir()]
+        each = [x for x in each if x]
+        if len(each) != 8 or any(x != each[0] for x in each):
+            raise SystemExit("NO ESTIMATE: need matching traces from eight ranks in every round")
+        total += each[0]
+    return dict(tokens=tokens, calls=[[*k, v] for k, v in sorted(total.items())])
 
 
 def one(rank, kinds, out):

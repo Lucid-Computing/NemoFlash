@@ -121,7 +121,7 @@ def rounds(model, requests, steps, safe):
 def card_memory(text):
     """Did a card run out of memory, and nothing else go wrong? vLLM adds an error of its own after the cause."""
     oom = ("cuda out of memory", "no available memory for the cache blocks", "larger than the available kv cache")
-    if re.search("KeyboardInterrupt|SystemExit|Fatal Python error|SIG(?:KILL|ABRT|SEGV)|incomplete vLLM output", text):
+    if re.search(r"KeyboardInterrupt|SystemExit|Fatal Python error|SIG(?:KILL|ABRT|SEGV)|': -\d+|incomplete vLLM output", text):
         return False
     errors = [m.lower() for m in re.findall(r"\b\w*(?:Error|Exception)(?:: (.+)|$)", text, re.M)]
     causes = [m for m in errors if not m.startswith("engine core initialization failed")]

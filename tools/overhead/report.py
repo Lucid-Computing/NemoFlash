@@ -87,13 +87,17 @@ def proving(text, slots):
     need(pinned + sum(seconds[1:]) <= clock + 1 and clock <= int(lines[whole].split()[2]) + 1,
          "the times don't fit into the run")
 
-    releases = re.findall(r"^(.+)/(\d+) is released: YES: (\d+) bytes, 4 checks, (\d+) requests, \S+ s$", text, re.M)
-    need(text.count("is released") == len(releases) == count and len({path for path, *_ in releases}) == 1,
-         "expected one release per proof from one run")
+    last = re.findall(r"^batch \d+: \S+ ms, .*\(([\d.]+) ms after the last line", text, re.M)
+    need(len(last) == len(times) and all(float(x) <= b["ms"] for x, b in zip(last, times)),
+         "a batch is shorter than its own last part")
+
+    releases = re.findall(r"^(.+)/(\d+) is released: YES: (\d+) bytes, 4 checks, (\d+) requests, ([\d.]+) s$", text, re.M)
+    need(text.count("is released") == len(releases) == count and len({path for path, *_ in releases}) == 1
+         and all(float(took) <= clock for *_, took in releases), "expected one release per proof from one run")
     expected = {(str(i), str(times[i]["bytes"]), str(slots)) for i in range(count)}
-    need({(i, size, n) for _, i, size, n in releases} == expected, "wrong or repeated proof")
-    need(re.findall(r"/start0/(\d+): a trial gave the expected proof$", text, re.M) == [str(count)],
-         "missing closing trial")
+    need({(i, size, n) for _, i, size, n, _ in releases} == expected, "wrong or repeated proof")
+    need(re.findall(r"/(start\d+/\d+): a trial gave the expected proof$", text, re.M) == [f"start0/{count}"],
+         "expected one closing trial")
 
     result = perf.rate(times, tokens)
     seconds = result["seconds_per_batch"]
@@ -141,7 +145,7 @@ Each key had one start on eight H200s. The mean covers batches 1 to 9 of 15. Wor
 Setup, loading, writing replies and client checks took place outside the timings.
 Each request had 501 prompt tokens and 500 given reply tokens. The stand-in safeguard used 23 more positions.
 Counting all 1,024 positions would lower the factor by 2.2%.
-The prover used rescaled weights. vLLM 0.35.0 read NVIDIA's BF16 files, in prompts of 1,024 tokens.
+The prover used rescaled weights. vLLM 0.35.0 used NVIDIA's BF16 weights on prompts of 1,024 tokens from the same sample texts.
 It ran in eager mode, without torch.compile and CUDA graphs, with one layout across the cards. We timed no other.
 Only the weight commitment used the published PRF key. It leaves the weights visible.
 The safeguard, copies and batches still use secret keys. FlashProve has no hiding theorem for this combination.

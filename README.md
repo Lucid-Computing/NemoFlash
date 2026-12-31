@@ -1,6 +1,6 @@
 # NemoFlash
 
-**Full end-to-end zero-knowledge proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra (550B-A55B), built by Lucid Computing on Anthropic's FlashProve.**
+**Lucid Computing verified two proofs of single-token inference for NVIDIA Nemotron 3 Ultra (550B-A55B) using Anthropic’s FlashProve.**
 
 <p>
   <a href="paper/nemoflash.pdf"><img alt="Research paper PDF" src="https://img.shields.io/badge/paper-26--page%20PDF-1B3BFF?style=for-the-badge&logo=adobeacrobatreader&logoColor=white"></a>
@@ -13,14 +13,15 @@
 
 [Research paper (PDF)](paper/nemoflash.pdf) · [Technical write-up](docs/blog/proving-nemotron-3-ultra.md) · [Docs site](https://lucid-computing.github.io/NemoFlash/) · [Proof archive (Discussion #71)](https://github.com/Lucid-Computing/NemoFlash/discussions/71) · [Verify the proofs](#verify-the-proofs-yourself) · [Spec](docs/SPEC.md) · [RFCs](rfcs/README.md) · [Roadmap](docs/ROADMAP.md)
 
-NemoFlash extends Anthropic's [FlashProve](https://github.com/anthropics/FlashProve) (v0.20.0, pinned at `c0b901329435f3060a9b98720529ef1d5575ae69`) with a 27-patch fork to generate and verify full end-to-end zero-knowledge proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra 550B-A55B (549.3B backbone / 560.5B stored parameters; 55.0B active per token) on a single 8× NVIDIA H200 node. To our knowledge as of 28 December 2026, Ultra is the largest model with an open-source, publicly verifiable, full end-to-end cryptographic zero-knowledge inference proof covering all 108 blocks (60 FlashProve layers, embedding to logits): 1.37× the total parameters and 3.2× the active parameters per token of Meta Llama 4 Maverick (400B total / 17B active), the prior largest model proved end to end in open-source ZK systems (VerInf and FlashProve). It is also the largest model publicly reported as proved end to end in native BF16 without weight quantisation, and at 55.0B active parameters per token, the highest active compute per token reported for an end-to-end ZK inference proof.
+NemoFlash extends Anthropic's [FlashProve](https://github.com/anthropics/FlashProve) v0.20.0 (`c0b901329435f3060a9b98720529ef1d5575ae69`). On one node with eight NVIDIA H200s, the prover covered all 108 backbone blocks from embedding to logits. The backbone has 549.3B parameters, with 55.0B active per token. The 560.5B stored parameters include a prediction head outside the proof.
 
-In closed-source commercial work without public code, a public verifier or downloadable proof artefacts, [Attestable reported on 4 December 2026](https://attestable.com/blog/provable-security-survive) proving a modified integer-quantised GLM-5.3 (754B-class MoE, ~40B active, up to 1M context, ~3.5 MB proof, ~200 ms single-thread CPU verify on 8× H200) and integer-quantised Llama 4 Maverick (400B / 17B active). Our two 18.4 MB batch proofs cover distinct commitment modes: `one-reply` (27 patches) is a weight-hiding zero-knowledge proof under a secret PRF key, while `eight-replies` (27 patches plus `verify/published.patch`) is a public-weight succinct validity proof under FlashProve's `--published` key. Both verify to exact match (`score G = 0`) on CPU without weights or GPUs across three Lucid-operated machines, including with Lean on a verifier key derived from scratch on a separate host (no external third-party audit yet), and are published with commitment proofs, run logs and verification scripts in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
+- **24 December.** `one-reply` proved one greedy next token, `4`, for the question `What is 2 + 2? Reply with just the digit.` Seven of the eight slots were fillers. This run used FlashProve’s weight-hiding mode with a secret key. Its [hiding theorem](https://github.com/anthropics/FlashProve/blob/c0b901329435f3060a9b98720529ef1d5575ae69/guide/known-limits.md#L25) covers a prover defined in Lean. It does not establish that the GPU code hid the weights.
+- **27 December.** `eight-replies` proved the greedy next token for each of eight multilingual prompts. This setup added `verify/published.patch` and used `--published`. It gives up weight hiding. FlashProve’s hiding theorem does not cover client text in this mode.
+
+Lucid checked each proof with Lean on two machines. Machine-B checked the first, Machine-A checked the second, and Machine-C derived the shared verifier key from scratch and checked both. All nine reply tokens scored `G = 0` under FlashProve’s BF16 function. No external audit has been recorded. The [archive](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) is open to download.
 
 > [!IMPORTANT]
-> This claim covers open-source, publicly verifiable, full end-to-end cryptographic zero-knowledge proofs (zkSNARKs / IOPs) with downloadable proof artefacts, public verifiers and open Lean 4 proofs. It is distinct from closed-source commercial reports without public proofs (such as Attestable's 4 December 2026 modified integer-quantised GLM-5.3 benchmark), isolated component-only benchmarks such as ZK-DeepSeek (`arXiv:2511.19902`, which benchmarks 8 isolated DeepSeek-V3 submodules with no full forward-pass proof), hardware TEE attestation (NVIDIA Confidential Computing, Phala, Tinfoil), optimistic fraud proofs (opML) and activation-hash checks (TOPLOC).
->
-> The committed weights are a bit-for-bit reversible power-of-two rescaling of 0.27% of Ultra's routed expert neurons (336,168 pairs across 3 layers; exact for stored shard round-trips and unclamped tested BF16 logits, while FlashProve's non-homogeneous fixed floor/clamp operator was spot-checked on one prompt in `bf16_mixed.py`). Linking the commitment to NVIDIA's release rests on our run records. Both published proofs cover single next-token greedy outputs (`limit = 1`, `temp = 0`) at 1K context, use an unlisted verifier key built from widened Lean predicates in our fork that no outside party has audited yet, and use FlashProve's stand-in safeguard placeholder. Full caveats are in [Scope and limitations](#scope-and-limitations).
+> The proof binds a reply to committed weights. Linking those weights to NVIDIA’s release still relies on Lucid’s setup and conversion records, some of which are private. We reversibly rescaled 336,168 routed expert neurons (0.27%) in three layers. The archive contains no independent reproduction of the published model commitment. See [Scope and limitations](#scope-and-limitations).
 
 ## Research paper
 
@@ -48,11 +49,11 @@ Both verified proofs share one 8-slot verifier key (`run/ultra-1k-8.par`, `Key(l
 - Verifier key (`vk`): `fbb40e6601aabf4db359ba7319a045fbaac1dc74d1803af62bae97559cbd2409`
 - Fork commit (27 patches on `c0b9013`): `23533063368f5e9a627ba44c50f2dce65a63660d` (tree `2c5cfee58cfa3f1f63b626e98c81454be6913895`; `eight-replies` setup also applied the 1-word `verify/published.patch`)
 
-### Verified end-to-end proofs (8-slot key, published in Discussion #71)
+### Verified 8-slot proofs in Discussion #71
 
 | Metric | `one-reply` (24 Dec 2026) | `eight-replies` (27 Dec 2026) |
 | --- | --- | --- |
-| Proof mode & weight key | Weight-hiding ZK (secret random PRF key; 27 patches) | Public-weight validity (`--published` key; 27 patches + `published.patch`) |
+| Proof mode & weight key | Weight-hiding mode, secret key (27 patches) | Public-weight validity (`--published` key; 27 patches + `published.patch`) |
 | Requests proved (8-slot batch) | 1 real request + 7 filler slots | 8 real multilingual requests (EN/JA/PL), 0 fillers |
 | Tokens in / out (`limit = 1`, `temp = 0`) | 30 in / 1 out (`"4"`) | 7,923 in (989 to 991 each) / 8 out (1 next token each) |
 | `model` commitment | `2c410b667e88...3fe7ff7f` | `49179085a94e...85595b5a` |
@@ -73,17 +74,19 @@ PASSED (an unlisted verifier key, the safeguard on trust, state space drops old 
 
 In internal cross-host replay on a third Lucid-operated machine (Machine-C, x86-64 Linux, 96 CPU threads), we derived the verifier key from scratch from the three public texts and index seals in 1h 57m 14s (45.98 GiB / 49.37 GB peak RSS, 13 GB disk), yielding byte-for-byte the same key. Machine-C then verified both proofs with Lean (`klv`) and `fv` (`with fast/`, substituting three unproved SIMD/threading files so its verdict adds `its fast build in part unproved`) and rejected a mutated reply and a flipped proof byte on each proof (exit code `1`, 23 s combined across all six runs). No external third party has audited the fork or re-verified either proof yet. The 27 December `eight-replies` run added one word (`--published`) to the flag allowlist in `run/ultra_files.py` (`verify/published.patch` in the archive), which drops weight hiding for that commitment and changes no proof verification.
 
-### Steady-state proving overhead (unverified timing runs)
+### One-request wall time and separate throughput measurements
 
-On 24 December, running `write` (118.6 s) plus `prove` (200.7 s) took 2.65× an unproved control run (120.6 s). That ratio is a cold-load artefact: all three commands loaded 1.1 TB of BF16 weights from disk (~113 s of load against ~5.4 s of generation). Steady-state proving throughput was measured separately on 27 December on Machine-A (8× H200, 140.40 GiB / 150.75 GB HBM per card) over 15 batches of 1,001-token synthetic requests (`501` prompt + `500` given reply tokens), against vLLM 0.35.0 BF16 prefill on the same node (`steps=8192`, TP=8, EP on, `enforce_eager=True`, `NCCL_NVLS_ENABLE=0` because NVLS failed on this machine):
+On 24 December, the matched single-request control took 120.632 s. Writing the reply took 118.569 s and proving it took 200.673 s, for a combined 319.242 s or **2.646×** the control. Each command loaded weights. The control and writer spent 5.3–5.4 s generating the reply and about 113–115 s on everything else, which includes loading weights and the safeguard's own pass. This wall-time ratio excludes setup and CPU verification and cannot isolate proving cost.
 
-| Workload (Machine-A, 8× H200) | Mean batch time (batches 1 to 9) | Total throughput | Per-GPU throughput | Proof size (unverified) | Slowdown vs vLLM BF16 prefill | Est. slowdown (traffic-free vLLM) |
+On 27 December, Machine-A ran 15 synthetic batches **at each batch size**. Each slot contained 501 prompt tokens and 500 supplied reply tokens. Throughput counts these 1,001 tokens and excludes 23 safeguard positions. We compared the prover with BF16 vLLM prefill on the same eight H200s (8,192-token steps, TP=8, EP on, eager execution, NVLS off). These ratios describe sustained throughput. They do not measure the latency of generating and proving a reply.
+
+| Workload (Machine-A, 8× H200) | Time (prover mean over batches 1–9) | Total throughput | Per-GPU throughput | Proof size (unverified) | Slowdown vs vLLM BF16 prefill | Est. slowdown (traffic-free vLLM) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| vLLM 0.35.0 BF16 prefill (128 prompts/round, 1,024 tok; eager, NVLS off) | 7.395 s / 131,072 tok | 17,725 tok/s | 2,216 tok/s/GPU | n/a | 1.0× | 1.0× |
-| Prover at 112 req/proof (114,688 pos/batch; self-check only) | 207.2 s (206.6 to 207.8 s) | 541 tok/s | 68 tok/s/GPU | 28.7 MB (unarchived) | 32.8× | ~39× `[est]` |
-| Prover at 8 req/proof (8,192 pos/batch; self-check only) | 22.1 s (21.9 to 22.3 s) | 363 tok/s | 45 tok/s/GPU | 18.4 MB (unarchived) | 48.9× | ~59× `[est]` |
+| vLLM 0.35.0 BF16 prefill (128 prompts/round, 1,024 tok; eager, NVLS off) | 7.395 s (median of 3 rounds) / 131,072 tok | 17,725 tok/s | 2,216 tok/s/GPU | n/a | 1.0× | 1.0× |
+| Prover at 112 req/proof (112,112 tokens in 114,688 positions, self-check only) | 207.2 s (206.6 to 207.8 s) | 541 tok/s | 68 tok/s/GPU | 28.7 MB (unarchived) | 32.8× | ~39× `[est]` |
+| Prover at 8 req/proof (8,008 tokens in 8,192 positions, self-check only) | 22.1 s (21.9 to 22.3 s) | 363 tok/s | 45 tok/s/GPU | 18.4 MB (unarchived) | 48.9× | ~59× `[est]` |
 
-Every timing figure in this table recomputes directly from the archived logs in `$PKG/overhead/` via `overhead/code/report.py` (`fit-112.json` checks a pre-launch `cudaMemGetInfo` floor of 143.7 GB free HBM/card with 2.0 GB spare and 1,350 GB host RAM, distinct from Proof 1's unfitted 149.98 GB `nvidia-smi memory.used` peak). Setup, weight loading, reply generation and client verification are excluded. None of the 30 timed proof binaries is archived or client-verified: all 30 passed only the prover's unproved self-check, and no 112-request 28.7 MB proof has ever been checked by the client verifier on CPU. Because NVLS was disabled and vLLM ran with `enforce_eager=True`, `traffic.json` estimates traffic-free vLLM prefill at ~1.20× (~21,314 tok/s). This 32.8× ratio is not directly comparable to Anthropic's 12 to 22× BF16 figure, which measured Maverick (400B / 17B active) on H100s against vLLM with FP8 experts.
+The [reporter](#4-recompute-the-separate-timing-report) recomputes the throughput and slowdown figures from `$PKG/overhead/` (`fit-112.json` checks a pre-launch `cudaMemGetInfo` floor of 143.7 GB free HBM/card with 2.0 GB spare and 1,350 GB host RAM, distinct from Proof 1's unfitted 149.98 GB `nvidia-smi memory.used` peak). Setup, weight loading, reply generation and client verification are excluded. None of the 30 timed proof binaries is archived or client-verified: all 30 passed only the prover's unproved self-check, and no 112-request 28.7 MB proof has ever been checked by the client verifier on CPU. Because NVLS was disabled and vLLM ran with `enforce_eager=True`, `traffic.json` estimates traffic-free vLLM prefill at ~1.20× (~21,314 tok/s). This 32.8× ratio is not directly comparable to Anthropic's 12 to 22× BF16 figure, which measured Maverick (400B / 17B active) on H100s against vLLM with FP8 experts.
 
 ## Why Ultra broke FlashProve and what we built
 
@@ -91,7 +94,7 @@ For the full engineering write-up, see [docs/blog/proving-nemotron-3-ultra.md](d
 
 ### Extending FlashProve to a 550B hybrid model
 
-Nemotron 3 Ultra is the largest open model whose every block kind already exists in FlashProve's `functions/hybrid` BF16 route: 48 Mamba-2 blocks, 48 LatentMoE blocks (512 routed experts, top-22, latent 2,048, non-gated squared-ReLU experts plus one shared expert, sigmoid router with FP32 selection bias) and 12 NoPE GQA attention blocks, grouped into 60 FlashProve layers with 1.099 TB of BF16 backbone weights (excluding the 11.2B MTP head).
+FlashProve's `functions/hybrid` BF16 route already implements each of Nemotron 3 Ultra's block types, including 48 Mamba-2 blocks, 48 LatentMoE blocks (512 routed experts, top-22, latent 2,048, non-gated squared-ReLU experts plus one shared expert, sigmoid router with FP32 selection bias) and 12 NoPE GQA attention blocks, grouped into 60 FlashProve layers with 1.099 TB of BF16 backbone weights (excluding the 11.2B MTP head).
 
 Our 27-patch fork (`fork/patches/` on `c0b9013`, indexed in [fork/README.md](fork/README.md)) leaves the underlying zkSNARK/IOP protocol, exact-sums BF16 arithmetic and DiFR scoring untouched, and lifts the five size bounds that blocked Ultra into a new `UltraWide` shape:
 
@@ -105,7 +108,7 @@ Our 27-patch fork (`fork/patches/` on `c0b9013`, indexed in [fork/README.md](for
 
 Beyond size bounds, the queue adds NemotronH config normalisation ([RFC 0004](rfcs/0004-checkpoint-ingestion-and-source-text.md)), H200 card-aware memory and disk budgets (`NEMOFLASH_CARD_BYTES`, [RFC 0009](rfcs/0009-prover-memory-plan.md)), and standalone file materialisation for 949 direct BF16 weight views ([RFC 0019](rfcs/0019-ultra-weight-files.md), patch 0027), cutting the OS page-cache walk from 2.162 TB to 1.101 TB so Ultra fits in 2 TiB of host RAM.
 
-Only 6 of the 27 patches touch `.lean` files (`0009` to `0012`, `0014`, `0025`, spanning 12 files in `lean/KL/` and 2 files in `proved/FV/`): patches `0009`, `0011` and `0012` widen theorem-read bounds (`Scan.ok`, internal `MixScanTop.wide`, `Dsl.sized` for bf16, `Experts.ok`), `0010` and `0014` update non-theorem `cards` checks in `DslWalkFloats.lean`, and `0025` binds `proved/FV` source marks to the fork's `KL` while leaving all three lowering functions checksum-identical. Zero top-level soundness theorem statements in `lean/KL/FinalTop.lean`, `lean/Library/Face/Final/BareCompiled.lean` or `lean-spec/` changed relative to upstream `c0b9013`. On 22 December 2026, `lean/tools/check.sh` passed from scratch on two separate Lucid x86-64 Linux machines (64 min and 65 min, identical sum `61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55`), checking 3,428 files and 121,409 theorems with 0 `sorry` and only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`). Patch 0027 modifies nothing under `lean/`.
+Only 6 of the 27 patches touch `.lean` files (`0009` to `0012`, `0014`, `0025`, spanning 12 files in `lean/KL/` and 2 files in `proved/FV/`): patches `0009`, `0011` and `0012` widen theorem-read bounds (`Scan.ok`, internal `MixScanTop.wide`, `Dsl.sized` for bf16, `Experts.ok`), `0010` and `0014` update non-theorem `cards` checks in `DslWalkFloats.lean`, and `0025` binds `proved/FV` source marks to the fork's `KL` while leaving all three lowering functions checksum-identical. Zero top-level soundness theorem statements in `lean/KL/FinalTop.lean`, `lean/Library/Face/Final/BareCompiled.lean` or `lean-spec/` changed relative to upstream `c0b9013`. On 22 December 2026, `lean/tools/check.sh` passed on earlier fork revisions with the same Lean source sum on two Lucid x86-64 Linux machines. The logs are private. Together they record two fresh builds (64 min and 65 min, identical sum `61ae5ca64e7ddeeadf3be25d660e4a47f4ea0e82be4c76c5981aaa3215879a55`), checking 3,428 files and 121,409 theorems with 0 `sorry` and only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`). Patch 0027 modifies nothing under `lean/`.
 
 ### Squared-ReLU gauge rescaling for three refusing expert layers
 
@@ -117,43 +120,55 @@ Rescaling 336,168 routed expert neuron pairs (0.27%) across 15 of 232 shards (ta
 
 ## Verify the proofs yourself
 
-Both proofs, their commitment proofs, receipts, run records and overhead logs are published in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71). Because GitHub caps Discussion attachments at 25 MB per file and each proof's `given/` directory alone is ~27.1 MB compressed, `nemoflash-ultra-proofs.tar.gz` (71,854,631 bytes / 68.53 MiB, 130 checksummed files) is split into four store-mode `.zip` parts (`part01.zip` to `part04.zip`, each under 20 MB) that reassemble bit-for-bit.
+The [attachment thread in Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71#discussioncomment-20834057) contains both proofs, commitment proofs, receipts, selected run records, overhead logs and verification tools. Expand the replies for parts 2–4. The four ZIPs reassemble to `nemoflash-ultra-proofs.tar.gz` (71,854,631 bytes).
 
 ### 1. Reassemble and verify the archive checksums
 
-Download `nemoflash-ultra-proofs.tar.gz.part01.zip` through `part04.zip` from [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71) into an empty directory, then reassemble and verify all 130 files (on macOS, replace `sha256sum` with `shasum -a 256`):
+Place all four downloads in an empty directory. Run this there with `unzip` and `tar` installed. Already extracted parts work too. Confirm the expected archive hash from a trusted source and continue in the same shell only after all 130 checksums pass.
 
 ```sh
+export PKG="$PWD/nemoflash-ultra-proofs"
+(
 set -eu
-for z in nemoflash-ultra-proofs.tar.gz.part0*.zip; do
-  unzip -o "$z"
-done
-cat nemoflash-ultra-proofs.tar.gz.part01 \
-    nemoflash-ultra-proofs.tar.gz.part02 \
-    nemoflash-ultra-proofs.tar.gz.part03 \
-    nemoflash-ultra-proofs.tar.gz.part04 \
-    > nemoflash-ultra-proofs.tar.gz
-echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  nemoflash-ultra-proofs.tar.gz" | sha256sum -c -
-tar -xzf nemoflash-ultra-proofs.tar.gz
-cd nemoflash-ultra-proofs
-sha256sum -c SHA256SUMS
-export PKG="$PWD"
+archive=nemoflash-ultra-proofs.tar.gz
+test ! -e "$PKG" && test ! -e "$archive" || { echo "Use a fresh directory" >&2; exit 1; }
+for n in 01 02 03 04; do
+  part="$archive.part$n"
+  if test -f "$part.zip"; then
+    unzip -p "$part.zip" "$part"
+  else
+    cat "$part"
+  fi
+done > "$archive"
+verify_sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum -c "$1"; else shasum -a 256 -c "$1"; fi
+}
+echo "769117d8a2658e1e6563e2c47fc76fcbe40d3593a34c481358e71929ede7cdd3  $archive" | verify_sha256 -
+tar -xzf "$archive"
+cd "$PKG"
+verify_sha256 SHA256SUMS
+)
 ```
 
 ### 2. Quick check on unmodified upstream FlashProve (laptop, ~3 min)
 
-This validates generic IOP transcript consistency against the prover-supplied verifier key shipped in the bundle using Anthropic's unchanged FlashProve `c0b9013` listed builds, with no GPUs and no weights (needs git, Docker with 8 GB RAM and network for the build; tested on arm64 Mac Docker). It skips Lean and the proved verifier, so it does not check Ultra's model semantics or our B1 to B5 Lean invariants:
+Use Git and Docker with 8 GB of RAM and network access. We tested this path on an arm64 Mac. It trusts the bundled verifier key, checks generic IOP consistency and runs two negative controls per proof. It skips Lean and the proved verifier.
 
 ```sh
 (
 set -eu
-cd "$(mktemp -d)"
+unset CDPATH
+PKG=$(cd "$PKG" && pwd -P)
+cd "$PKG"
+if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+W=$(mktemp -d)
+cd "$W"
 git clone https://github.com/anthropics/FlashProve
 git -C FlashProve checkout c0b901329435f3060a9b98720529ef1d5575ae69
 docker build -f "$PKG/verify/Dockerfile" -t flashprove-check FlashProve
 for p in one-reply eight-replies; do
   docker run --rm -v "$PKG:/pkg:ro" flashprove-check \
-    python3 -I -B /pkg/verify/recheck.py /pkg/proofs/$p /fp /tmp/work --quick
+    python3 -I -B /pkg/verify/recheck.py "/pkg/proofs/$p" /fp /tmp/work --quick
 done
 echo ALL DONE
 )
@@ -167,19 +182,34 @@ RECHECKED WITHOUT LEAN, ON THE KEY FROM THE BUNDLE: the verifier passed this pro
 
 ### 3. Full check with Lean and from-scratch key derivation
 
-To derive the verifier key from scratch yourself and run Lean (`klv`, compiled via Lean 4.33.1's bundled `clang`) with the proved Rust verifier (`fv`, compiled via `rustc`), use an x86-64 Linux machine with elan, rustup, Python 3.12 and `g++` 13 (~2 hours on 96 CPU threads, 45.98 GiB / 49.37 GB peak RAM and 13 GB disk for key derivation; ~3 hours on 46 cores, 38 GB RAM and 45 GB disk for Lean's programs; plus ~65 min if re-running `lean/tools/check.sh`). Materialise the 27-patch fork via `python3 tools/fork.py materialize "$W/fork"` (checking `git rev-parse HEAD` equals `23533063368f5e9a627ba44c50f2dce65a63660d`, produced identically from `main` at `7c14aa0` and PR #69 commit `05bde2f`), audit the diff against `c0b9013` and optionally run `lean/tools/check.sh`, run `sh proved/build.sh plain` before `./build.sh road verifier proved` (so `fv` builds without `fast/`), run `run/ultra_build.sh`, check text digests for both `one-reply/key` and `eight-replies/key`, then run `verify/recheck.py` without `--quick`. Copy-pasteable commands are in `START-HERE.md` inside the archive, in [docs/blog/proving-nemotron-3-ultra.md](docs/blog/proving-nemotron-3-ultra.md) and in [Discussion #71](https://github.com/Lucid-Computing/NemoFlash/discussions/71).
+Follow the [full Linux verification commands](docs/blog/proving-nemotron-3-ultra.md#full-check-with-lean-and-from-scratch-key-derivation). They supersede the full-check snippets in `START-HERE.md` and Discussion #71. Both proofs use `run/ultra-1k-8.par`. The guide checks all three source digests for each bundle **before** the build, runs Lean’s replay inside the clean build, derives the shared key once and checks both original proofs and four altered copies.
 
-To recompute the steady-state overhead table from the logs using only Python:
+On x86-64 Linux, allow about 70 GB free disk and memory above the measured 45.98 GiB peak. [FlashProve reports](https://github.com/anthropics/FlashProve/blob/c0b901329435f3060a9b98720529ef1d5575ae69/run/README.md#L154) about three hours on 46 cores to build Lean’s programs. Our key derivation took about two hours on 96 threads. Check for two `RECHECKED with Lean` lines and a final `ALL DONE`.
+
+### 4. Recompute the separate timing report
+
+Use the checksummed archive with Python. The reporter expects the original logs.
 
 ```sh
-cd "$PKG/overhead" && python3 -I code/report.py vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json 8=prove-8.log 112=prove-112.log | diff - report-output.txt && echo SAME
+(
+set -eu
+cd "$PKG"
+if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+cd overhead
+result=$(mktemp)
+trap 'rm -f "$result"' 0
+python3 -I code/report.py vllm-first-five.jsonl,vllm-six-more.jsonl traffic.json \
+  8=prove-8.log 112=prove-112.log > "$result"
+diff -u report-output.txt "$result"
+echo SAME
+)
 ```
 
 ## Scope and limitations
 
 - `vk = fbb40e66...` is unlisted on FlashProve's `client/kits.txt`, so Anthropic's Rust-verifier theorem is not claimed for it. Full Lean verification requires our 27-patch fork, all cross-host checks so far ran on Lucid-operated machines, and nobody outside Lucid has audited the widened Lean predicates or independently verified either proof yet.
-- Both verified proofs cover single next-token outputs (`limit = 1`, `temp = 0`) at 1K context scored to exact match (`G = 0`) under FlashProve's BF16 exact-sums function, which rounds differently from PyTorch or vLLM (`state space drops old tokens, and floors and clamps go untold`). `one-reply` is a weight-hiding zero-knowledge proof (1 real reply plus 7 filler slots under a secret PRF key); `eight-replies` is a public-weight validity proof (8 cut-off multilingual prompts of 989 to 991 tokens each, 1 continuation token each) under `--published` (`verify/published.patch`), which does not hide weights. Neither satisfies SPEC S1 (at least 30 real replies in one 112-slot batch) or 8K context.
-- Only a cryptographic commitment (`model` digest) is visible to the verifier, not NVIDIA's checkpoint name. Both proofs have different commitments because they used different commitment keys, and tying the 0.27% rescaled weights to NVIDIA's pinned release (`77df655d`) rests on our run records (`--published` lets an 8× H200 verifier recompute `49179085...` from the rescaled copy, trusting `ultra_ingest.py`).
+- Both verified proofs cover single next-token outputs (`limit = 1`, `temp = 0`) at 1K context scored to exact match (`G = 0`) under FlashProve's BF16 exact-sums function, which rounds differently from PyTorch or vLLM (`state space drops old tokens, and floors and clamps go untold`). `one-reply` used FlashProve's weight-hiding mode with a secret PRF key (1 real reply plus 7 filler slots). `eight-replies` is a public-weight validity proof (8 cut-off multilingual prompts of 989 to 991 tokens each, 1 continuation token each) under `--published` (`verify/published.patch`), which does not hide weights. Neither satisfies SPEC S1 (at least 30 real replies in one 112-slot batch) or 8K context.
+- The two setups used different keys and have different model commitments. The bundle includes setup records. Lucid’s rescaling, inversion and logit comparison logs are private. A separate operator with the same converted files and prover key should be able to reproduce the published `49179085...` commitment. That comparison remains outstanding.
 - FlashProve's stand-in safeguard placeholder is used in both proofs and detects nothing.
 - Two fork verification items remain open: `readable/` is not adapted yet (two proofs in `readable/Mixed/` still expect `heads < 256`), and `proved/check.sh` passed all 428 proof files, axioms, replay and tests before stopping at upstream's `../SUMS` build list. Upstream's full `start.py test` suite has not run on the fork.
 - Timing logs for the 30 overhead batches (8-slot and 112-slot) are archived in `$PKG/overhead/`, whereas the 30 timed proof binaries passed only the prover's unproved self-check and are neither archived nor client-verified. No 112-request 28.7 MB proof has been checked by the client verifier.
@@ -208,16 +238,16 @@ Beyond Phase 1 ([RFC 0017](rfcs/0017-beyond-phase-one.md)), our systems roadmap 
 | [docs/research/](docs/research/) | Evidence notes: [model survey](docs/research/01-model-selection.md), [system map](docs/research/02-flashprove-system-map.md), [limits](docs/research/03-limits-and-gaps.md), [resource model](docs/research/04-resource-model.md), [Mamba spike](docs/research/05-mamba-spike.md), [B5 spike](docs/research/06-b5-spike.md) |
 | [fork/README.md](fork/README.md) | The 27-patch queue (`fork/patches/`) on upstream `c0b9013` and `fork/ultrawide-limits.json` |
 | [configs/README.md](configs/README.md) | Unmodified NVIDIA `config.json` files, `ultra-checkpoint.sha256` and `flashprove-limits.json` |
-| `tools/` | Dependency-free Python 3.10+ tools: parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration |
+| `tools/` | Parameter model, HBM estimator, docs linter, fork queue replay, manifests, pipeline, calibration and performance records |
 | `texts/`, `schemas/`, `eval/`, `ops/` | Source texts (`nemotron-ultra.model`, mini-Ultra toys, `ultra-bf16`), JSON schemas, RFC 0013 evaluation harness, generated runbooks |
-| `tests/` | Unit test suite (`347` tests on Linux CI) |
+| `tests/` | Linux unit tests and opt-in checks against the pinned fork |
 | [AGENTS.md](AGENTS.md) | Contributor and agent rules, evidence tags and verification discipline |
 
 Web documentation is published at [https://lucid-computing.github.io/NemoFlash/](https://lucid-computing.github.io/NemoFlash/).
 
 ## Local tools
 
-All repository tools use pure Python 3.10+ with no third-party dependencies, GPUs or weights (only `tools/fork.py` and `tools/pin_checkpoint.py` use the network):
+Run these local checks on Linux with Python 3.10 or later. Some tests use Linux process information. Integrations with FlashProve require extra dependencies and skip when unavailable.
 
 ```sh
 python3 tools/nemotron_params.py configs/nemotron-3-ultra.json
@@ -227,7 +257,7 @@ python3 tools/check_docs.py
 python3 -m unittest discover -s tests -v
 ```
 
-`nemotron_params.py` reproduces NVIDIA's stored total (`560,524,578,816` parameters) and backbone count (`549,308,968,960` total, `54,985,076,736` active per token), and checks every FlashProve bound against `configs/flashprove-limits.json`. `hbm_estimate.py` ports upstream's per-card memory formula and estimates `15 / 7 / 3 / 1` slots per H200 at 1K to 8K under proportional scaling (`14` planned and measured at 1K under [RFC 0009](rfcs/0009-prover-memory-plan.md)'s additive room rule). On macOS, 11 manifest and pipeline tests in `tests/` read `/proc/cpuinfo` and expect Linux (CI runs on `ubuntu-24.04` with Python 3.12).
+`nemotron_params.py` reproduces NVIDIA's stored total (`560,524,578,816` parameters) and backbone count (`549,308,968,960` total, `54,985,076,736` active per token), and checks every FlashProve bound against `configs/flashprove-limits.json`. `hbm_estimate.py` ports upstream's per-card memory formula and estimates `15 / 7 / 3 / 1` slots per H200 at 1K to 8K under proportional scaling (`14` per card at 1K in the 112-slot timing run, with only the prover’s self-check, under [RFC 0009](rfcs/0009-prover-memory-plan.md)'s additive room rule). CI runs on `ubuntu-24.04` with Python 3.12.
 
 ## Citation and licence
 

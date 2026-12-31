@@ -1,7 +1,7 @@
 /**
  * Central configuration and verified proof-bundle facts for the NemoFlash site.
  *
- * Every numerical figure, SHA-256 digest, and caveat here is sourced verbatim from:
+ * Sources for measurements, file hashes, FlashProve identifiers and limitations include
  *   - nemoflash-ultra-proofs/claims.json, START-HERE.md, manifest.json, overhead/report-output.txt
  *   - docs/SPEC.md, rfcs/0018-reversible-ultra-ingest.md, rfcs/0019-ultra-weight-files.md
  *   - Verified competitive landscape & archive split dossier (2026-12-28)
@@ -11,7 +11,7 @@ export const SITE_CONFIG = {
   name: 'NemoFlash',
   org: 'Lucid Computing',
   tagline:
-    'Full end-to-end cryptographic proofs of native BF16 inference for NVIDIA Nemotron 3 Ultra 550B-A55B',
+    'Two verified single-token inference proofs for NVIDIA Nemotron 3 Ultra 550B-A55B',
   repoOwner: 'Lucid-Computing',
   repoName: 'NemoFlash',
   repoUrl: 'https://github.com/Lucid-Computing/NemoFlash',
@@ -108,7 +108,7 @@ export const PROOFS = {
     writeSeconds: 118.569,
     controlSeconds: 120.632,
     setupSeconds: 13_820.782,
-    hidingMode: 'Zero-knowledge proof — secret random PRF key (hides weights; 27 patches)',
+    hidingMode: 'Weight-hiding mode, secret key',
     verifiedMachines:
       'Cross-host internal replay: Machine-B (64 CPU threads, Lean + proved verifier without fast/) and Machine-C (from-scratch Lean VK, with fast/)',
   },
@@ -235,10 +235,10 @@ export const ZKML_LANDSCAPE = [
     model: 'NVIDIA Nemotron 3 Ultra (native BF16; Mamba-2 + NoPE Attn + LatentMoE)',
     params: '549.3B backbone (560.5B stored) / 55.0B active',
     precision: 'Native BF16 (0.27% reversible rescaling)',
-    scope: 'Full end-to-end (all 60 FP layers; 1K ctx, limit = 1 published)',
-    publicArtifact: 'Yes (open-source; 2 verified 8-slot proofs in Discussion #71; 27+1 patches)',
-    speed: 'Unverified 112-slot timing: 541 tok/s on 8×H200 (68/GPU; prover self-check only)',
-    proofAndVerify: 'Published 8-slot: 18.4 MB, ~25 s CPU w/ Lean · 112-slot timing: 28.7 MB (unverified)',
+    scope: 'All 60 FlashProve layers, 1K context, one generated token per request',
+    publicArtifact: 'Code in this repository, both proofs in Discussion #71',
+    speed: '200.7 s for one reply, 192 s for eight on 8×H200, including load',
+    proofAndVerify: '18.4 MB per proof, about 25 s on CPU with Lean after setup',
     highlight: true,
   },
   {
@@ -269,7 +269,7 @@ export const ZKML_LANDSCAPE = [
     system: 'Attestable (commercial, Dec 4, 2026)',
     url: 'https://attestable.com/blog/provable-security-survive',
     model: 'Modified GLM-5.3 (int-quantized, 78 layers); Llama 4 Maverick (int)',
-    params: '754B-class / ~40B active (GLM-5.3); 400B / 17B (Maverick)',
+    params: 'Unreported for modified GLM-5.3 (754B original), 400B / 17B for Maverick',
     precision: 'Integer-quantized (120-bit PQ ZK)',
     scope: 'Full end-to-end (claimed; ≤1M ctx GLM-5.3, 1K Maverick)',
     publicArtifact: 'No (closed-source; no public code, verifier, or proof artifacts)',
@@ -307,7 +307,7 @@ export const EXPLICIT_LIMITS = [
   {
     title: 'Commitment binding vs. model identity',
     detail:
-      'The verifier checks a cryptographic commitment, not a model name. That rescaled Nemotron 3 Ultra lies behind the commitment rests on Lucid Computing’s conversion and setup records. Proof 1 (one-reply) is a weight-hiding ZK proof (secret PRF key); Proof 2 (eight-replies) is a public-weight validity proof (--published via verify/published.patch).',
+      'The proof ties tokens to committed weights. Linking the weights to NVIDIA’s release relies on Lucid’s setup records and private conversion logs. The first run used a secret weight key. The second used --published, which gives up weight hiding. FlashProve’s theorem does not cover client text in this mode. Independent reproduction of this commitment remains open.',
   },
   {
     title: 'Reversible weight rescaling (0.27%) & floor/clamp semantics',
@@ -340,7 +340,7 @@ export const PAPER = {
   title:
     'NemoFlash: Formally verified zero-knowledge and public-weight inference proofs for a 550B-parameter hybrid Mamba-2 and Mixture-of-Experts model in native BF16',
   shortTitle:
-    'NemoFlash: Verified ZK and Public-Weight Proofs for a 550B Hybrid MoE Model',
+    'NemoFlash: Verified Inference Proofs for a 550B Hybrid MoE Model',
   author: 'Lucid Computing',
   authorUrl: 'https://lucidcomputing.ai',
   date: '28 December 2026',

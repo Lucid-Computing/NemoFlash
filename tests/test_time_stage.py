@@ -28,13 +28,22 @@ class Stage(unittest.TestCase):
         self.ident = "20261221T090000Z-P1-control-synthetic"
         self.live = self.base / "runs" / self.ident / "MANIFEST.json"
         self.live.parent.mkdir(parents=True)
+        # Expose python3 for the setup fixture, but no host nvidia-smi.
+        (self.base / "python3").symlink_to(sys.executable)
+        path = mock.patch.dict(os.environ, PATH=str(self.base))
+        path.start()
+        self.addCleanup(path.stop)
 
     def begin(self, step="other"):
         m = audit.read(next((ROOT / "tests/fixtures/manifests").glob("*-P1-commit-ultra-bf16.json")))
+        m["hardware"]["gpus"] = []
         m.update(run_id=self.ident, step=step, cwd=str(self.base), started_at=audit.manifest.now(),
                  command=self.cmd, status="running", last_line=None, exit_code=None, inputs=[],
-                 env=audit.manifest.environment(), wall_seconds=None, ended_at=None, log_sha256=None)
+                 env=audit.manifest.environment(), wall_seconds=None, ended_at=None, log_sha256=None,
+                 peak_rss_bytes=None, peak_hbm_bytes=None)
         self.live.write_text(json.dumps(m))
+        log = (self.base if step in ("setup", "prove") else self.d) / f"{self.stage}.log"
+        self.live.with_name(".log-path").write_text(str(log))
 
     def capture(self, code, *options):
         cli = [sys.executable, str(ROOT / "tools/time_stage.py"), str(self.d), self.stage, self.ident,
@@ -54,7 +63,41 @@ class Stage(unittest.TestCase):
                                             audit.timestamp(m, "ended_at"))
         self.assertGreater(end, start)
         self.assertEqual(m["exit_code"], 0)
+        self.assertEqual(self.live.with_name(".exit").read_text(), f"{self.ident} 0\n")
         self.assertLessEqual((end - start) / 1e9, m["wall_seconds"] + 0.05)
+
+    def test_missing_executable_abandons_reservation(self):
+        self.cmd = [str(self.base / "missing")]
+        self.begin()
+        self.capture(3)
+        m = audit.read(self.live)
+        self.assertEqual((m["status"], m["exit_code"], audit.manifest.validate(m)), ("abandoned", None, []))
+        self.assertIsNotNone(m["ended_at"])
+        self.assertFalse(self.live.with_name(".exit").exists())
+
+    def test_capture_requires_the_bound_log_before_launch(self):
+        self.begin()
+        self.live.with_name(".log-path").write_text(str(self.d / "other.log"))
+        self.capture(3)
+        self.assertFalse(any(self.d.iterdir()))
+        self.assertEqual(audit.read(self.live)["status"], "running")
+
+    def test_cpu_command_survives_a_sampler_tick(self):
+        # Hold the child open until the sampler has actually observed it.
+        self.cmd = [sys.executable, "-c", """import json, sys, time
+for _ in range(500):
+    with open(sys.argv[1]) as f:
+        if json.load(f)["peak_rss_bytes"] is not None:
+            break
+    time.sleep(0.01)
+else:
+    sys.exit(1)
+""", str(self.live)]
+        self.begin()
+        self.capture(0)
+        m = audit.read(self.live)
+        self.assertGreater(m["peak_rss_bytes"], 0)
+        self.assertIsNone(m["peak_hbm_bytes"])
 
     def test_a_failed_sampler_leaves_no_done_run(self):
         self.begin()
@@ -77,6 +120,7 @@ class Stage(unittest.TestCase):
         m = audit.read(self.live)
         self.assertEqual((m["status"], m["exit_code"], audit.manifest.validate(m)), ("halted", 0, []))
         self.assertIn("the sampler ended with 1", m["notes"])
+        self.assertTrue(m["sampling_incomplete"])
         self.assertEqual(audit.read(self.d / "control.json"), m)
         self.assertEqual(audit.read(self.d / "control.timing.json")["exit_code"], 0)
 
@@ -85,6 +129,16 @@ class Stage(unittest.TestCase):
         with mock.patch.dict(os.environ, PLANNERS=os.environ.get("PLANNERS", "") + "1"):
             self.assertIn("environment differs", self.capture(3).stderr)
         self.assertFalse(any(self.d.iterdir()))
+
+    def test_cpu_count_and_source_must_match_begin(self):
+        self.begin()
+        m = audit.read(self.live)
+        for count, source in ((32, "SLURM_CPUS_ON_NODE"), (64, "affinity")):
+            m["hardware"].update(allocated_cpus=count, cpu_count_source=source)
+            self.live.write_text(json.dumps(m))
+            with mock.patch.dict(os.environ, SLURM_CPUS_ON_NODE="64"):
+                self.assertIn("CPU allocation differs", self.capture(3).stderr)
+            self.assertFalse(any(self.d.iterdir()))
 
     def test_heavy_stages_need_both_marks(self):
         for stage in ("setup", "prove"):
@@ -121,6 +175,25 @@ class Stage(unittest.TestCase):
         self.capture(0)
         self.assertEqual(audit.read(self.live)["outputs"][0]["sha256"], audit.sha(output))
 
+    def test_interruption_after_exit_before_evidence_cannot_be_closed_as_done(self):
+        self.begin()
+        old = os.getcwd()
+        os.chdir(self.base)
+        self.addCleanup(os.chdir, old)
+        with mock.patch.object(time_stage.manifest, "OUT", self.base), \
+                mock.patch.dict(os.environ, NEMOFLASH_OUT=str(self.base)), \
+                mock.patch.object(time_stage, "save", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            time_stage.capture(self.d, self.stage, self.ident, self.cmd)
+        self.assertFalse((self.d / "control.timing.json").exists())
+        with mock.patch.object(audit.manifest, "OUT", self.base), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(audit.manifest.main(["abandon", self.ident]), 1)
+            self.assertEqual(audit.manifest.main(["end", self.ident, "--log", str(self.d / "control.log")]), 1)
+        m = audit.read(self.live)
+        self.assertEqual((m["status"], m["exit_code"], audit.manifest.validate(m)), ("halted", 0, []))
+        self.assertIn("incomplete capture", m["notes"])
+
     def test_a_halted_run_cannot_be_ended_as_done(self):
         self.begin()
         m = audit.read(self.live) | dict(status="halted")
@@ -152,6 +225,24 @@ class Stage(unittest.TestCase):
         self.capture(3)
         self.assertEqual(log.read_text(), "existing control")
         self.assertEqual(audit.read(self.live)["status"], "running")
+
+    def test_existing_verify_stderr_leaves_log_unopened(self):
+        self.stage = "verify"
+        trusted = self.base / "trusted"
+        self.cmd = audit.verifier_command(self.d, trusted)
+        self.begin("verify")
+        stderr = self.d / "verify.stderr"
+        stderr.write_text("earlier check")
+        old = os.getcwd()
+        os.chdir(self.base)
+        self.addCleanup(os.chdir, old)
+        with mock.patch.object(audit.manifest, "OUT", self.base), \
+                mock.patch.object(audit, "inventory", return_value=("stamp", {})):
+            with self.assertRaisesRegex(ValueError, "stage already recorded"):
+                time_stage.capture(self.d, self.stage, self.ident, self.cmd, trusted=trusted)
+            self.assertEqual(stderr.read_text(), "earlier check")
+            self.assertFalse((self.d / "verify.log").exists())
+            self.assertEqual(audit.manifest.main(["abandon", self.ident]), 0)
 
     def test_operator_path_alias_is_refused_before_capture(self):
         self.begin()

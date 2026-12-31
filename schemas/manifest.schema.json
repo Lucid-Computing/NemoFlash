@@ -189,6 +189,18 @@
         "cores": {
           "type": "integer"
         },
+        "allocated_cpus": {
+          "type": "integer"
+        },
+        "cpu_count_source": {
+          "enum": [
+            "SLURM_CPUS_ON_NODE",
+            "SLURM_JOB_CPUS_PER_NODE",
+            "SLURM_CPUS_PER_TASK",
+            "affinity",
+            "host"
+          ]
+        },
         "host_ram_bytes": {
           "type": "integer"
         },
@@ -249,6 +261,9 @@
         "integer",
         "null"
       ]
+    },
+    "sampling_incomplete": {
+      "type": "boolean"
     },
     "peak_hbm_bytes": {
       "type": [

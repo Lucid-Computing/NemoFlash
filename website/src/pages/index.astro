@@ -27,16 +27,13 @@ const researchNotes = getAllResearchNotes();
           Verifiable inference for NVIDIA Nemotron 3 Ultra 550B-A55B
         </h1>
         <p class="hero-lead">
-          Using a 27-patch fork of Anthropic’s FlashProve (v0.20.0) on one 8× NVIDIA H200 node,
-          Lucid Computing generated and cross-host verified two full end-to-end, native-BF16
-          cryptographic validity proofs (one weight-hiding zero-knowledge proof under a secret PRF
-          key, and one public-weight proof under <code>--published</code> via
-          <code>verify/published.patch</code>) covering all 108 blocks (60 FlashProve layers) of
-          Nemotron 3 Ultra (<strong>549.3B backbone / 560.5B stored; 55.0B active per token</strong>)
-          — to our knowledge, the largest model with an <strong>open-source, publicly verifiable</strong>
-          full end-to-end ZK inference proof, the largest proved end-to-end in <strong>native
-          BF16</strong> without weight quantization, and the highest active-parameter compute per
-          token (<strong>55.0B</strong>) publicly reported for an end-to-end ZK proof.
+          On eight NVIDIA H200s, Lucid Computing proved the first generated token for one
+          request, then for a batch of eight. Each proof covers all 108 backbone blocks of
+          Nemotron 3 Ultra (<strong>549.3B parameters, 55.0B active per token</strong>).
+          Each passed CPU verification with Lean on two Lucid machines.
+          The first used FlashProve’s weight-hiding mode with a secret key. Its hiding theorem
+          covers the prover defined in Lean, not the GPU code. The second used a published weight key.
+          Linking the committed weights to NVIDIA’s release still relies on Lucid’s records.
         </p>
 
         <div class="btn-row">
@@ -59,7 +56,7 @@ const researchNotes = getAllResearchNotes();
       </div>
 
       <!-- Verifier Receipt Sheet (Observatory Ledger focal artifact) -->
-      <aside class="receipt-sheet" aria-label="Published proof artifacts summary">
+      <aside class="receipt-sheet" aria-label="Verified proof artifacts">
         <div class="receipt-header">
           <span>PROOF RECEIPT LEDGER</span>
           <span class="receipt-status">
@@ -74,14 +71,14 @@ const researchNotes = getAllResearchNotes();
           </li>
           <li>
             <span class="receipt-label">Proof 1 (24 Dec)</span>
-            <span class="receipt-val">18,435,474 B · 1 reply · ZK (secret PRF)</span>
+            <span class="receipt-val">18,435,474 B · 1 reply · {PROOFS.oneReply.hidingMode}</span>
           </li>
           <li>
             <span class="receipt-label">Proof 2 (27 Dec)</span>
             <span class="receipt-val">18,433,394 B · 8 replies · --published</span>
           </li>
           <li>
-            <span class="receipt-label">CPU Verify</span>
+            <span class="receipt-label">CPU Verify (1)</span>
             <span class="receipt-val">25.648 s (Machine-B, Lean + proved)</span>
           </li>
           <li>
@@ -92,7 +89,7 @@ const researchNotes = getAllResearchNotes();
             <span class="receipt-label">Bundle Archive</span>
             <span class="receipt-val">
               <a href={SITE_CONFIG.discussionsUrl} target="_blank" rel="noopener noreferrer">
-                Discussion #{SITE_CONFIG.discussionsNumber} (4 × ≤20 MB .zip)
+                Discussion #{SITE_CONFIG.discussionsNumber} (4 ZIPs)
               </a>
             </span>
           </li>
@@ -109,8 +106,8 @@ const researchNotes = getAllResearchNotes();
     </div>
   </section>
 
-  <!-- Verified Tabular Metrics Ledger Strip -->
-  <section class="ledger-strip" aria-label="Verified headline measurements">
+  <!-- Measurements -->
+  <section class="ledger-strip" aria-label="Proof and benchmark measurements">
     <div class="container">
       <div class="ledger-grid tabular">
         <div class="ledger-cell">
@@ -120,7 +117,7 @@ const researchNotes = getAllResearchNotes();
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure verify">18.4 MB</div>
-          <div class="ledger-name">Published 8-Slot Proof</div>
+          <div class="ledger-name">Verified 8-Slot Proof</div>
           <div class="ledger-meta">18.43–18.44 MB batch · 27.3 MB w/ commit proofs</div>
         </div>
         <div class="ledger-cell">
@@ -130,18 +127,18 @@ const researchNotes = getAllResearchNotes();
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure">25.6 s</div>
-          <div class="ledger-name">Cross-Host CPU Verify</div>
-          <div class="ledger-meta">64 threads w/ Lean · ~3 min Docker --quick (IOP only)</div>
+          <div class="ledger-name">CPU Verification of Proof 1</div>
+          <div class="ledger-meta">Machine-B · 64 CPU threads · Lean + proved verifier</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure">32.8×</div>
-          <div class="ledger-name">Steady-State Timing</div>
-          <div class="ledger-meta">541 tok/s (112-slot self-check) vs eager/no-NVLS vLLM</div>
+          <div class="ledger-name">Slowdown vs. vLLM Prefill</div>
+          <div class="ledger-meta">541 tok/s · 112 slots · prover self-check only</div>
         </div>
         <div class="ledger-cell">
           <div class="ledger-figure">0.27%</div>
-          <div class="ledger-name">Gauge-Rescaled Experts</div>
-          <div class="ledger-meta">336,168 pairs · exact shard inversion · 0/537M BF16 diffs</div>
+          <div class="ledger-name">Rescaled Expert Neurons</div>
+          <div class="ledger-meta">336,168 pairs · 0/537M logit differences in unclamped PyTorch</div>
         </div>
       </div>
     </div>
@@ -170,14 +167,14 @@ const researchNotes = getAllResearchNotes();
     <div class="container">
       <div class="section-head">
         <div>
-          <h2>Two published proofs in Discussion #{SITE_CONFIG.discussionsNumber}</h2>
+          <h2>Two verified proofs in Discussion #{SITE_CONFIG.discussionsNumber}</h2>
           <p class="section-desc">
             Both single-token greedy proofs (<code>limit = 1</code>, <code>temp = 0</code>) share
             verifier key <code class="mono">fbb40e66…9cbd2409</code> (<code>run/ultra-1k-8.par</code>,
             8 slots × 1,024 positions). Both passed internal cross-host replay with Lean on a
             from-scratch verifier key (Machine-C) and generic IOP consistency under
             <code>--quick</code> on unmodified upstream FlashProve (<code>c0b9013</code>, trusting
-            the bundle key), rejecting both 1-bit reply and 1-bit proof mutations. No external
+            the bundle key). The verifier refused a changed reply and a changed proof byte for each. No external
             third-party audit has run yet.
           </p>
         </div>
@@ -206,7 +203,7 @@ const researchNotes = getAllResearchNotes();
             </tr>
             <tr>
               <td><strong>Commitment mode</strong></td>
-              <td>Zero-knowledge — secret random PRF key (hides weights; 27 patches)</td>
+              <td>{PROOFS.oneReply.hidingMode} (27 patches)</td>
               <td>Public-weight validity — <code>--published</code> (27 patches + <code>verify/published.patch</code>; weights not hidden)</td>
             </tr>
             <tr>
@@ -226,8 +223,8 @@ const researchNotes = getAllResearchNotes();
             </tr>
             <tr>
               <td><strong>Prove / CPU verify</strong></td>
-              <td class="mono">200.7 s (8×H200 cold) / 25.6 s (64-core CPU w/ Lean)</td>
-              <td class="mono">192 s (8×H200 cold) / 25 s (CPU w/ Lean)</td>
+              <td class="mono">200.7 s (8×H200 cold) / 25.6 s (64 CPU threads with Lean)</td>
+              <td class="mono">192 s (8×H200, including load) / 25 s (CPU w/ Lean)</td>
             </tr>
           </tbody>
         </table>
@@ -242,11 +239,9 @@ const researchNotes = getAllResearchNotes();
         <div>
           <h2>Where NemoFlash sits in cryptographic verifiable inference</h2>
           <p class="section-desc">
-            Comparing software-only cryptographic inference proof systems (weight-hiding
-            zero-knowledge and public-weight succinct validity) — both open-source systems with
-            downloadable proof artifacts and closed-source commercial reports (such as Attestable’s
-            4 Dec 2026 modified integer-quantized GLM-5.3 benchmark), distinct from hardware TEE
-            attestation, optimistic fraud proofs, or activation hashing like TOPLOC.
+            These systems differ in model precision, hardware and access to proof artifacts.
+            The NemoFlash row covers only the two verified 8-slot proofs. The separate
+            throughput measurements use supplied tokens and the prover’s own check.
           </p>
         </div>
         <a href={withBase('/benchmarks/')} class="btn btn-secondary">Full Benchmarks &amp; Overhead</a>

@@ -28,24 +28,13 @@ Confirm the step's budget from its RFC: disk, peak RAM, HBM, expected wall time.
 
 ## 2. Manifest first
 
-Create `out/runs/<id>/` (`<id>` = `YYYYMMDD-HHMM-<step>`) and write `MANIFEST.json` before starting:
-
-```
-{"id": "...", "step": "plan|commit|prove|keep|...", "command": "<exact command line>",
- "fork_commit": "...", "upstream_pin": "c0b9013...", "model": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16@77df655...",
- "machine": "P1", "gpus": "<nvidia-smi -L>", "ram_gb": N, "started": "<UTC>", "rfc": "NNNN",
- "budget": {"wall_h": N, "ram_gb": N, "disk_gb": N}}
-```
+Follow [RFC 0016 §2](../../../rfcs/0016-operations-and-provenance.md#2-the-long-command-contract). Put the whole command in `CMD`. Only `manifest.py begin` creates the run folder. Stop if it refuses.
 
 `out/` is git-ignored. Logs and manifests are archived per RFC 0016, never committed here.
 
 ## 3. Run in the background
 
-```
-nohup <command> > out/runs/<id>/run.log 2>&1 ; echo "exit code $?" >> out/runs/<id>/run.log
-```
-
-Start it as a background command, then poll with `tail -n 20 out/runs/<id>/run.log`, at an interval matched to the step: minutes, not seconds. Record peak memory while it runs: `/usr/bin/time -v` around the command, or sample `free -g` and `nvidia-smi --query-gpu=memory.used --format=csv` into the run folder.
+Use the wrapper and sampler in §2. Poll with `tail -n 20 "$LOG"` every few minutes.
 
 ## 4. If it stops
 
@@ -57,7 +46,7 @@ Start it as a background command, then poll with `tail -n 20 out/runs/<id>/run.l
 
 ## 5. Report
 
-Finish the manifest with `ended`, `exit_code`, `last_line`, `peak_rss_gb`, `peak_hbm_gb` and `wall_h`. Then report:
+After the wrapper writes `.exit`, run `python3 tools/manifest.py end "$ID"`. Then report:
 - the exact call;
 - the exit code;
 - the **full last line, brackets included**. The brackets say what was left out (e.g. "with Lean", "unkept").

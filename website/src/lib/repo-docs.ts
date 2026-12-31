@@ -323,7 +323,7 @@ export function getBlogDocument(): BlogDocument {
           fields['summary'] ||
           fields['subtitle'] ||
           fields['description'] ||
-          'Zero-knowledge proofs of inference for a 550B hybrid Mamba-2 and Latent-MoE model on 8×H200 GPUs.',
+          'Inference proofs for a 550B hybrid Mamba-2 and Latent-MoE model on 8×H200 GPUs.',
         date: fields['date'] || '2026-12-28',
         authors,
         tags,

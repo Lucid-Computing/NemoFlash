@@ -201,6 +201,10 @@ class Run(unittest.TestCase):
                     else:
                         self.assertTrue(m.get("sampling_incomplete"))
                         self.assertEqual(m["exit_code"], 0)
+                        self.assertEqual([state for _, state in pipeline.statuses("selftest", [m])], ["done", "ready"])
+                        self.assertIn("sampler", err)
+                        self.assertIn("done", err)
+                        self.assertIn("dependent steps", err)
 
     def test_missing_site_word_is_refused(self):
         a = type("A", (), dict(target="selftest", step="P3:echo", site=None, fork_commit="a" * 40,

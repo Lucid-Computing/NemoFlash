@@ -96,7 +96,6 @@ def _capture(d, stage, run_id, command, private_log, trusted, rescaled, ultra_fi
                 "the CPU allocation differs from the one at manifest begin")
     require(d.is_dir() and d == d.resolve(), "expected a canonical absolute operator directory")
     timing, record = d / f"{stage}.timing.json", d / f"{stage}.json"
-    require(not any(p.exists() or p.is_symlink() for p in (timing, record)), "stage already recorded")
     if stage in ("setup", "prove"):
         require(private_log and private_log.is_absolute() and not private_log.resolve().is_relative_to(d.resolve()),
                 "use --private-log outside the evidence directory")
@@ -105,6 +104,11 @@ def _capture(d, stage, run_id, command, private_log, trusted, rescaled, ultra_fi
         require(not private_log, "unexpected --private-log")
         log = d / f"{stage}.log"
     manifest.log_of(run_id, log)
+    marker = manifest.path_of(run_id).with_name(".capture")
+    outputs = [timing, record, log, marker, marker.with_name(".exit")]
+    if stage == "verify":
+        outputs.append(d / "verify.stderr")
+    require(not any(os.path.lexists(p) for p in outputs), "stage already recorded")
     if stage == "setup":
         _, pin = audit.pinned_setup(command, command[4], rescaled=rescaled, ultra_files=ultra_files)
         if rescaled or ultra_files:  # setup skips weights a site already has, whichever checkpoint they came from
@@ -123,7 +127,7 @@ def _capture(d, stage, run_id, command, private_log, trusted, rescaled, ultra_fi
         stdout = stack.enter_context(log.open("x+b"))
         stderr = stack.enter_context((d / "verify.stderr").open("xb")) if stamp else subprocess.STDOUT
         # Survives loss of the owner lock if the helper dies before it saves evidence.
-        manifest.path_of(run_id).with_name(".capture").touch(exist_ok=False)
+        marker.touch(exist_ok=False)
         if stage == "setup":
             manifest.write(m)  # only now: a log that can't be opened leaves the manifest fit for another try
         interval, sampler = measure(command, run_id, stdout, stderr, stamp)

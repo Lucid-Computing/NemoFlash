@@ -226,6 +226,24 @@ else:
         self.assertEqual(log.read_text(), "existing control")
         self.assertEqual(audit.read(self.live)["status"], "running")
 
+    def test_existing_verify_stderr_leaves_log_unopened(self):
+        self.stage = "verify"
+        trusted = self.base / "trusted"
+        self.cmd = audit.verifier_command(self.d, trusted)
+        self.begin("verify")
+        stderr = self.d / "verify.stderr"
+        stderr.write_text("earlier check")
+        old = os.getcwd()
+        os.chdir(self.base)
+        self.addCleanup(os.chdir, old)
+        with mock.patch.object(audit.manifest, "OUT", self.base), \
+                mock.patch.object(audit, "inventory", return_value=("stamp", {})):
+            with self.assertRaisesRegex(ValueError, "stage already recorded"):
+                time_stage.capture(self.d, self.stage, self.ident, self.cmd, trusted=trusted)
+            self.assertEqual(stderr.read_text(), "earlier check")
+            self.assertFalse((self.d / "verify.log").exists())
+            self.assertEqual(audit.manifest.main(["abandon", self.ident]), 0)
+
     def test_operator_path_alias_is_refused_before_capture(self):
         self.begin()
         alias = self.base / "alias"

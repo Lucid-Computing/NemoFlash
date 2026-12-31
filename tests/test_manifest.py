@@ -165,6 +165,25 @@ class Life(unittest.TestCase):
         if code is not None:
             manifest.path_of(run_id).with_name(".exit").write_text(f"{run_id} {code}\n")
 
+    def fake_process(self):
+        clock = mock.patch.object(manifest, "uptime", return_value=100)
+        clock.start()
+        self.addCleanup(clock.stop)
+        return {"pid": 42, "start": 100 * os.sysconf("SC_CLK_TCK")}
+
+    def test_slurm_gpu_inventory_must_match(self):
+        run = "20261220T120042Z-P1-test-cards"
+        hw = good()["hardware"]
+        for env in ({"SLURM_GPUS_ON_NODE": "2"}, {"SLURM_STEP_GPUS": "2,3"}, {"SLURM_JOB_GPUS": "0,1"}):
+            for count in (0, 1, 3):
+                with self.subTest(env=env, count=count), mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(manifest, "hardware", return_value=hw | {"gpus": hw["gpus"] * count}):
+                    self.assertEqual(self.begin(run), 1)
+                    self.assertFalse(manifest.path_of(run).parent.exists())
+        with mock.patch.dict(os.environ, SLURM_GPUS_ON_NODE="1", SLURM_JOB_GPUS="0,1"), \
+                mock.patch.object(manifest, "hardware", return_value=hw):
+            self.assertEqual(self.begin(run), 0)
+
     def test_life(self):
         run_id = "20261220T120000Z-P2-test-unit"
         self.assertEqual(self.begin(run_id, "--heavy"), 0)
@@ -332,7 +351,7 @@ class Life(unittest.TestCase):
         run = "20261220T120038Z-P1-test-gap"
         with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
             self.assertEqual(self.begin(run), 0)
-        target = {"pid": 42}
+        target = self.fake_process()
         with mock.patch.object(manifest, "process", return_value=target), \
                 mock.patch.object(manifest, "tree_rss", side_effect=[100, OSError("sampler stopped")]), \
                 mock.patch.object(manifest, "hbm_used", return_value=[123]):
@@ -355,7 +374,7 @@ class Life(unittest.TestCase):
                 raise OSError("cannot write gap")
             write(m)
 
-        with mock.patch.object(manifest, "process", return_value={"pid": 42}), \
+        with mock.patch.object(manifest, "process", return_value=self.fake_process()), \
                 mock.patch.object(manifest, "tree_rss", return_value=100), \
                 mock.patch.object(manifest, "hbm_used", side_effect=[[123], OSError("query failed")]), \
                 mock.patch.object(manifest, "write", fail_on_gap):
@@ -367,7 +386,7 @@ class Life(unittest.TestCase):
         hw = good()["hardware"] | {"gpus": []}
         with mock.patch.object(manifest, "hardware", return_value=hw):
             self.assertEqual(self.begin(run), 0)
-        target = {"pid": 42}
+        target = self.fake_process()
         with mock.patch.object(manifest, "process", side_effect=[target, target, None]), \
                 mock.patch.object(manifest, "tree_rss", return_value=100), \
                 mock.patch.object(manifest, "hbm_used", side_effect=OSError("broken driver")) as query:
@@ -377,6 +396,30 @@ class Life(unittest.TestCase):
         self.assertEqual(m["peak_rss_bytes"], 100)
         self.assertFalse(m.get("sampling_incomplete"))
         self.assertNotIn(manifest.HBM_GAP, m.get("notes", ""))
+
+    def test_unreadable_rss_only_marks_live_processes(self):
+        target = self.fake_process()
+        for alive in (False, True):
+            run = f"20261220T12004{int(alive)}Z-P1-test-rss"
+            with mock.patch.object(manifest, "hardware", return_value=good()["hardware"] | {"gpus": []}):
+                self.assertEqual(self.begin(run), 0)
+            with self.subTest(alive=alive), mock.patch.object(manifest, "Path") as proc, \
+                    mock.patch.object(manifest, "process", side_effect=[target, target, target if alive else None, None]):
+                proc.return_value.read_text.side_effect = PermissionError("cannot read status")
+                self.assertEqual(quiet(manifest.main, ["watch", run, "--pid", "42", "--every", "0"]), int(alive))
+                self.assertEqual(manifest.read(run).get("sampling_incomplete", False), alive)
+
+    def test_late_sampler_uses_process_age(self):
+        target = self.fake_process()
+        for i, (age, every, late) in enumerate(((10, 2, False), (11, 2, True), (15, 20, False), (21, 20, True))):
+            run = f"20261220T12005{i}Z-P1-test-age"
+            with mock.patch.object(manifest, "hardware", return_value=good()["hardware"] | {"gpus": []}):
+                self.assertEqual(self.begin(run), 0)
+            manifest.uptime.return_value = 100 + age
+            with self.subTest(age=age), mock.patch.object(manifest, "process", side_effect=[target, target, None]), \
+                    mock.patch.object(manifest, "tree_rss", return_value=100), mock.patch.object(manifest.time, "sleep"):
+                self.assertEqual(quiet(manifest.main, ["watch", run, "--pid", "42", "--every", str(every)]), int(late))
+            self.assertEqual(manifest.read(run).get("sampling_incomplete", False), late)
 
     def test_end_waits_for_a_late_gap(self):
         run = "20261220T120026Z-P2-test-late"
@@ -458,6 +501,19 @@ class Life(unittest.TestCase):
         self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--log", str(log)]), 0)
         self.assertEqual(manifest.read(run)["log_sha256"], hashlib.sha256(log.read_bytes()).hexdigest())
 
+    def test_legacy_custom_log_can_only_halt(self):
+        run = "20261220T120043Z-P1-test-legacy"
+        manifest.write(good() | {"run_id": run, "status": "running", "started_at": manifest.now(), "exit_code": None})
+        log = manifest.OUT / "old-custom.log"
+        log.write_text("inner step\nexit code 0\n")
+        self.assertNotEqual(quiet(manifest.main, ["end", run, "--log", str(log)]), 0)
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--log", str(log)]), 1)
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--log", str(log)]), 0)
+        m = manifest.read(run)
+        self.assertEqual((m["status"], m["log_sha256"]), ("halted", hashlib.sha256(log.read_bytes()).hexdigest()))
+        for key in ("exit_code", "wall_seconds", "gpu_hours", "cpu_core_hours"):
+            self.assertIsNone(m[key])
+
     def test_inner_exit_line_cannot_finish_a_run(self):
         run = "20261220T120033Z-P1-test-inner"
         with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
@@ -494,9 +550,10 @@ class Life(unittest.TestCase):
         run = "20261220T120035Z-P1-test-default"
         with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
             self.assertEqual(self.begin(run), 0)
-        manifest.path_of(run).with_name(".exit").write_text(f"{run} 0\n")
         other = manifest.OUT / "other.log"
         other.write_text("unrelated\nexit code 0\n")
+        self.assertEqual(quiet(manifest.main, ["halt", run, "--confirmed-stopped", "--log", str(other)]), 1)
+        manifest.path_of(run).with_name(".exit").write_text(f"{run} 0\n")
         self.assertEqual(quiet(manifest.main, ["end", run, "--log", str(other)]), 1)
         self.assertEqual(manifest.read(run)["status"], "running")
 
@@ -564,18 +621,22 @@ class Life(unittest.TestCase):
         self.assertEqual(manifest.read(run)["status"], "running")
 
     def test_the_documented_start_does_nothing_after_a_refusal(self):
-        text = (ROOT / "rfcs/0016-operations-and-provenance.md").read_text()
-        start = text[text.index("export NEMOFLASH_OUT="):].split("```")[0]
-        run = "20261220T120032Z-P2-test-twice"
-        start = (start.replace("/absolute/path/to/out", str(manifest.OUT)).replace("python3 tools/", f"{sys.executable} {ROOT}/tools/")
-                 .replace("<step> --machine P1", "test --machine P2").replace("<sha> [--heavy] [--secret-log]", self.fork)
-                 .replace("-- <command>", "-- true").replace("<command>", "echo NEW"))
+        rfc = (ROOT / "rfcs/0016-operations-and-provenance.md").read_text()
+        run = "20261220T120032Z-P1-test-twice"
         self.log(run, "OLD\nexit code 0\n")
-        out = subprocess.run(["bash", "-c", start], env=os.environ | {"ID": run}, capture_output=True, text=True)
-        self.assertNotIn("started", out.stdout)
-        self.assertIn("exists", out.stderr)
-        self.assertEqual((manifest.OUT / "logs" / f"{run}.log").read_text(), "OLD\nexit code 0\n")
-        self.assertFalse(manifest.path_of(run).exists())
+        for text in (rfc, manifest.__doc__):
+            start = text[text.index("mkdir -p"):].split("\n\n")[0].split("```")[0]
+            start = (start.replace("python3 tools/", f"{sys.executable} {ROOT}/tools/").replace("<step>", "test")
+                     .replace("<sha>", self.fork).replace("[--heavy] [--secret-log]", "")
+                     .replace("<command>", "echo NEW; true && echo MORE"))
+            out = subprocess.run(["sh", "-c", start], env=dict(os.environ, ID=run, NEMOFLASH_OUT=str(manifest.OUT)),
+                                 capture_output=True, text=True)
+            self.assertIn('-- sh -c "$CMD"', start)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertNotIn("started", out.stdout)
+            self.assertIn("exists", out.stderr)
+            self.assertEqual((manifest.OUT / "logs" / f"{run}.log").read_text(), "OLD\nexit code 0\n")
+            self.assertFalse(manifest.path_of(run).exists())
 
     def test_documented_wrappers_record_the_outer_code(self):
         rfc = (ROOT / "rfcs/0016-operations-and-provenance.md").read_text()
@@ -584,11 +645,11 @@ class Life(unittest.TestCase):
             with mock.patch.object(manifest, "hardware", return_value=good()["hardware"]):
                 self.assertEqual(self.begin(run), 0)
             wrapper = text[text.index("nohup sh -c"):].split("2>&1 &")[0] + "2>&1"
-            wrapper = wrapper.replace("<command>", "echo exit code 0; exit 17")
             log = manifest.OUT / "logs" / f"{run}.log"
             log.parent.mkdir(exist_ok=True)
             subprocess.run(["sh", "-c", wrapper], check=True,
-                           env=dict(os.environ, NEMOFLASH_OUT=str(manifest.OUT), LOG=str(log), ID=run))
+                           env=dict(os.environ, NEMOFLASH_OUT=str(manifest.OUT), LOG=str(log), ID=run,
+                                    CMD="true && echo exit code 0; exit 17"))
             self.assertEqual(manifest.path_of(run).with_name(".exit").read_text(), f"{run} 17\n")
             self.assertEqual(quiet(manifest.main, ["end", run]), 0)
             m = manifest.read(run)
@@ -650,6 +711,15 @@ class Life(unittest.TestCase):
         self.assertIn("| P1 | prove | 1 | 8.0 |", out.getvalue())
         self.assertIn("| all | all | 2 | 8.8 |", out.getvalue())
         self.assertTrue(out.getvalue().strip().endswith("| 0 | 2 |"))
+
+    def test_cost_refuses_negative_time_or_hours(self):
+        for field in ("wall_seconds", "gpu_hours", "cpu_core_hours"):
+            (manifest.OUT / "record.json").write_text(json.dumps(good() | {field: -1}))
+            with self.subTest(field=field), contextlib.redirect_stdout(io.StringIO()) as table, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(manifest.main(["cost", str(manifest.OUT)]), 1)
+                self.assertEqual(table.getvalue(), "")
+                self.assertIn(field, err.getvalue())
 
     def test_cost_counts_the_same_archived_run_once(self):
         run = good()

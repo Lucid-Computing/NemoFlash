@@ -26,8 +26,8 @@ Select a positive short limit before asking. A stop alone can pass but leaves no
 reply. Add --show-text to report only for local display of prompt and reply.
 Keep the original files locally. Capture writer stdout AND stderr in
 D/control.log and D/run.log respectively. Choose each fresh log with
-manifest.py begin ID --log FILE. For a manual run append "exit code N"
-directly after the last output line, then write the wrapper's .exit file
+manifest.py begin ID --log FILE. For a manual run append the RFC wrapper's
+"exit code N" footer, then write the wrapper's .exit file
 as in RFC 0016 §2 before manifest.py end ID. Keep verifier stderr separate.
 Save copies of RFC 0016 manifests in D/{setup,control,run,take,prove,verify}.json (use
 step other for control, run and take, otherwise the name, key ultra-bf16).
@@ -69,8 +69,8 @@ Save those four timestamps in D/STAGE.timing.json with run_id, command
 (result.args), exit_code (result.returncode) and log_sha256 of the final
 log including the exit line. Save before inputs except for verify. Only
 control, run and prove together give a process comparison. Without these
-files the manifest still gives the operation wall from begin to the wrapper's
-last log write or the timed child's exit. It excludes sampler shutdown.
+files the manifest still gives the operation wall. Operation walls in new
+records leave out the sampler's shutdown. Older records can include it.
 Never substitute it for the subprocess interval.
 
 These are operator records. An offline reader cannot authenticate a
@@ -421,9 +421,10 @@ def log(d, name, m):
     require(not path.is_symlink() and path.is_file(), "expected plain log file")
     raw = path.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == m["log_sha256"], f"{name} log digest mismatch")
-    lines = raw.decode().splitlines()
-    require(lines[-2:] == [m["last_line"], f"exit code {m['exit_code']}"], f"{name} log and manifest disagree")
-    return lines[:-1]
+    footer = f"\nexit code {m['exit_code']}\n".encode()
+    lines = raw.removesuffix(footer).decode().splitlines()
+    require(raw.endswith(footer) and lines and lines[-1] == m["last_line"], f"{name} log and manifest disagree")
+    return lines
 
 
 def verdict(lines, code, pins, facts, receipt, decoded, ending, hits):
@@ -528,8 +529,9 @@ def report(d, trusted, show_text=False, *, rescaled=False, ultra_files=False):
         "receipt_score": dict(zip("GKE", receipt["score"])), "client": client, "bytes": sizes,
         "writers": writers, "writer_outputs_bound": bound, "operation_wall_seconds": operation, "process_wall_seconds": seconds,
         "process_comparison": comparison,
-        "timing_scope": ("Operation walls start at begin and end at the wrapper's last log write or child exit "
-                         "with time_stage.py. They include staging and exclude sampler shutdown. Monotonic process walls include load "
+        "timing_scope": ("Operation walls in new records leave out the sampler's shutdown. Older records can include it. "
+                         "New records cover begin through the wrapper's last log write or child exit with time_stage.py. "
+                         "Monotonic process walls include load "
                          "and safeguard bits for both writers, trials and release for prove, client and Lean for CPU "
                          "verify. Only the writer loop isolates generation. Control runs first. Cache and order "
                          "effects can bias this one pair."),

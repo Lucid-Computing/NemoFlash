@@ -106,11 +106,7 @@ These are inherited from upstream and project-specific. Never bend them to make 
 
 ## Long-running commands
 
-Planning, Lean keep, commits and proofs run for minutes to hours. Run them in the background with a log, and poll the log:
-
-```
-nohup <command> > out/logs/<name>.log 2>&1 ; echo "exit code $?" >> out/logs/<name>.log
-```
+For planning, Lean keep, commits and proofs, use the background wrapper in [RFC 0016 §2](rfcs/0016-operations-and-provenance.md#2-the-long-command-contract). Put the whole command in `CMD`. Let `begin` create the run folder and stop if it refuses.
 
 Each run gets a manifest, `out/runs/<id>/MANIFEST.json`, made by RFC 0016's procedure with `tools/manifest.py` (`id`, `begin`, `watch --pid $!`, `end`). It records:
 - the fork commit and upstream pin;

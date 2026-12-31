@@ -173,7 +173,8 @@ class OneRequest(unittest.TestCase):
                                                       added_fraction=1.4, run_plus_prove_over_control=2.4))
         self.assertIn("Cache and order", r["timing_scope"])
         self.assertIn("child exit", r["timing_scope"])
-        self.assertIn("exclude sampler shutdown", r["timing_scope"])
+        self.assertIn("Operation walls in new records leave out the sampler's shutdown. Older records can include it.",
+                      r["timing_scope"])
         self.assertEqual(r["inputs_sha256"], self.cli(0, "inputs").split()[-1])
         self.assertEqual(r["verify_log_sha256"], one.sha(self.d / "verify.log"))
         self.assertIsNone(r["inner_prover_seconds"])
@@ -479,6 +480,20 @@ class OneRequest(unittest.TestCase):
             write(setup, m | {"inputs": inputs})
             self.transcript()
             self.cli(3)
+
+    def test_exact_wrapper_footer(self):
+        path = self.d / "run.log"
+        m = one.read(self.d / "run.json")
+        for footer in ("\nexit code 0\n", "\n\nexit code 0\n", "\n\n\nexit code 0\n", "\n \nexit code 0\n",
+                       "\nexit code 0", "\nexit code 1\n", "\nexit code 0\n\n"):
+            path.write_text("first\n" + m["last_line"] + footer)
+            m["log_sha256"] = one.sha(path)
+            with self.subTest(footer=footer):
+                if footer in ("\nexit code 0\n", "\n\nexit code 0\n"):
+                    self.assertEqual(one.log(self.d, "run", m), ["first", m["last_line"]])
+                else:
+                    with self.assertRaises(ValueError):
+                        one.log(self.d, "run", m)
 
     def test_both_writer_logs_must_match(self):
         for stage in ("control", "run"):

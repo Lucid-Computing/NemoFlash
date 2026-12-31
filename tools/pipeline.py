@@ -321,7 +321,11 @@ def cmd_run(a) -> int:
         if wrapper_code:
             print(f"pipeline: {run_id} wrapper exited with {wrapper_code}", file=sys.stderr)
             return wrapper_code
-        return manifest.main(["end", run_id]) or manifest.read(run_id)["exit_code"] or sampler
+        result = manifest.main(["end", run_id]) or manifest.read(run_id)["exit_code"]
+        if sampler and not result:
+            print(f"pipeline: sampler exited with {sampler}. Peaks are incomplete. "
+                  f"{run_id} is done and dependent steps can proceed.", file=sys.stderr)
+        return result or sampler
     return 0
 
 

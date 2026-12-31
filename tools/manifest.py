@@ -8,13 +8,13 @@ out/runs/<run-id>/MANIFEST.json, valid against schemas/manifest.schema.json:
   ID=$(python3 tools/manifest.py id --machine P1 --step commit --target ultra-bf16)
   mkdir -p "$NEMOFLASH_OUT/logs"
   LOG="$NEMOFLASH_OUT/logs/$ID.log"
-  python3 tools/manifest.py begin "$ID" --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- <command> && {
-    nohup sh -c 'sh -c "$1"; code=$?
-      printf "\\nexit code %s\\n" "$code" && printf "%s %s\\n" "$2" "$code" > "$3"
-    ' run '<command>' "$ID" "$NEMOFLASH_OUT/runs/$ID/.exit" > "$LOG" 2>&1 &
-    python3 tools/manifest.py watch "$ID" --pid $! &    # peak RSS of the tree and peak HBM per card
-    echo "started $ID"
-  }
+  CMD='<command>'
+  python3 tools/manifest.py begin "$ID" --step setup --machine P1 --heavy --secret-log --fork-commit <sha> -- sh -c "$CMD" || exit 1
+  nohup sh -c 'sh -c "$1"; code=$?
+    printf "\\nexit code %s\\n" "$code" && printf "%s %s\\n" "$2" "$code" > "$3"
+  ' run "$CMD" "$ID" "$NEMOFLASH_OUT/runs/$ID/.exit" > "$LOG" 2>&1 &
+  python3 tools/manifest.py watch "$ID" --pid $! &
+  echo "started $ID"
 
 For a custom log, choose a fresh LOG and pass --log "$LOG" to begin before --.
 Only after it has said "started":
@@ -256,10 +256,12 @@ def path_of(run_id: str) -> Path:
     return OUT / "runs" / run_id / "MANIFEST.json"
 
 
-def log_of(run_id: str, supplied=None) -> Path:
+def log_of(run_id: str, supplied=None, *, for_halt=False) -> Path:
     """Keep custom paths local to the tracker, out of the published manifest."""
     bound = path_of(run_id).with_name(".log-path")
     log = Path(bound.read_text()) if bound.exists() else OUT / "logs" / f"{run_id}.log"
+    if for_halt and supplied and not any(os.path.lexists(p) for p in (bound, log, bound.with_name(".exit"))):
+        log = Path(supplied)  # older recorders left no binding for a custom log
     if log.is_symlink() or supplied and Path(supplied).resolve() != log.resolve():
         raise ValueError("use the log chosen at begin")
     return log
@@ -382,18 +384,23 @@ def begin(a) -> int:
     }
     if a.notes:
         m["notes"] = a.notes
+    cards = os.environ.get("SLURM_GPUS_ON_NODE")
+    ids = os.environ.get("SLURM_STEP_GPUS", os.environ.get("SLURM_JOB_GPUS"))
+    if cards is None and ids is not None:
+        cards = len(ids.split(",")) if ids else 0
+    if cards is not None and int(cards) != len(m["hardware"]["gpus"]):
+        raise ValueError(f"Slurm allocated {cards} GPUs, inventory found {len(m['hardware']['gpus'])}")
     if errors := validate(m):
         print("manifest: refused:\n  " + "\n  ".join(errors), file=sys.stderr)
         return 1
     directory.mkdir()
-    if a.log:
-        (directory / ".log-path").write_text(str(log))
+    (directory / ".log-path").write_text(str(log))
     write(m)
     print(path_of(a.run_id))
     return 0
 
 
-def tree_rss(pid: int) -> int:
+def tree_rss(pid: int) -> int | None:
     """Resident bytes of a process and all its descendants, from /proc."""
     children: dict[int, list[int]] = {}
     for d in Path("/proc").iterdir():
@@ -411,8 +418,12 @@ def tree_rss(pid: int) -> int:
             for line in Path(f"/proc/{p}/status").read_text().splitlines():
                 if line.startswith("VmRSS:"):
                     total += int(line.split()[1]) * 1024
-        except OSError:
-            pass
+                    break
+            else:
+                raise ValueError("missing VmRSS")
+        except (OSError, ValueError, IndexError):
+            if process(p) is not None:
+                return None
     return total
 
 
@@ -446,6 +457,10 @@ PATIENCE = 75  # seconds: a query may take 60, and the sampler sleeps 10 between
 LAG = 0.02  # seconds: a file's time is taken from the kernel's last tick, so it may lie before the clock's
 
 
+def uptime() -> float:
+    return float(Path("/proc/uptime").read_text().split()[0])
+
+
 def watch(a) -> int:
     with path_of(a.run_id).with_name(".sampler").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # only one sampler can certify the peaks
@@ -471,6 +486,8 @@ def _watch(a) -> int:
         incomplete = m.get("sampling_incomplete", False)
         m["sampling_incomplete"] = True  # a killed sampler cannot report its own gap
         write(m)
+    age = uptime() - target["start"] / os.sysconf("SC_CLK_TCK")
+    incomplete = incomplete or age > max(a.every, 10)
     while process(a.pid) == target:
         rss = tree_rss(a.pid)
         try:
@@ -485,7 +502,10 @@ def _watch(a) -> int:
             m = read(a.run_id)
             if m["status"] not in ACTIVE:
                 return int(incomplete)
-            m["peak_rss_bytes"] = max(m["peak_rss_bytes"] or 0, rss)
+            if rss is None:
+                incomplete = True
+            else:
+                m["peak_rss_bytes"] = max(m["peak_rss_bytes"] or 0, rss)
             if expected and hbm is None and HBM_GAP not in m.get("notes", ""):
                 m["notes"] = "; ".join(filter(None, [m.get("notes"), HBM_GAP]))
             if hbm is not None:
@@ -609,7 +629,7 @@ def halt(a) -> int:
     if m["status"] not in ACTIVE or watching(a.run_id) or sampling(a.run_id):
         print(f"manifest: {a.run_id} has already ended or its process or sampler is still alive", file=sys.stderr)
         return 1
-    log = log_of(a.run_id, a.log)
+    log = log_of(a.run_id, a.log, for_halt=True)
     if a.no_log and log.exists():
         print("manifest: the run has a log", file=sys.stderr)
         return 1
@@ -641,6 +661,9 @@ def cost(a) -> int:
         m = json.loads(p.read_text())
         if not isinstance(m, dict) or m.get("schema_version") != 1 or "run_id" not in m:
             continue
+        if errors := validate(m):
+            print(f"manifest: {m['run_id']}: " + ", ".join(errors), file=sys.stderr)
+            return 1
         # A redacted archive can overlap the live tracker. Compare the fields
         # that affect the totals and refuse contradictory copies of a run.
         key = (m.get("milestone", "-"), m["hardware"]["machine"], m["step"])
@@ -744,7 +767,7 @@ def main(argv: list[str]) -> int:
     h = sub.add_parser("halt", help="record an interruption after independently confirming the entire job stopped")
     h.add_argument("run_id")
     location = h.add_mutually_exclusive_group()
-    location.add_argument("--log", help="must match the log chosen at begin")
+    location.add_argument("--log", help="the log chosen at begin, or an older run's unbound custom log")
     location.add_argument("--no-log", action="store_true", help="confirmed that no log exists")
     h.add_argument("--confirmed-stopped", action="store_true", help="the job and every child have stopped")
 
